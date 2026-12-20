@@ -12,8 +12,8 @@ mod tray;
 
 pub use app_window::AppWindow;
 pub use clipboard::{
-    add_bitmap_to_clipboard, clipboard_is_private, clipboard_sequence, clipboard_source,
-    write_files_to_clipboard,
+    add_bitmap_to_clipboard, clipboard_is_private, clipboard_page, clipboard_sequence,
+    clipboard_source, write_files_to_clipboard,
 };
 pub use drag::drag_out;
 pub(crate) use icon::app_icon;

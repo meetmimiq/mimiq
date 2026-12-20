@@ -26,7 +26,7 @@ pub use milestone::Milestone;
 use platform::{DragOut, SourceApp};
 pub use settings::Settings;
 pub use storage::{
-    Clip, ClipId, ClipImage, Collection, CollectionId, Color, Kind, LinkImage, draw_svg,
+    Clip, ClipId, ClipImage, Collection, CollectionId, Color, Kind, LinkImage, Source, draw_svg,
 };
 use storage::{Picture, Recorded, Store};
 pub use wrapped::{Wrapped, WrappedApp};
@@ -73,9 +73,10 @@ pub struct Clips {
     tab: Tab,
     collections: Vec<Collection>,
     query: String,
-    /// The app the shown clips are narrowed to, by its name.
-    source: Option<String>,
-    /// The icon of the app the clips are narrowed to, even when none of them is shown.
+    /// The app or the site the shown clips are narrowed to.
+    source: Option<Source>,
+    /// The icon of the app or the site the clips are narrowed to, even when none of them is
+    /// shown.
     source_icon: Option<Arc<[u8]>>,
     shown: Vec<Clip>,
     /// How many rows of the list were asked for: fewer are shown when it has no more.
@@ -365,26 +366,31 @@ impl Clips {
         cx.notify();
     }
 
-    pub fn source(&self) -> Option<&str> {
-        self.source.as_deref()
+    pub fn source(&self) -> Option<&Source> {
+        self.source.as_ref()
     }
 
-    /// The icon of the app the clips are narrowed to.
+    /// The icon of the app or the site the clips are narrowed to.
     pub fn source_icon(&self) -> Option<Arc<[u8]>> {
         self.source_icon.clone()
     }
 
-    /// Shows only the clips copied from this app, in every tab, or from any app again.
-    pub fn set_source(&mut self, source: Option<String>, cx: &mut Context<Self>) {
+    /// Shows only the clips copied from this app or this site, in every tab, or from anywhere
+    /// again.
+    pub fn set_source(&mut self, source: Option<Source>, cx: &mut Context<Self>) {
         if source == self.source {
             return;
         }
-        self.source_icon = source.as_deref().and_then(|app| {
-            let icon = self.store.app_icon(app).unwrap_or_else(|error| {
-                eprintln!("mimiq: the app's icon could not be read ({error})");
+        self.source_icon = source.as_ref().and_then(|source| {
+            let icon = match source {
+                Source::App(app) => self.store.app_icon(app),
+                Source::Site(site) => self.store.favicon(site),
+            };
+            icon.unwrap_or_else(|error| {
+                eprintln!("mimiq: the source's icon could not be read ({error})");
                 None
-            });
-            icon.map(Into::into)
+            })
+            .map(Into::into)
         });
         self.source = source;
         self.wanted = PAGE;
@@ -392,7 +398,7 @@ impl Clips {
         cx.notify();
     }
 
-    /// Whether some of the tab's clips are left out: by the search, or by the source app.
+    /// Whether some of the tab's clips are left out: by the search, or by their source.
     pub fn filtered(&self) -> bool {
         !self.query.trim().is_empty() || self.source.is_some()
     }
@@ -571,6 +577,7 @@ impl Clips {
             self.save_app_icon(&app);
             app.name
         });
+        let page = platform::clipboard_page();
         let files = item.entries().iter().find_map(|entry| match entry {
             ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => Some(paths),
             _ => None,
@@ -585,10 +592,10 @@ impl Clips {
             let recorded = self
                 .store
                 .record_files(files.paths(), source.as_deref(), now());
-            self.recorded(recorded, cx);
+            self.recorded(recorded, page, cx);
         } else if let Some(text) = item.text().filter(|text| !text.trim().is_empty()) {
             let recorded = self.store.record(&text, source.as_deref(), now());
-            self.recorded(recorded, cx);
+            self.recorded(recorded, page, cx);
         } else if let Some(bytes) = item.entries().iter().find_map(|entry| match entry {
             ClipboardEntry::Image(image) => Some(image.bytes().to_vec()),
             _ => None,
@@ -605,7 +612,7 @@ impl Clips {
                 };
                 let _ = this.update(cx, |this, cx| {
                     let recorded = this.store.record_image(&picture, source.as_deref(), at);
-                    this.recorded(recorded, cx);
+                    this.recorded(recorded, page, cx);
                     this.read_image_texts(cx);
                 });
             })
@@ -613,9 +620,19 @@ impl Clips {
         }
     }
 
-    fn recorded(&mut self, recorded: Result<Recorded, storage::Error>, cx: &mut Context<Self>) {
+    /// A copy recorded, from the web `page` the browser named, if any.
+    fn recorded(
+        &mut self,
+        recorded: Result<Recorded, storage::Error>,
+        page: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         match recorded {
-            Ok(recorded) => {
+            Ok(mut recorded) => {
+                if let Some(page) = page {
+                    self.log(self.store.set_source_page(recorded.clip.id, &page));
+                    recorded.clip.source_page = Some(page);
+                }
                 self.trim(cx);
                 self.reload(cx);
                 cx.notify();
@@ -676,7 +693,7 @@ impl Clips {
 
     /// These `rows` of the tab, or of what matches the search.
     fn read(&self, rows: Range<usize>) -> Result<Vec<Clip>, storage::Error> {
-        let (query, source) = (self.query.trim(), self.source.as_deref());
+        let (query, source) = (self.query.trim(), self.source.as_ref());
         match self.tab {
             Tab::History if !self.filtered() => self.store.recent(rows),
             Tab::History => self.store.search(query, source, rows),
@@ -758,17 +775,27 @@ impl Clips {
         }
     }
 
-    /// Looks for the icons of the sites the shown links go to, one site after another, away
-    /// from the UI thread.
+    /// Looks for the icons of the sites the shown links go to and the shown clips were copied
+    /// from, one site after another, away from the UI thread.
     fn fetch_favicons(&mut self, cx: &mut Context<Self>) {
-        let sites: Vec<(String, bool)> = self
+        let links = self
             .shown
             .iter()
             .filter(|clip| clip.kind == Kind::Link && clip.favicon.is_none())
             .filter_map(|clip| {
                 let host = Kind::host(&clip.content)?;
                 Some((host, !clip.content.trim().starts_with("http://")))
-            })
+            });
+        let pages = self
+            .shown
+            .iter()
+            .filter(|clip| clip.page_icon.is_none())
+            .filter_map(|clip| {
+                let page = clip.source_page.as_deref()?;
+                Some((storage::site(page)?, page.starts_with("https://")))
+            });
+        let sites: Vec<(String, bool)> = links
+            .chain(pages)
             .filter(|(host, _)| self.favicons_tried.insert(host.clone()))
             .filter(|(host, _)| {
                 self.store
@@ -806,6 +833,9 @@ impl Clips {
                             && Kind::host(&clip.content).as_deref() == Some(&*host)
                         {
                             clip.favicon = Some(png.clone());
+                        }
+                        if clip.source_site().as_deref() == Some(&*host) {
+                            clip.page_icon = Some(png.clone());
                         }
                     }
                     cx.notify();

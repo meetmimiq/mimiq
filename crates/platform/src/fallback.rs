@@ -75,6 +75,10 @@ pub fn clipboard_source() -> Option<crate::SourceApp> {
     None
 }
 
+pub fn clipboard_page() -> Option<String> {
+    None
+}
+
 pub(crate) fn app_icon(
     _executable: &std::path::Path,
     _app_id: Option<&str>,

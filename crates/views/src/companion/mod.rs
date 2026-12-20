@@ -46,7 +46,7 @@ use gpui::{
 use jiff::civil::Date;
 use platform::{AppWindow, Overlay};
 use sound::{Sound, play, play_pitched};
-use state::{ClipId, Clips, ClipsEvent, CollectionId, Kind, Milestone, Settings, Tab};
+use state::{ClipId, Clips, ClipsEvent, CollectionId, Kind, Milestone, Settings, Source, Tab};
 use ui::{ActiveTheme, IconName, TextInput, TextInputEvent};
 
 use away::Away;
@@ -1288,6 +1288,10 @@ impl Companion {
                 .map(|path| Shell::Open(path.into())),
             (Extra::Open, Kind::Files) => paths().next().map(|path| Shell::Open(path.into())),
             (Extra::ShowInFolder, _) => Some(Shell::Show(paths().map(PathBuf::from).collect())),
+            (Extra::OpenPage, _) => clip
+                .source_page
+                .clone()
+                .map(|page| Shell::Open(page.into())),
             _ => None,
         };
         let Some(shell) = shell else {
@@ -2469,7 +2473,7 @@ impl Render for Companion {
                         selected: self.selection_shown.then_some(self.selected),
                         sorted: self.sorting.map(|sorting| sorting.from),
                         query: clips.query(),
-                        source: clips.source(),
+                        source: clips.source().map(Source::name),
                         source_icon: clips.source_icon(),
                         search: &self.search,
                         now,

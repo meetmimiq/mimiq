@@ -1,23 +1,25 @@
-//! Narrowing the panel to the clips copied from one app: a click on a clip's source, in its row
-//! or its details. The app shows in the search field until the filter is taken off.
+//! Narrowing the panel to the clips copied from one app or one site: a click on a clip's source,
+//! in its row or its details, or on its page, in its details. The app or the site shows in the
+//! search field until the filter is taken off.
 
 use gpui::Context;
 use sound::{Sound, play};
+use state::Source;
 
 use super::Companion;
 
 impl Companion {
-    pub(super) fn filter_by_source(&mut self, app: String, cx: &mut Context<Self>) {
+    pub(super) fn filter_by_source(&mut self, source: Source, cx: &mut Context<Self>) {
         self.close_details();
-        self.set_source(Some(app), cx);
+        self.set_source(Some(source), cx);
     }
 
     pub(super) fn clear_source(&mut self, cx: &mut Context<Self>) {
         self.set_source(None, cx);
     }
 
-    fn set_source(&mut self, source: Option<String>, cx: &mut Context<Self>) {
-        if source.as_deref() == self.clips.read(cx).source() {
+    fn set_source(&mut self, source: Option<Source>, cx: &mut Context<Self>) {
+        if source.as_ref() == self.clips.read(cx).source() {
             return;
         }
         self.clips

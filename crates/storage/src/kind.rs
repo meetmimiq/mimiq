@@ -80,6 +80,19 @@ impl Kind {
     }
 }
 
+/// The site of a web page, as its address names it, without `www.`: `github.com`.
+pub fn site(page: &str) -> Option<String> {
+    let authority = host(page.trim()).split(['?', '#']).next()?;
+    let host = authority
+        .rsplit('@')
+        .next()?
+        .split(':')
+        .next()?
+        .to_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    (!host.is_empty()).then(|| host.to_owned())
+}
+
 /// A web address, with or without its scheme: `github.com/zed-industries/zed`.
 fn is_link(text: &str) -> bool {
     if text.chars().any(char::is_whitespace) {
@@ -150,5 +163,19 @@ mod tests {
         assert_eq!(Kind::color("#7C5CFF"), Some(0x7c5cffff));
         assert_eq!(Kind::color("#fa0"), Some(0xffaa00ff));
         assert_eq!(Kind::color("#7C5CFF80"), Some(0x7c5cff80));
+    }
+
+    #[test]
+    fn a_page_is_from_its_site() {
+        assert_eq!(
+            site("https://www.GitHub.com/zed-industries/zed?tab=readme").as_deref(),
+            Some("github.com")
+        );
+        assert_eq!(
+            site("http://localhost:3000#top").as_deref(),
+            Some("localhost")
+        );
+        assert_eq!(site("https://me@docs.rs/gpui").as_deref(), Some("docs.rs"));
+        assert_eq!(site("https://"), None);
     }
 }

@@ -9,7 +9,7 @@ use crate::{Kind, Picture, search};
 
 /// Run in order, once each: `user_version` counts those that ran. Append only, never edit or
 /// reorder one.
-const MIGRATIONS: [&str; 14] = [
+const MIGRATIONS: [&str; 15] = [
     "
     CREATE TABLE clips (
         id INTEGER PRIMARY KEY,
@@ -142,6 +142,10 @@ const MIGRATIONS: [&str; 14] = [
     "
     ALTER TABLE images ADD COLUMN text TEXT;
 ",
+    // The web page a clip was copied from, when the browser said.
+    "
+    ALTER TABLE clips ADD COLUMN source_page TEXT;
+",
 ];
 
 /// Clips with their image's thumbnail, if they hold one, and their source app's icon.
@@ -196,6 +200,8 @@ pub struct Clip {
     pub kind: Kind,
     pub content: String,
     pub source_app: Option<String>,
+    /// The web page it was copied from, when the browser said.
+    pub source_page: Option<String>,
     /// Unix time, in milliseconds.
     pub copied_at: i64,
     /// In the Favorites collection.
@@ -208,6 +214,31 @@ pub struct Clip {
     pub preview: Option<Arc<[u8]>>,
     /// The source app's icon, as PNG.
     pub app_icon: Option<Arc<[u8]>>,
+    /// The icon of the site of its source page, as PNG, once it was fetched.
+    pub page_icon: Option<Arc<[u8]>>,
+}
+
+impl Clip {
+    /// The site of the web page it was copied from: `github.com`.
+    pub fn source_site(&self) -> Option<String> {
+        self.source_page.as_deref().and_then(crate::site)
+    }
+}
+
+/// Where clips were copied from, to show only those.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Source {
+    App(String),
+    /// A site, as [`crate::site`] names it, whatever the browser.
+    Site(String),
+}
+
+impl Source {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::App(name) | Self::Site(name) => name,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -227,6 +258,7 @@ impl Clip {
             kind: Kind::read(&row.get::<_, String>("kind")?),
             content: row.get("content")?,
             source_app: row.get("source_app")?,
+            source_page: row.get("source_page")?,
             copied_at: row.get("copied_at")?,
             favorite: row.get("favorite")?,
             image: match row.get::<_, Option<Vec<u8>>>("thumbnail")? {
@@ -241,6 +273,7 @@ impl Clip {
             favicon: None,
             preview: None,
             app_icon: row.get::<_, Option<Vec<u8>>>("app_icon")?.map(Into::into),
+            page_icon: None,
         })
     }
 }
@@ -318,16 +351,28 @@ impl Store {
             |context| Ok(Kind::of(&context.get::<String>(0)?).as_str()),
         )?;
         connection.create_scalar_function(
+            "site_of",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                Ok(context
+                    .get::<Option<String>>(0)?
+                    .as_deref()
+                    .and_then(crate::site))
+            },
+        )?;
+        connection.create_scalar_function(
             "has_words",
-            3,
+            4,
             FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
             |context| {
                 let words = context.get::<String>(0)?;
                 let content = context.get::<Option<String>>(1)?;
                 let source = context.get::<Option<String>>(2)?;
+                let site = context.get::<Option<String>>(3)?;
                 Ok(search::matches(
                     &words,
-                    &[content.as_deref(), source.as_deref()],
+                    &[content.as_deref(), source.as_deref(), site.as_deref()],
                 ))
             },
         )?;
@@ -454,6 +499,7 @@ impl Store {
              ON CONFLICT (kind = 'files', content) DO UPDATE SET
                  kind = excluded.kind,
                  source_app = excluded.source_app,
+                 source_page = NULL,
                  copied_at = excluded.copied_at,
                  in_history = 1
              RETURNING id",
@@ -479,31 +525,35 @@ impl Store {
         clips.map(|clip| self.with_favicon(clip?)).collect()
     }
 
-    /// The history's clips copied from `source`, when there is one, whose text or source app
-    /// hold every word of `query`, whatever their case and accents, newest first: only these
+    /// The history's clips copied from `source`, when there is one, whose text, source app or
+    /// source site hold every word of `query`, whatever their case and accents, newest first: only these
     /// `rows` of them. Images match on the word "image" and on the text read in them.
     pub fn search(
         &self,
         query: &str,
-        source: Option<&str>,
+        source: Option<&Source>,
         rows: Range<usize>,
     ) -> rusqlite::Result<Vec<Clip>> {
         let mut statement = self.connection.prepare_cached(select_clips!(
             "WHERE in_history = 1
                 AND (?2 IS NULL OR source_app = ?2)
+                AND (?5 IS NULL OR site_of(source_page) = ?5)
                 AND has_words(
                     ?1,
                     CASE kind WHEN 'image' THEN 'image ' || COALESCE(images.text, '') ELSE content END,
-                    source_app
+                    source_app,
+                    site_of(source_page)
                 )
              ORDER BY copied_at DESC, id DESC LIMIT ?3 OFFSET ?4"
         ))?;
+        let [app, site] = narrowed_to(source);
         let clips = statement.query_map(
             params![
                 search::fold(query),
-                source,
+                app,
                 rows.len() as i64,
-                rows.start as i64
+                rows.start as i64,
+                site
             ],
             Clip::read,
         )?;
@@ -553,27 +603,31 @@ impl Store {
         &self,
         collection: CollectionId,
         query: &str,
-        source: Option<&str>,
+        source: Option<&Source>,
         rows: Range<usize>,
     ) -> rusqlite::Result<Vec<Clip>> {
         let mut statement = self.connection.prepare_cached(select_clips!(
             "JOIN collection_clips AS member ON member.clip_id = clips.id
              WHERE member.collection_id = ?1
                 AND (?3 IS NULL OR source_app = ?3)
+                AND (?6 IS NULL OR site_of(source_page) = ?6)
                 AND has_words(
                     ?2,
                     CASE kind WHEN 'image' THEN 'image ' || COALESCE(images.text, '') ELSE content END,
-                    source_app
+                    source_app,
+                    site_of(source_page)
                 )
              ORDER BY member.rank DESC, clips.id DESC LIMIT ?4 OFFSET ?5"
         ))?;
+        let [app, site] = narrowed_to(source);
         let clips = statement.query_map(
             params![
                 collection.0,
                 search::fold(query),
-                source,
+                app,
                 rows.len() as i64,
-                rows.start as i64
+                rows.start as i64,
+                site
             ],
             Clip::read,
         )?;
@@ -718,6 +772,26 @@ impl Store {
             .optional()
     }
 
+    /// A site's icon, as PNG, if it was found.
+    pub fn favicon(&self, host: &str) -> rusqlite::Result<Option<Vec<u8>>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT png FROM favicons WHERE host = ?1")?;
+        Ok(statement
+            .query_row([host], |row| row.get::<_, Option<Vec<u8>>>(0))
+            .optional()?
+            .flatten())
+    }
+
+    /// Saves the web page a clip was just copied from.
+    pub fn set_source_page(&self, id: ClipId, page: &str) -> rusqlite::Result<()> {
+        self.connection.execute(
+            "UPDATE clips SET source_page = ?2 WHERE id = ?1",
+            params![id.0, page],
+        )?;
+        Ok(())
+    }
+
     /// Saves a site's icon, or that it has none.
     pub fn set_favicon(&self, host: &str, png: Option<&[u8]>, at: i64) -> rusqlite::Result<()> {
         self.connection.execute(
@@ -788,14 +862,10 @@ impl Store {
             .then(|| Kind::host(&clip.content))
             .flatten()
         {
-            let mut statement = self
-                .connection
-                .prepare_cached("SELECT png FROM favicons WHERE host = ?1")?;
-            clip.favicon = statement
-                .query_row([host], |row| row.get::<_, Option<Vec<u8>>>(0))
-                .optional()?
-                .flatten()
-                .map(Into::into);
+            clip.favicon = self.favicon(&host)?.map(Into::into);
+        }
+        if let Some(site) = clip.source_site() {
+            clip.page_icon = self.favicon(&site)?.map(Into::into);
         }
         Ok(clip)
     }
@@ -856,9 +926,22 @@ fn files_content(paths: &[PathBuf]) -> String {
         .join("\n")
 }
 
+/// The app and the site clips are narrowed to, as the queries take them.
+fn narrowed_to(source: Option<&Source>) -> [Option<&str>; 2] {
+    match source {
+        Some(Source::App(app)) => [Some(app), None],
+        Some(Source::Site(site)) => [None, Some(site)],
+        None => [None, None],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn app(name: &str) -> Source {
+        Source::App(name.to_owned())
+    }
 
     #[test]
     fn search_ignores_case_and_accents_and_matches_the_source_app() {
@@ -917,6 +1000,45 @@ mod tests {
     }
 
     #[test]
+    fn clips_are_narrowed_to_the_site_they_were_copied_from() {
+        let store = Store::in_memory().unwrap();
+        let from = |content, app, page, at| {
+            let id = store.record(content, Some(app), at).unwrap().clip.id;
+            if let Some(page) = page {
+                store.set_source_page(id, page).unwrap();
+            }
+        };
+        from(
+            "cargo add gpui",
+            "Chrome",
+            Some("https://www.docs.rs/gpui?x=1"),
+            1,
+        );
+        from("let x = 1;", "Firefox", Some("https://docs.rs/serde"), 2);
+        from("Hello", "Chrome", Some("https://github.com"), 3);
+        from("Bye", "Notepad", None, 4);
+        let contents = |source: Source, query| -> Vec<_> {
+            let clips = store.search(query, Some(&source), 0..10).unwrap();
+            clips.into_iter().map(|clip| clip.content).collect()
+        };
+        let site = || Source::Site("docs.rs".to_owned());
+        assert_eq!(contents(site(), ""), ["let x = 1;", "cargo add gpui"]);
+        assert_eq!(contents(site(), "gpui"), ["cargo add gpui"]);
+        assert_eq!(contents(app("Chrome"), "github"), ["Hello"]);
+        let latest = store.recent(0..1).unwrap().remove(0);
+        assert_eq!((latest.source_site(), latest.source_page), (None, None));
+        // Copied again from elsewhere, it is no longer from the site.
+        store.record("let x = 1;", Some("Notepad"), 5).unwrap();
+        assert_eq!(contents(site(), ""), ["cargo add gpui"]);
+        let clip = store.recent(3..4).unwrap().remove(0);
+        assert_eq!(clip.source_site().as_deref(), Some("docs.rs"));
+        assert_eq!(
+            clip.source_page.as_deref(),
+            Some("https://www.docs.rs/gpui?x=1")
+        );
+    }
+
+    #[test]
     fn clips_are_narrowed_to_their_source_app() {
         let store = Store::in_memory().unwrap();
         store.record("Hello", Some("Notepad"), 1).unwrap();
@@ -930,17 +1052,17 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            contents(store.search("", Some("Notepad"), 0..10).unwrap()),
+            contents(store.search("", Some(&app("Notepad")), 0..10).unwrap()),
             ["Bye", "Hello"]
         );
         assert_eq!(
-            contents(store.search("hello", Some("Edge"), 0..10).unwrap()),
+            contents(store.search("hello", Some(&app("Edge")), 0..10).unwrap()),
             ["Hello there"]
         );
         assert_eq!(
             contents(
                 store
-                    .collection_clips(CollectionId::FAVORITES, "", Some("Edge"), 0..10)
+                    .collection_clips(CollectionId::FAVORITES, "", Some(&app("Edge")), 0..10)
                     .unwrap()
             ),
             Vec::<String>::new()
@@ -948,7 +1070,7 @@ mod tests {
         assert_eq!(
             contents(
                 store
-                    .collection_clips(CollectionId::FAVORITES, "", Some("Notepad"), 0..10)
+                    .collection_clips(CollectionId::FAVORITES, "", Some(&app("Notepad")), 0..10)
                     .unwrap()
             ),
             ["Bye"]

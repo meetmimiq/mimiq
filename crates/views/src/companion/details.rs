@@ -14,7 +14,7 @@ use gpui::{
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use state::{Clip, Clips, Color, Kind, LinkPage};
+use state::{Clip, Clips, Color, Kind, LinkPage, Source};
 use ui::{ActiveTheme, IconName, icon};
 
 use super::Companion;
@@ -378,6 +378,7 @@ pub fn render(
             Extra::CopyText => "details-copy-text",
             Extra::Open => "details-open",
             Extra::ShowInFolder => "details-show",
+            Extra::OpenPage => "details-open-page",
         };
         let (glyph, label) = if extra == Extra::CopyText && just_copied(details, 0) {
             (IconName::Check, "Copied")
@@ -594,13 +595,15 @@ pub enum Extra {
     Open,
     /// Files in an Explorer window on their folder.
     ShowInFolder,
+    /// The web page it was copied from, in the browser.
+    OpenPage,
 }
 
 impl Extra {
     fn icon(self) -> IconName {
         match self {
             Self::CopyText => IconName::Copy,
-            Self::Open => IconName::ArrowUpRightFromSquare,
+            Self::Open | Self::OpenPage => IconName::ArrowUpRightFromSquare,
             Self::ShowInFolder => IconName::Folder,
         }
     }
@@ -610,6 +613,7 @@ impl Extra {
             Self::CopyText => "Copy text",
             Self::Open => "Open",
             Self::ShowInFolder => "Show in folder",
+            Self::OpenPage => "Open page",
         }
     }
 }
@@ -637,6 +641,7 @@ fn extras(details: &Details) -> impl Iterator<Item = Extra> + use<> {
         (Extra::CopyText, has_text),
         (Extra::Open, open),
         (Extra::ShowInFolder, show),
+        (Extra::OpenPage, clip.source_page.is_some()),
     ]
     .into_iter()
     .filter_map(|(extra, offered)| offered.then_some(extra))
@@ -1062,7 +1067,7 @@ fn info(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
                         .cursor_pointer()
                         .hover(|source| source.underline())
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.filter_by_source(filter.clone(), cx)
+                            this.filter_by_source(Source::App(filter.clone()), cx)
                         }))
                 })
                 .children(clip.app_icon.as_ref().map(|png| {
@@ -1075,11 +1080,34 @@ fn info(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
                 .into_any_element()
         },
     );
-    let mut lines = vec![
-        ("Type", text(label(details))),
-        ("Source", source),
-        ("Copied", text(copied_on(clip.copied_at))),
-    ];
+    // A click on the site shows only the clips copied from there.
+    let page = clip.source_site().map(|site| {
+        let filter = site.clone();
+        div()
+            .id("details-page")
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(APP_ICON_GAP))
+            .when(!details.closing, |page| {
+                page.cursor_pointer()
+                    .hover(|page| page.underline())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.filter_by_source(Source::Site(filter.clone()), cx)
+                    }))
+            })
+            .children(clip.page_icon.as_ref().map(|png| {
+                img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
+                    .flex_none()
+                    .size(px(APP_ICON))
+                    .object_fit(ObjectFit::Contain)
+            }))
+            .child(div().min_w_0().truncate().child(site))
+            .into_any_element()
+    });
+    let mut lines = vec![("Type", text(label(details))), ("Source", source)];
+    lines.extend(page.map(|page| ("Page", page)));
+    lines.push(("Copied", text(copied_on(clip.copied_at))));
     match clip.kind {
         Kind::Text | Kind::Code => {
             if let Some(png) = &clip.preview {

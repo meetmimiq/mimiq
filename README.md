@@ -66,7 +66,8 @@ through your copies, pictures and colors included, without opening anything.
 - **Text and code** show as they are, with character, word and line counts.
 - **Files and folders** show where they are, and open in one click.
 
-Right-click a clip and choose **Details** to see it larger, with when and where it was copied.
+Right-click a clip and choose **Details** to see it larger, with when and where it was copied: the app,
+and for a copy from a web page, its site, to open the page again or see everything copied from there.
 
 ### ⚡ Use it again
 

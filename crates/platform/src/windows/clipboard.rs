@@ -4,10 +4,13 @@ use std::path::Path;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFOHEADER};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardOwner, GetClipboardSequenceNumber,
-    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardOwner,
+    GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
 use windows::Win32::UI::Shell::DROPFILES;
 use windows::core::w;
 
@@ -163,6 +166,52 @@ pub fn clipboard_is_private() -> bool {
     })
 }
 
+/// The web page what the clipboard holds was copied from, as the browser wrote it: Chrome, Edge
+/// and Firefox say so in the HTML they add. Never for a copy a private window kept out of the
+/// clipboard's history.
+pub fn clipboard_page() -> Option<String> {
+    let html = unsafe { RegisterClipboardFormatW(w!("HTML Format")) };
+    let history = unsafe { RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")) };
+    if html == 0 || unsafe { IsClipboardFormatAvailable(html) }.is_err() {
+        return None;
+    }
+    unsafe { OpenClipboard(None) }.ok()?;
+    let kept_out = history != 0
+        && unsafe { clipboard_bytes(history) }
+            .is_some_and(|allowed| allowed.iter().take(4).all(|byte| *byte == 0));
+    let header = (!kept_out)
+        .then(|| unsafe { clipboard_bytes(html) })
+        .flatten();
+    let _ = unsafe { CloseClipboard() };
+    source_url(&header?)
+}
+
+/// What the open clipboard holds in `format`.
+unsafe fn clipboard_bytes(format: u32) -> Option<Vec<u8>> {
+    unsafe {
+        let global = HGLOBAL(GetClipboardData(format).ok()?.0);
+        let size = GlobalSize(global);
+        let memory = GlobalLock(global).cast::<u8>();
+        if memory.is_null() {
+            return None;
+        }
+        let bytes = std::slice::from_raw_parts(memory, size).to_vec();
+        let _ = GlobalUnlock(global);
+        Some(bytes)
+    }
+}
+
+/// The web page named in the header of the clipboard's HTML, before its markup.
+fn source_url(html: &[u8]) -> Option<String> {
+    let header = html.split(|byte| *byte == b'<').next()?;
+    let url = String::from_utf8_lossy(header)
+        .lines()
+        .find_map(|line| line.strip_prefix("SourceURL:"))?
+        .trim()
+        .to_owned();
+    (url.starts_with("https://") || url.starts_with("http://")).then_some(url)
+}
+
 /// The name of the app that wrote the clipboard, or of the app in front when the writer left
 /// no window behind.
 pub fn clipboard_source() -> Option<crate::SourceApp> {
@@ -172,4 +221,33 @@ pub fn clipboard_source() -> Option<crate::SourceApp> {
         .map(AppWindow)
         .or_else(AppWindow::foreground)
         .and_then(AppWindow::source_app)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_is_read_in_the_header_of_the_html() {
+        let html = "Version:0.9\r\nStartHTML:0000000160\r\nEndHTML:0000000300\r\n\
+            StartFragment:0000000196\r\nEndFragment:0000000264\r\n\
+            SourceURL:https://github.com/zed-industries/zed?tab=readme\r\n\
+            <html><body><!--StartFragment-->SourceURL:https://evil.example<!--EndFragment-->";
+        assert_eq!(
+            source_url(html.as_bytes()).as_deref(),
+            Some("https://github.com/zed-industries/zed?tab=readme")
+        );
+        assert_eq!(
+            source_url(b"Version:0.9\r\n<html>SourceURL:https://a.b</html>"),
+            None
+        );
+        assert_eq!(
+            source_url(b"Version:0.9\r\nSourceURL:about:blank\r\n<html>"),
+            None
+        );
+        assert_eq!(
+            source_url(b"Version:0.9\r\nSourceURL:file:///C:/a.html\r\n<html>"),
+            None
+        );
+    }
 }

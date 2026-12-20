@@ -10,7 +10,7 @@ use gpui::{
     SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, canvas, div,
     img, linear_color_stop, linear_gradient, point, prelude::FluentBuilder, px, rgba,
 };
-use state::{Clip, ClipId, Collection, CollectionId, Kind, Tab, Wrapped};
+use state::{Clip, ClipId, Collection, CollectionId, Kind, Source, Tab, Wrapped};
 use ui::{ActiveTheme, IconName, TextInput, icon};
 
 use super::Companion;
@@ -265,7 +265,7 @@ pub struct Content<'a> {
     /// The row being dragged to another place in its collection.
     pub sorted: Option<usize>,
     pub query: &'a str,
-    /// The app the clips are narrowed to.
+    /// The app or the site the clips are narrowed to.
     pub source: Option<&'a str>,
     pub source_icon: Option<Arc<[u8]>>,
     pub search: &'a Entity<TextInput>,
@@ -805,7 +805,7 @@ fn row(
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.filter_by_source(app.clone(), cx);
+                this.filter_by_source(Source::App(app.clone()), cx);
             }))
             .into_any_element()
     });
@@ -874,10 +874,11 @@ fn row(
         )
 }
 
-/// The app the list is narrowed to, with its icon, and a cross to show every app again.
+/// The app or the site the list is narrowed to, with its icon, and a cross to show everything
+/// again.
 fn source_pill(
-    app: &str,
-    app_icon: Option<Arc<[u8]>>,
+    source: &str,
+    source_icon: Option<Arc<[u8]>>,
     theme: &ui::Theme,
     cx: &Context<Companion>,
 ) -> impl IntoElement {
@@ -895,13 +896,13 @@ fn source_pill(
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(colors.text)
-        .children(app_icon.map(|png| {
+        .children(source_icon.map(|png| {
             img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
                 .flex_none()
                 .size(px(SOURCE_PILL_ICON))
                 .object_fit(ObjectFit::Contain)
         }))
-        .child(div().min_w_0().truncate().child(app.to_owned()))
+        .child(div().min_w_0().truncate().child(source.to_owned()))
         .child(
             div()
                 .id("clear-source")

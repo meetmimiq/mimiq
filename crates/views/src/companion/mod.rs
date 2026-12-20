@@ -2194,15 +2194,17 @@ impl Companion {
         }
         let searching = !self.clips.read(cx).query().is_empty();
         let from_one_app = self.clips.read(cx).source().is_some();
-        let count = self.rows_shown.len().max(1);
+        let last = self.rows_shown.len().saturating_sub(1);
         match event.keystroke.key.as_str() {
+            // Neither wraps round: the list is read as it scrolls, so its last row loaded is not
+            // the oldest clip.
             "down" => {
-                self.selected = (self.selected + 1) % count;
+                self.selected = (self.selected + 1).min(last);
                 self.selection_shown = true;
                 self.scroll_to_selected(cx);
             }
             "up" => {
-                self.selected = (self.selected + count - 1) % count;
+                self.selected = self.selected.saturating_sub(1);
                 self.selection_shown = true;
                 self.scroll_to_selected(cx);
             }

@@ -87,6 +87,10 @@ pub(crate) fn app_icon(
     None
 }
 
+pub fn file_icon(_path: &std::path::Path, _size: u32) -> Option<Vec<u8>> {
+    None
+}
+
 pub fn open(_target: &std::ffi::OsStr) -> bool {
     false
 }

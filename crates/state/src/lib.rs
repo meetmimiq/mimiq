@@ -50,11 +50,13 @@ const FAVICON_RECHECK_MS: i64 = 7 * DAY_MS;
 const LINK_PAGE_RECHECK_MS: i64 = 7 * DAY_MS;
 /// An app's icon side, for the row's glyph on a 300% screen.
 const APP_ICON: u32 = 48;
+/// A file's icon, in pixels: drawn smaller, it stays sharp on a high-density screen.
+const FILE_ICON: u32 = 64;
 
 #[derive(Clone, Debug)]
 pub enum ClipsEvent {
     /// A copy was recorded: a new clip, an older one back on top, or the latest one again.
-    Copied { clip: Clip, duplicate: bool },
+    Copied { clip: Box<Clip>, duplicate: bool },
     /// A copy its app marked as private, such as a password, left out of the history.
     Ignored,
     /// The copy just recorded passed one.
@@ -588,6 +590,7 @@ impl Clips {
             // They may have changed since they were last copied.
             for path in files.paths() {
                 self.previews_tried.remove(&Look::File(path.clone()));
+                self.previews_tried.remove(&Look::Icon(path.clone()));
             }
             let recorded = self
                 .store
@@ -646,7 +649,7 @@ impl Clips {
                 }
                 self.log(self.store.log_copy(&recorded.clip));
                 cx.emit(ClipsEvent::Copied {
-                    clip: recorded.clip,
+                    clip: Box::new(recorded.clip),
                     duplicate: recorded.duplicate,
                 });
                 if let Some(milestone) = self.milestone() {
@@ -709,22 +712,27 @@ impl Clips {
         self.draw_previews(looks, cx);
     }
 
-    /// An image file's thumbnail, as PNG, once [`Clips::read_file_images`] read it.
+    /// An image file's thumbnail, as PNG, once [`Clips::read_files`] read it.
     pub fn file_image(&self, path: &Path) -> Option<&Arc<[u8]>> {
         self.previews.get(&Look::File(path.to_owned()))
     }
 
-    /// Reads the thumbnails of the image files among `paths` not read yet.
-    pub fn read_file_images(
-        &mut self,
-        paths: impl IntoIterator<Item = PathBuf>,
-        cx: &mut Context<Self>,
-    ) {
-        let images = paths
-            .into_iter()
-            .filter(|path| storage::is_image_file(path))
-            .map(Look::File);
-        self.draw_previews(images, cx);
+    /// The icon File Explorer shows for a file, as PNG, once [`Clips::read_files`] read it.
+    pub fn file_icon(&self, path: &Path) -> Option<&Arc<[u8]>> {
+        self.previews.get(&Look::Icon(path.to_owned()))
+    }
+
+    /// Reads the thumbnails of the image files among `paths`, and the others' icons, not read
+    /// yet.
+    pub fn read_files(&mut self, paths: impl IntoIterator<Item = PathBuf>, cx: &mut Context<Self>) {
+        let looks = paths.into_iter().map(|path| {
+            if storage::is_image_file(&path) {
+                Look::File(path)
+            } else {
+                Look::Icon(path)
+            }
+        });
+        self.draw_previews(looks, cx);
     }
 
     /// Draws the previews not drawn yet, one after another, away from the UI thread.
@@ -762,17 +770,17 @@ impl Clips {
     }
 
     fn show_previews(&mut self) {
+        let previews = &self.previews;
         for clip in &mut self.shown {
-            clip.preview = Look::of(clip).and_then(|look| self.previews.get(&look).cloned());
+            [clip.preview, clip.file_icon] = drawn(previews, clip);
         }
     }
 
     /// `clip` with its preview, once it was drawn.
     pub fn with_preview(&self, clip: &Clip) -> Clip {
-        Clip {
-            preview: Look::of(clip).and_then(|look| self.previews.get(&look).cloned()),
-            ..clip.clone()
-        }
+        let mut clip = clip.clone();
+        [clip.preview, clip.file_icon] = drawn(&self.previews, &clip);
+        clip
     }
 
     /// Looks for the icons of the sites the shown links go to and the shown clips were copied
@@ -883,14 +891,23 @@ enum Look {
     File(PathBuf),
     /// SVG code.
     Svg(String),
+    /// The only file copied, not an image: its icon.
+    Icon(PathBuf),
 }
 
 impl Look {
     fn of(clip: &Clip) -> Option<Self> {
         match clip.kind {
-            Kind::Files => Kind::paths(&clip.content)
-                .find(|path| storage::is_image_file(path))
-                .map(|path| Self::File(path.to_owned())),
+            Kind::Files => {
+                let paths: Vec<_> = Kind::paths(&clip.content).collect();
+                match paths.iter().find(|path| storage::is_image_file(path)) {
+                    Some(image) => Some(Self::File(image.to_path_buf())),
+                    None => match paths[..] {
+                        [only] => Some(Self::Icon(only.to_path_buf())),
+                        _ => None,
+                    },
+                }
+            }
             Kind::Code | Kind::Text => {
                 storage::is_svg_code(&clip.content).then(|| Self::Svg(clip.content.clone()))
             }
@@ -902,7 +919,19 @@ impl Look {
         match self {
             Self::File(path) => storage::file_thumbnail(path),
             Self::Svg(code) => storage::svg_thumbnail(code),
+            Self::Icon(path) => platform::file_icon(path, FILE_ICON)
+                .and_then(|rgba| storage::app_icon(FILE_ICON, rgba)),
         }
+    }
+}
+
+/// A clip's preview and its file's icon, those drawn.
+fn drawn(previews: &HashMap<Look, Arc<[u8]>>, clip: &Clip) -> [Option<Arc<[u8]>>; 2] {
+    let look = Look::of(clip);
+    let png = look.as_ref().and_then(|look| previews.get(look).cloned());
+    match look {
+        Some(Look::Icon(_)) => [None, png],
+        _ => [png, None],
     }
 }
 

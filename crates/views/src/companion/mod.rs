@@ -1230,7 +1230,7 @@ impl Companion {
         let details = Details::new(clip, png, from);
         let files: Vec<_> = details.files.iter().map(|file| file.path.clone()).collect();
         self.clips
-            .update(cx, |clips, cx| clips.read_file_images(files, cx));
+            .update(cx, |clips, cx| clips.read_files(files, cx));
         self.details = Some(details);
         self.rig.details_scroll.jump(0.);
         self.rig.text_scroll.jump(0.);

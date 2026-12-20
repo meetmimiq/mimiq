@@ -696,8 +696,8 @@ pub fn swatch(tile: Div, color: Hsla, radius: f32, colors: &ui::Colors) -> Div {
         .child(div().absolute().size_full().rounded(px(radius)).bg(color))
 }
 
-/// What a clip's tile shows when it is neither an image nor a color: a glyph, its site's icon,
-/// or its preview: the image among its files, its SVG code drawn.
+/// What a clip's tile shows when it is neither an image nor a color: a glyph, its site's or its
+/// file's icon, or its preview: the image among its files, its SVG code drawn.
 pub(super) fn tile_glyph(clip: &Clip, colors: &ui::Colors) -> Option<AnyElement> {
     if let Some(png) = &clip.preview {
         return Some(
@@ -719,6 +719,14 @@ pub(super) fn tile_glyph(clip: &Clip, colors: &ui::Colors) -> Option<AnyElement>
             }
             None => IconName::Link,
         },
+        Kind::Files if clip.file_icon.is_some() => {
+            return clip.file_icon.as_ref().map(|png| {
+                img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
+                    .size(px(FAVICON))
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element()
+            });
+        }
         Kind::Code => IconName::CurlyBrackets,
         Kind::Files if clip.content.contains('\n') => IconName::Files,
         Kind::Files => IconName::File,

@@ -11,7 +11,9 @@ use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateCompatibleDC, CreateDIBSection,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits, HBITMAP, HGDIOBJ,
 };
-use windows::Win32::System::Com::IBindCtx;
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize, IBindCtx,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
     IShellItemImageFactory, SHCreateItemFromParsingName, SHDefExtractIconW, SIIGBF_ICONONLY,
@@ -116,13 +118,25 @@ pub fn app_icon(executable: &Path, app_id: Option<&str>, size: u32) -> Option<Ve
 
 /// A packaged app's icon, as the Start menu shows it.
 fn packaged_icon(app_id: &str, size: u32) -> Option<Vec<u8>> {
-    let item: IShellItemImageFactory = unsafe {
-        SHCreateItemFromParsingName(
-            &HSTRING::from(format!("shell:AppsFolder\\{app_id}")),
-            None::<&IBindCtx>,
-        )
+    shell_icon(&format!("shell:AppsFolder\\{app_id}"), size)
+}
+
+/// A file's or a folder's icon, as File Explorer shows it, `size` pixels square, as RGBA rows.
+/// Callable from any thread.
+pub fn file_icon(path: &Path, size: u32) -> Option<Vec<u8>> {
+    // The shell needs COM on the calling thread.
+    let started = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    let icon = shell_icon(&path.to_string_lossy(), size);
+    if started {
+        unsafe { CoUninitialize() };
     }
-    .ok()?;
+    icon
+}
+
+fn shell_icon(parsing_name: &str, size: u32) -> Option<Vec<u8>> {
+    let item: IShellItemImageFactory =
+        unsafe { SHCreateItemFromParsingName(&HSTRING::from(parsing_name), None::<&IBindCtx>) }
+            .ok()?;
     let extent = size as i32;
     let bitmap = unsafe {
         item.GetImage(
@@ -224,5 +238,30 @@ fn bits(bitmap: HBITMAP, size: u32) -> Option<Vec<u8>> {
         );
         let _ = DeleteDC(dc);
         (rows == size as i32).then_some(pixels)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_has_its_icon_from_any_thread() {
+        let file = std::env::temp_dir().join(format!("mimiq-icon-{}.txt", std::process::id()));
+        std::fs::write(&file, "icon").unwrap();
+        let path = file.clone();
+        let rgba = std::thread::spawn(move || file_icon(&path, 64))
+            .join()
+            .unwrap()
+            .unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(rgba.len(), 64 * 64 * 4);
+        assert!(
+            rgba.as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] == u8::MAX)
+        );
+        assert_eq!(file_icon(&file, 64), None);
     }
 }

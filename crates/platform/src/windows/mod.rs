@@ -17,7 +17,7 @@ pub use clipboard::{
 };
 pub use drag::drag_out;
 pub(crate) use icon::app_icon;
-pub use icon::set_window_icon;
+pub use icon::{file_icon, set_window_icon};
 pub use mouse::primary_button_down;
 pub use ocr::{longest_readable_side, read_text};
 pub use overlay::Overlay;

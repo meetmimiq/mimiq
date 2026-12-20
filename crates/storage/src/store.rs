@@ -212,6 +212,9 @@ pub struct Clip {
     /// What its content looks like, small and as PNG, once it was drawn: the first image among
     /// the files copied, or SVG code. Never saved.
     pub preview: Option<Arc<[u8]>>,
+    /// The icon File Explorer shows for its only file, as PNG, when it has no preview. Never
+    /// saved.
+    pub file_icon: Option<Arc<[u8]>>,
     /// The source app's icon, as PNG.
     pub app_icon: Option<Arc<[u8]>>,
     /// The icon of the site of its source page, as PNG, once it was fetched.
@@ -272,6 +275,7 @@ impl Clip {
             },
             favicon: None,
             preview: None,
+            file_icon: None,
             app_icon: row.get::<_, Option<Vec<u8>>>("app_icon")?.map(Into::into),
             page_icon: None,
         })

@@ -935,11 +935,18 @@ fn files(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .map(|tile| match clips.file_image(&file.path) {
-                        Some(png) => {
+                    .map(|tile| {
+                        if let Some(png) = clips.file_image(&file.path) {
                             tile.child(panel::thumbnail(png, FILE_TILE_RADIUS).size_full())
+                        } else if let Some(png) = clips.file_icon(&file.path) {
+                            tile.child(
+                                img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
+                                    .size_full()
+                                    .object_fit(ObjectFit::Contain),
+                            )
+                        } else {
+                            tile.child(icon(glyph, colors.text_muted).size(px(FILE_ICON)))
                         }
-                        None => tile.child(icon(glyph, colors.text_muted).size(px(FILE_ICON))),
                     }),
             )
             .child(div().flex_1().min_w_0().child(file.name.clone()))

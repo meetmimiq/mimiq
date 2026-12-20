@@ -16,6 +16,7 @@ use ui::{ActiveTheme, IconName, TextInput, icon};
 
 use super::Companion;
 use super::details::{self, Details};
+use super::filter;
 use super::layout::{Layout, SECTION_PITCH};
 use super::menu::{self, Menu, Target};
 use super::rig::{ClosedTab, Reveal, Rig};
@@ -42,6 +43,12 @@ const SOURCE_PILL_GAP: f32 = 5.;
 const SOURCE_PILL_MAX_WIDTH: f32 = 140.;
 const SOURCE_PILL_ICON: f32 = 12.;
 const CLEAR_ICON: f32 = 10.;
+const FUNNEL: f32 = 24.;
+const FUNNEL_ICON: f32 = 13.;
+/// As far from the search field's right edge as from its top and bottom, inside its border.
+const FUNNEL_INSET: f32 = (SEARCH_HEIGHT - 2. * BORDER - FUNNEL) / 2.;
+/// Between the search field and the kinds' menu under it.
+const KINDS_MENU_GAP: f32 = 4.;
 const CHIPS_TOP: f32 = SEARCH_TOP + SEARCH_HEIGHT + 8.;
 const CHIP_HEIGHT: f32 = 26.;
 const CHIP_PADDING: f32 = 11.;
@@ -274,6 +281,8 @@ pub struct Content<'a> {
     /// The app or the site the clips are narrowed to.
     pub source: Option<&'a str>,
     pub source_icon: Option<Arc<[u8]>>,
+    /// The kind the clips are narrowed to.
+    pub kind: Option<Kind>,
     pub search: &'a Entity<TextInput>,
     /// Unix time, in milliseconds.
     pub now: i64,
@@ -296,6 +305,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         query,
         source,
         source_icon,
+        kind,
         search,
         now,
     } = content;
@@ -442,7 +452,8 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         .left(px(SEARCH_INSET))
         .right(px(SEARCH_INSET))
         .h(px(SEARCH_HEIGHT))
-        .px(px(SEARCH_PADDING))
+        .pl(px(SEARCH_PADDING))
+        .pr(px(FUNNEL_INSET))
         .flex()
         .items_center()
         .gap(px(SEARCH_GAP))
@@ -458,7 +469,35 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         )
         .when_some(source, |search, app| {
             // Its icon, from a clip it narrows the list to.
-            search.child(source_pill(app, source_icon.clone(), &theme, cx))
+            let icon = source_icon.clone().map(|png| {
+                img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
+                    .flex_none()
+                    .size(px(SOURCE_PILL_ICON))
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element()
+            });
+            search.child(filter_pill(
+                app.to_owned(),
+                icon,
+                "clear-source",
+                |this, cx| this.clear_source(cx),
+                &theme,
+                cx,
+            ))
+        })
+        .when_some(kind, |search, kind| {
+            let icon = icon(filter::kind_icon(kind), colors.text)
+                .flex_none()
+                .size(px(SOURCE_PILL_ICON))
+                .into_any_element();
+            search.child(filter_pill(
+                filter::kind_label(kind).to_owned(),
+                Some(icon),
+                "clear-kind",
+                |this, cx| this.filter_by_kind(None, cx),
+                &theme,
+                cx,
+            ))
         })
         .child(
             div()
@@ -478,18 +517,55 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                     .child(key("Esc", &colors))
                     .child("Clear"),
             )
+        })
+        .child({
+            let open = menus[1].is_some_and(|menu| menu.target == Target::Kinds);
+            div()
+                .id("kinds")
+                .flex_none()
+                .size(px(FUNNEL))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .when(open || kind.is_some(), |funnel| {
+                    funnel.bg(colors.chip_active)
+                })
+                .hover(|funnel| funnel.bg(colors.chip_hover))
+                // On the press, as the menu closes on a press outside it.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_kinds_menu();
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    icon(
+                        IconName::Funnel,
+                        if kind.is_some() {
+                            colors.text
+                        } else {
+                            colors.text_muted
+                        },
+                    )
+                    .size(px(FUNNEL_ICON)),
+                )
         });
 
     let chips = chips(rig, tab, collections, tabs_scroll, naming, cx);
 
+    let noun = kind.map_or("clip", filter::kind_noun);
+    let from = source.map(|app| format!(" from {app}")).unwrap_or_default();
     let (empty_icon, empty) = if !query.is_empty() {
-        let from = source.map(|app| format!(" from {app}")).unwrap_or_default();
         (
             IconName::Magnifier,
-            format!("No clip{from} contains “{query}”."),
+            format!("No {noun}{from} contains “{query}”."),
         )
-    } else if let Some(app) = source {
-        (IconName::Magnifier, format!("No clip from {app} here."))
+    } else if source.is_some() || kind.is_some() {
+        (IconName::Magnifier, format!("No {noun}{from} here."))
     } else if tab == Tab::History {
         (
             IconName::Files,
@@ -931,11 +1007,22 @@ fn badge() -> Div {
         .justify_center()
 }
 
-/// The app or the site the list is narrowed to, with its icon, and a cross to show everything
-/// again.
-fn source_pill(
-    source: &str,
-    source_icon: Option<Arc<[u8]>>,
+/// Where the kinds' menu opens, its right end under the search field's, from the panel content's
+/// corner.
+pub(super) fn kinds_menu_at(panel: [f32; 2]) -> [f32; 2] {
+    [
+        panel[0] - 2. * BORDER - SEARCH_INSET,
+        SEARCH_TOP + SEARCH_HEIGHT + KINDS_MENU_GAP,
+    ]
+}
+
+/// The app, the site or the kind the list is narrowed to, after its icon, and a cross to take
+/// the filter off.
+fn filter_pill(
+    label: String,
+    leading: Option<AnyElement>,
+    clear_id: &'static str,
+    clear: fn(&mut Companion, &mut Context<Companion>),
     theme: &ui::Theme,
     cx: &Context<Companion>,
 ) -> impl IntoElement {
@@ -953,16 +1040,11 @@ fn source_pill(
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(colors.text)
-        .children(source_icon.map(|png| {
-            img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
-                .flex_none()
-                .size(px(SOURCE_PILL_ICON))
-                .object_fit(ObjectFit::Contain)
-        }))
-        .child(div().min_w_0().truncate().child(source.to_owned()))
+        .children(leading)
+        .child(div().min_w_0().truncate().child(label))
         .child(
             div()
-                .id("clear-source")
+                .id(clear_id)
                 .flex_none()
                 .size(px(SOURCE_PILL_HEIGHT))
                 .flex()
@@ -971,7 +1053,7 @@ fn source_pill(
                 .rounded_full()
                 .cursor_pointer()
                 .hover(|clear| clear.bg(colors.chip_hover))
-                .on_click(cx.listener(|this, _, _, cx| this.clear_source(cx)))
+                .on_click(cx.listener(move |this, _, _, cx| clear(this, cx)))
                 .child(icon(IconName::Xmark, colors.text_muted).size(px(CLEAR_ICON))),
         )
 }

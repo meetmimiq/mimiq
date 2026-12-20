@@ -1,4 +1,5 @@
-//! The menu a right click opens in the panel, on a clip or on a collection's tab.
+//! The menu a right click opens in the panel, on a clip or on a collection's tab, and the one the
+//! search field's funnel opens.
 
 use std::time::{Duration, Instant};
 
@@ -6,7 +7,7 @@ use gpui::{
     Context, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, point, prelude::FluentBuilder, px,
 };
-use state::{ClipId, CollectionId};
+use state::{ClipId, CollectionId, Kind};
 use ui::{ActiveTheme, IconName, icon};
 
 use super::Companion;
@@ -38,11 +39,14 @@ const CURVE: [f32; 4] = [0.16, 1., 0.3, 1.];
 pub enum Target {
     Clip(ClipId),
     Collection(CollectionId),
+    /// The kinds the list can be narrowed to.
+    Kinds,
 }
 
 pub struct Menu {
     pub target: Target,
-    /// Where it was opened, from the panel content's corner.
+    /// Where it was opened, from the panel content's corner. The kinds' menu hangs from there by
+    /// its right end, under the funnel.
     pub at: [f32; 2],
     /// Delete was clicked once: the next click deletes.
     pub confirming: bool,
@@ -62,6 +66,8 @@ pub enum Action {
     Remove(ClipId),
     Rename(CollectionId),
     Delete(CollectionId),
+    /// Shows only the clips of this kind, or of every kind.
+    Kind(Option<Kind>),
 }
 
 pub struct Item {
@@ -94,7 +100,11 @@ impl Item {
 pub fn render(menu: &Menu, size: [f32; 2], cx: &Context<Companion>) -> impl IntoElement {
     let colors = cx.theme().colors;
     let height = menu.items.len() as f32 * ITEM_HEIGHT + 2. * PADDING;
-    let left = menu.at[0].min(size[0] - WIDTH - MARGIN).max(MARGIN);
+    let left = match menu.target {
+        Target::Kinds => menu.at[0] - WIDTH,
+        Target::Clip(_) | Target::Collection(_) => menu.at[0],
+    };
+    let left = left.min(size[0] - WIDTH - MARGIN).max(MARGIN);
     let top = menu.at[1].min(size[1] - height - MARGIN).max(MARGIN);
     let closing = menu.closed_at.is_some();
     let (opacity, scale, offset) = match menu.closed_at {

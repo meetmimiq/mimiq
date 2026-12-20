@@ -57,6 +57,7 @@ through your copies, pictures and colors included, without opening anything.
 - **Search** by typing a few words, in any order. No need to get the capitals or accents right.
 - The **text in your images** is searched too: look for a word you saw in a screenshot.
 - **Click the app name** on a clip to see only what you copied from that app.
+- **Pick a type** from the funnel in the search field to see only text, links, code, images, colors or files.
 
 ### 🖼️ See what you copied
 

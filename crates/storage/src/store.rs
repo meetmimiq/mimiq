@@ -529,19 +529,22 @@ impl Store {
         clips.map(|clip| self.with_favicon(clip?)).collect()
     }
 
-    /// The history's clips copied from `source`, when there is one, whose text, source app or
-    /// source site hold every word of `query`, whatever their case and accents, newest first: only these
-    /// `rows` of them. Images match on the word "image" and on the text read in them.
+    /// The history's clips copied from `source` and of this `kind`, when there are, whose text,
+    /// source app or source site hold every word of `query`, whatever their case and accents,
+    /// newest first: only these `rows` of them. Images match on the word "image" and on the text
+    /// read in them.
     pub fn search(
         &self,
         query: &str,
         source: Option<&Source>,
+        kind: Option<Kind>,
         rows: Range<usize>,
     ) -> rusqlite::Result<Vec<Clip>> {
         let mut statement = self.connection.prepare_cached(select_clips!(
             "WHERE in_history = 1
                 AND (?2 IS NULL OR source_app = ?2)
                 AND (?5 IS NULL OR site_of(source_page) = ?5)
+                AND (?6 IS NULL OR clips.kind = ?6)
                 AND has_words(
                     ?1,
                     CASE kind WHEN 'image' THEN 'image ' || COALESCE(images.text, '') ELSE content END,
@@ -557,7 +560,8 @@ impl Store {
                 app,
                 rows.len() as i64,
                 rows.start as i64,
-                site
+                site,
+                kind.map(Kind::as_str)
             ],
             Clip::read,
         )?;
@@ -601,13 +605,14 @@ impl Store {
             .map(CollectionId)
     }
 
-    /// The clips of a collection, in their order, that match `query` and `source` as
+    /// The clips of a collection, in their order, that match `query`, `source` and `kind` as
     /// [`Store::search`] matches them.
     pub fn collection_clips(
         &self,
         collection: CollectionId,
         query: &str,
         source: Option<&Source>,
+        kind: Option<Kind>,
         rows: Range<usize>,
     ) -> rusqlite::Result<Vec<Clip>> {
         let mut statement = self.connection.prepare_cached(select_clips!(
@@ -615,6 +620,7 @@ impl Store {
              WHERE member.collection_id = ?1
                 AND (?3 IS NULL OR source_app = ?3)
                 AND (?6 IS NULL OR site_of(source_page) = ?6)
+                AND (?7 IS NULL OR clips.kind = ?7)
                 AND has_words(
                     ?2,
                     CASE kind WHEN 'image' THEN 'image ' || COALESCE(images.text, '') ELSE content END,
@@ -631,7 +637,8 @@ impl Store {
                 app,
                 rows.len() as i64,
                 rows.start as i64,
-                site
+                site,
+                kind.map(Kind::as_str)
             ],
             Clip::read,
         )?;
@@ -956,7 +963,7 @@ mod tests {
         store.record("Un bel Été", Some("Notepad"), 4).unwrap();
         let found = |query| {
             store
-                .search(query, None, 0..10)
+                .search(query, None, None, 0..10)
                 .unwrap()
                 .into_iter()
                 .map(|clip| clip.content)
@@ -992,7 +999,7 @@ mod tests {
         assert_eq!(store.unread_image().unwrap(), None);
 
         let found = |query| -> Vec<_> {
-            let clips = store.search(query, None, 0..10).unwrap();
+            let clips = store.search(query, None, None, 0..10).unwrap();
             clips.iter().map(|clip| clip.id).collect()
         };
         assert_eq!(found("cafe"), [new]);
@@ -1001,6 +1008,37 @@ mod tests {
         store.record_image(&picture("new"), None, 3).unwrap();
         assert_eq!(store.unread_image().unwrap(), None);
         assert_eq!(found("creme"), [new]);
+    }
+
+    #[test]
+    fn clips_are_narrowed_to_their_kind() {
+        let store = Store::in_memory().unwrap();
+        store.record("Hello", Some("Notepad"), 1).unwrap();
+        store.record("https://docs.rs", Some("Edge"), 2).unwrap();
+        store.record("fn main() {}", Some("Notepad"), 3).unwrap();
+        store.record("#ff8800", Some("Edge"), 4).unwrap();
+        let contents = |kind, source: Option<Source>, query| -> Vec<_> {
+            let clips = store
+                .search(query, source.as_ref(), Some(kind), 0..10)
+                .unwrap();
+            clips.into_iter().map(|clip| clip.content).collect()
+        };
+        assert_eq!(contents(Kind::Code, None, ""), ["fn main() {}"]);
+        assert_eq!(
+            contents(Kind::Link, Some(app("Edge")), ""),
+            ["https://docs.rs"]
+        );
+        assert!(contents(Kind::Link, Some(app("Notepad")), "").is_empty());
+        assert!(contents(Kind::Text, None, "docs").is_empty());
+        let favorites = CollectionId::FAVORITES;
+        for clip in store.recent(0..4).unwrap() {
+            store.add_to_collection(favorites, clip.id, 5).unwrap();
+        }
+        let kept = store
+            .collection_clips(favorites, "", None, Some(Kind::Color), 0..10)
+            .unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].content, "#ff8800");
     }
 
     #[test]
@@ -1022,7 +1060,7 @@ mod tests {
         from("Hello", "Chrome", Some("https://github.com"), 3);
         from("Bye", "Notepad", None, 4);
         let contents = |source: Source, query| -> Vec<_> {
-            let clips = store.search(query, Some(&source), 0..10).unwrap();
+            let clips = store.search(query, Some(&source), None, 0..10).unwrap();
             clips.into_iter().map(|clip| clip.content).collect()
         };
         let site = || Source::Site("docs.rs".to_owned());
@@ -1056,17 +1094,25 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            contents(store.search("", Some(&app("Notepad")), 0..10).unwrap()),
+            contents(
+                store
+                    .search("", Some(&app("Notepad")), None, 0..10)
+                    .unwrap()
+            ),
             ["Bye", "Hello"]
         );
         assert_eq!(
-            contents(store.search("hello", Some(&app("Edge")), 0..10).unwrap()),
+            contents(
+                store
+                    .search("hello", Some(&app("Edge")), None, 0..10)
+                    .unwrap()
+            ),
             ["Hello there"]
         );
         assert_eq!(
             contents(
                 store
-                    .collection_clips(CollectionId::FAVORITES, "", Some(&app("Edge")), 0..10)
+                    .collection_clips(CollectionId::FAVORITES, "", Some(&app("Edge")), None, 0..10)
                     .unwrap()
             ),
             Vec::<String>::new()
@@ -1074,7 +1120,13 @@ mod tests {
         assert_eq!(
             contents(
                 store
-                    .collection_clips(CollectionId::FAVORITES, "", Some(&app("Notepad")), 0..10)
+                    .collection_clips(
+                        CollectionId::FAVORITES,
+                        "",
+                        Some(&app("Notepad")),
+                        None,
+                        0..10
+                    )
                     .unwrap()
             ),
             ["Bye"]
@@ -1117,13 +1169,13 @@ mod tests {
         };
         assert_eq!(pages(&|rows| store.recent(rows).unwrap()), expected);
         assert_eq!(
-            pages(&|rows| store.search("clip", None, rows).unwrap()),
+            pages(&|rows| store.search("clip", None, None, rows).unwrap()),
             expected
         );
         assert_eq!(
             pages(&|rows| {
                 store
-                    .collection_clips(CollectionId::FAVORITES, "", None, rows)
+                    .collection_clips(CollectionId::FAVORITES, "", None, None, rows)
                     .unwrap()
             }),
             expected
@@ -1160,7 +1212,10 @@ mod tests {
             paths
         );
         assert!(store.record_files(&paths, None, 3).unwrap().duplicate);
-        assert_eq!(store.search("photos", None, 0..10).unwrap()[0].id, files.id);
+        assert_eq!(
+            store.search("photos", None, None, 0..10).unwrap()[0].id,
+            files.id
+        );
         // A file and the text of its path are two clips, whichever is copied first.
         let file = store.record_files(&paths[..1], None, 4).unwrap();
         assert!(!file.duplicate);
@@ -1179,7 +1234,7 @@ mod tests {
         assert!(store.keep_files(work, &paths, 2).unwrap());
         assert!(!store.keep_files(work, &paths, 3).unwrap());
         assert_eq!(store.count().unwrap(), 0);
-        let kept = store.collection_clips(work, "", None, 0..10).unwrap();
+        let kept = store.collection_clips(work, "", None, None, 0..10).unwrap();
         assert_eq!(kept.len(), 1);
         assert_eq!(
             (kept[0].kind, kept[0].source_app.as_deref()),
@@ -1326,10 +1381,10 @@ mod tests {
         assert_eq!(again.clip.id, first.clip.id);
         assert_eq!(store.count().unwrap(), 2);
         assert_eq!(
-            store.search("imag", None, 0..10).unwrap()[0].id,
+            store.search("imag", None, None, 0..10).unwrap()[0].id,
             first.clip.id
         );
-        assert!(store.search("a1", None, 0..10).unwrap().is_empty());
+        assert!(store.search("a1", None, None, 0..10).unwrap().is_empty());
 
         store.forget_before(i64::MAX).unwrap();
         assert_eq!(store.image(first.clip.id).unwrap(), None);
@@ -1359,7 +1414,7 @@ mod tests {
         assert!(!store.add_to_collection(work, a.id, 7).unwrap());
         let names = |query| {
             store
-                .collection_clips(work, query, None, 0..10)
+                .collection_clips(work, query, None, None, 0..10)
                 .unwrap()
                 .into_iter()
                 .map(|clip| clip.content)
@@ -1395,17 +1450,17 @@ mod tests {
         }
         let order = || {
             store
-                .collection_clips(work, "", None, 0..10)
+                .collection_clips(work, "", None, None, 0..10)
                 .unwrap()
                 .into_iter()
                 .map(|clip| clip.content)
                 .collect::<Vec<_>>()
         };
         assert_eq!(order(), ["d", "c", "b", "a"]);
-        let a = store.collection_clips(work, "a", None, 0..1).unwrap()[0].id;
+        let a = store.collection_clips(work, "a", None, None, 0..1).unwrap()[0].id;
         store.move_in_collection(work, a, 1).unwrap();
         assert_eq!(order(), ["d", "a", "c", "b"]);
-        let d = store.collection_clips(work, "d", None, 0..1).unwrap()[0].id;
+        let d = store.collection_clips(work, "d", None, None, 0..1).unwrap()[0].id;
         store.move_in_collection(work, d, 9).unwrap();
         assert_eq!(order(), ["a", "c", "b", "d"]);
         let e = store.record("e", None, 9).unwrap().clip;
@@ -1424,9 +1479,9 @@ mod tests {
         store.remove_from_history(a.id).unwrap();
         store.remove_from_history(b.id).unwrap();
         assert_eq!(store.count().unwrap(), 0);
-        assert!(store.search("alpha", None, 0..10).unwrap().is_empty());
+        assert!(store.search("alpha", None, None, 0..10).unwrap().is_empty());
         assert_eq!(
-            store.collection_clips(work, "", None, 0..10).unwrap()[0].id,
+            store.collection_clips(work, "", None, None, 0..10).unwrap()[0].id,
             a.id
         );
         assert_eq!(store.get(b.id).unwrap(), None);
@@ -1481,7 +1536,7 @@ mod tests {
         assert!(clip.favorite);
         assert_eq!(
             store
-                .collection_clips(CollectionId::FAVORITES, "", None, 0..10)
+                .collection_clips(CollectionId::FAVORITES, "", None, None, 0..10)
                 .unwrap()[0]
                 .id,
             clip.id

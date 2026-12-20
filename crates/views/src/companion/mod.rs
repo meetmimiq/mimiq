@@ -1102,6 +1102,29 @@ impl Companion {
         });
     }
 
+    /// Opens the kinds the list can be narrowed to, under the funnel at the search field's end,
+    /// or closes them.
+    pub(super) fn toggle_kinds_menu(&mut self) {
+        // A press outside the menu closed it already, on its way down.
+        let open = self.menu.as_ref().map(|menu| menu.target) == Some(Target::Kinds)
+            || self.menu_leaving.as_ref().is_some_and(|menu| {
+                menu.target == Target::Kinds
+                    && menu.closed_at.is_some_and(|at| at.elapsed() < menu::CLOSE)
+            });
+        self.close_menu();
+        if open {
+            return;
+        }
+        self.menu = Some(Menu {
+            target: Target::Kinds,
+            at: panel::kinds_menu_at(self.rig.geometry.panel),
+            confirming: false,
+            items: Vec::new(),
+            opened_at: Instant::now(),
+            closed_at: None,
+        });
+    }
+
     /// Where a collection's tab is among the tabs: Favorites, History, then the others.
     fn tab_index(&self, id: CollectionId, cx: &App) -> Option<usize> {
         if id == CollectionId::FAVORITES {
@@ -1190,6 +1213,18 @@ impl Companion {
                 ));
                 items
             }
+            // The kind shown is checked: picked again, every kind shows again.
+            Target::Kinds => filter::KINDS
+                .into_iter()
+                .map(|kind| {
+                    let label = filter::kind_label(kind);
+                    if clips.kind() == Some(kind) {
+                        Item::new(IconName::Check, label, Action::Kind(None))
+                    } else {
+                        Item::new(filter::kind_icon(kind), label, Action::Kind(Some(kind)))
+                    }
+                })
+                .collect(),
             Target::Collection(id) => vec![
                 Item::new(IconName::Pencil, "Rename", Action::Rename(id)),
                 Item::danger(
@@ -1223,6 +1258,7 @@ impl Companion {
             Action::Remove(id) => self.remove_clip(id, cx),
             Action::Rename(collection) => self.start_renaming(collection, window, cx),
             Action::Delete(collection) => self.delete_collection(collection, cx),
+            Action::Kind(kind) => self.filter_by_kind(kind, cx),
         }
     }
 
@@ -2196,6 +2232,7 @@ impl Companion {
         }
         let searching = !self.clips.read(cx).query().is_empty();
         let from_one_app = self.clips.read(cx).source().is_some();
+        let of_one_kind = self.clips.read(cx).kind().is_some();
         let last = self.rows_shown.len().saturating_sub(1);
         match event.keystroke.key.as_str() {
             // Neither wraps round: the list is read as it scrolls, so its last row loaded is not
@@ -2212,6 +2249,8 @@ impl Companion {
             }
             "enter" => self.paste(self.selected, cx),
             "escape" if searching => self.search.update(cx, |search, cx| search.set_text("", cx)),
+            // The pills go the other way they came in, the kind's nearest the text.
+            "escape" | "backspace" if of_one_kind => self.filter_by_kind(None, cx),
             "escape" | "backspace" if from_one_app => self.clear_source(cx),
             "escape" => self.close_and_return(),
             "c" if command => {
@@ -2556,6 +2595,7 @@ impl Render for Companion {
                         query: clips.query(),
                         source: clips.source().map(Source::name),
                         source_icon: clips.source_icon(),
+                        kind: clips.kind(),
                         search: &self.search,
                         now,
                     },

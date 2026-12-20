@@ -80,6 +80,8 @@ pub struct Clips {
     /// The icon of the app or the site the clips are narrowed to, even when none of them is
     /// shown.
     source_icon: Option<Arc<[u8]>>,
+    /// The kind the shown clips are narrowed to.
+    kind: Option<Kind>,
     shown: Vec<Clip>,
     /// How many rows of the list were asked for: fewer are shown when it has no more.
     wanted: usize,
@@ -163,6 +165,7 @@ impl Clips {
             query: String::new(),
             source: None,
             source_icon: None,
+            kind: None,
             shown: Vec::new(),
             wanted: PAGE,
             count: 0,
@@ -400,9 +403,25 @@ impl Clips {
         cx.notify();
     }
 
-    /// Whether some of the tab's clips are left out: by the search, or by their source.
+    pub fn kind(&self) -> Option<Kind> {
+        self.kind
+    }
+
+    /// Shows only the clips of this kind, in every tab, or of every kind again.
+    pub fn set_kind(&mut self, kind: Option<Kind>, cx: &mut Context<Self>) {
+        if kind == self.kind {
+            return;
+        }
+        self.kind = kind;
+        self.wanted = PAGE;
+        self.reload(cx);
+        cx.notify();
+    }
+
+    /// Whether some of the tab's clips are left out: by the search, by their source or by their
+    /// kind.
     pub fn filtered(&self) -> bool {
-        !self.query.trim().is_empty() || self.source.is_some()
+        !self.query.trim().is_empty() || self.source.is_some() || self.kind.is_some()
     }
 
     pub fn count(&self) -> usize {
@@ -703,11 +722,11 @@ impl Clips {
 
     /// These `rows` of the tab, or of what matches the search.
     fn read(&self, rows: Range<usize>) -> Result<Vec<Clip>, storage::Error> {
-        let (query, source) = (self.query.trim(), self.source.as_ref());
+        let (query, source, kind) = (self.query.trim(), self.source.as_ref(), self.kind);
         match self.tab {
             Tab::History if !self.filtered() => self.store.recent(rows),
-            Tab::History => self.store.search(query, source, rows),
-            Tab::Collection(id) => self.store.collection_clips(id, query, source, rows),
+            Tab::History => self.store.search(query, source, kind, rows),
+            Tab::Collection(id) => self.store.collection_clips(id, query, source, kind, rows),
         }
     }
 

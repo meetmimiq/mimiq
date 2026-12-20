@@ -125,6 +125,8 @@ const THUMB_MIN: f32 = 24.;
 const SCROLLBAR_GRIP: f32 = 12.;
 /// How tall the list's edges fade where more clips lie beyond.
 const EDGE_FADE: f32 = 32.;
+/// How far the list's fades run past its edges, under its clip.
+const EDGE_BLEED: f32 = 1.;
 /// How wide the tabs' ends fade where more tabs lie beyond.
 const TABS_FADE: f32 = 24.;
 // Gradient angles, as in CSS.
@@ -604,11 +606,16 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                 .children(sections)
                 .children(leaving)
                 .children(rows)
-                .children(edge_fades(
-                    [scroll, max_scroll(height, layout.height()) - scroll],
-                    [&rig.rows[0], &rig.rows[ANIMATED_ROWS - 1]].map(opacity),
-                    colors.body,
-                ))
+                .children({
+                    let [top, bottom] = edge_fades(
+                        [scroll, max_scroll(height, layout.height()) - scroll],
+                        [&rig.rows[0], &rig.rows[ANIMATED_ROWS - 1]].map(opacity),
+                        colors.body,
+                    );
+                    // Off the pixel grid as the panel opens, the list's clip and its fades
+                    // round apart: past its edges, clipped, they leave no line of rows uncovered.
+                    [top.top(px(-EDGE_BLEED)), bottom.bottom(px(-EDGE_BLEED))]
+                })
                 .when(clips.is_empty(), |list| {
                     list.child(
                         div()

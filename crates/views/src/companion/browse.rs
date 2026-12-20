@@ -115,10 +115,17 @@ impl Companion {
 
 /// The clip's place in the history and its name, cut short.
 fn label(row: usize, name: &str) -> String {
+    format!("{} · {}", row + 1, shorten(name))
+}
+
+/// A clip's name, cut short for a bubble.
+pub(super) fn shorten(name: &str) -> String {
     let mut chars = name.chars();
-    let short: String = chars.by_ref().take(LABEL_CHARS).collect();
-    let cut = if chars.next().is_some() { "…" } else { "" };
-    format!("{} · {short}{cut}", row + 1)
+    let mut short: String = chars.by_ref().take(LABEL_CHARS).collect();
+    if chars.next().is_some() {
+        short.push('…');
+    }
+    short
 }
 
 #[cfg(test)]

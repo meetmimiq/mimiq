@@ -74,6 +74,9 @@ and for a copy from a web page, its site, to open the page again or see everythi
 - **Click** a clip to paste it where you were.
 - **Drag** a clip into any app: a document, an email, a chat, a folder.
 - **Right-click** a clip to copy it, see its details, add it to your favorites or remove it.
+- **Paste several in a row**: <kbd>Ctrl</kbd> + click clips (or right-click and choose *Add to paste order*)
+  to number them. Each <kbd>Ctrl</kbd> + <kbd>V</kbd> then pastes the next one, wherever you are; the
+  companion's bubble shows which comes next, and its × cancels the order.
 
 ### ⭐ Keep what matters
 

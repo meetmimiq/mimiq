@@ -24,6 +24,9 @@ pub struct Colors {
     pub divider: Hsla,
     pub pill: Hsla,
     pub pill_text: Hsla,
+    /// A clip's place in the paste order, on its tile.
+    pub badge: Hsla,
+    pub badge_text: Hsla,
     pub chip: Hsla,
     pub chip_hover: Hsla,
     pub chip_active: Hsla,
@@ -113,6 +116,8 @@ impl Theme {
                 divider: white(0.06),
                 pill: white(0.06),
                 pill_text: rgb(0x8b8b93).into(),
+                badge: rgb(0xececef).into(),
+                badge_text: rgb(0x0a0a0a).into(),
                 chip: white(0.045),
                 chip_hover: white(0.08),
                 chip_active: white(0.14),

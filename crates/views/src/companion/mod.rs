@@ -29,6 +29,7 @@ mod rig;
 mod shape;
 mod sleep;
 mod snow;
+mod stack;
 mod throw;
 mod timeline;
 mod wrapped;
@@ -190,6 +191,8 @@ const BUBBLE_TEXT_SIZE: f32 = 11.5;
 /// The clip it shows, on its right: there it stays in place as the text's width changes.
 const BUBBLE_TILE: f32 = 22.;
 const BUBBLE_GAP: f32 = 7.;
+/// Closer than this to its place and size, a bubble is still.
+const SETTLED: f32 = 0.001;
 const COPIED_BUBBLE: f32 = 1100.;
 const DUPLICATE_BUBBLE: f32 = 1300.;
 const SECRET_BUBBLE: f32 = 1500.;
@@ -340,6 +343,10 @@ pub struct Companion {
     /// When the panel last closed because another window took the focus.
     blurred_at: f32,
     last_frame: Instant,
+    /// Holds back Ctrl+V while clips wait in the paste order.
+    paste_key: Option<platform::PasteKey>,
+    /// Where the button that cancels the paste order was drawn, while it shows.
+    cancel_paste_order_at: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<Pixels>>>>,
 }
 
 impl Companion {
@@ -434,7 +441,10 @@ impl Companion {
             sleep_after: sleep_after(&settings, cx),
             blurred_at: f32::NEG_INFINITY,
             last_frame: Instant::now(),
+            paste_key: None,
+            cancel_paste_order_at: Default::default(),
         };
+        companion.listen_to_paste_key(cx);
         companion.enter();
         companion
     }
@@ -1133,6 +1143,19 @@ impl Companion {
                     Item::new(IconName::ArrowDownToSquare, "Paste", Action::Paste(id)),
                     Item::new(IconName::Copy, "Copy", Action::Copy(id)),
                     Item::new(IconName::CircleInfo, "Details", Action::Details(id)),
+                    if self.rig.pile.has(id) {
+                        Item::new(
+                            IconName::ListOl,
+                            "Remove from paste order",
+                            Action::Stack(id, false),
+                        )
+                    } else {
+                        Item::new(
+                            IconName::ListOl,
+                            "Add to paste order",
+                            Action::Stack(id, true),
+                        )
+                    },
                 ];
                 let tab = clips.tab();
                 if tab != Tab::Collection(CollectionId::FAVORITES) {
@@ -1193,6 +1216,7 @@ impl Companion {
             Action::Paste(id) => self.paste_clip(id, cx),
             Action::Copy(id) => self.copy_clip(id, cx),
             Action::Details(id) => self.open_details(id, cx),
+            Action::Stack(id, on) => self.stack(id, on, cx),
             Action::Favorite(id, favorite) => self.set_favorite(id, favorite, cx),
             Action::Remove(id) => self.remove_clip(id, cx),
             Action::Rename(collection) => self.start_renaming(collection, window, cx),
@@ -2012,7 +2036,13 @@ impl Companion {
             return;
         }
         let hit = cursor.is_some_and(|cursor| pose.shape().contains(cursor));
-        self.overlay.set_click_through(!hit && !self.dragging);
+        let on_cancel = cursor.is_some_and(|cursor| {
+            self.cancel_paste_order_at
+                .get()
+                .is_some_and(|button| button.contains(&cursor))
+        });
+        self.overlay
+            .set_click_through(!hit && !on_cancel && !self.dragging);
         self.drag_out_if_left(hit, window, cx);
         self.hold_files(hit, window, cx);
         // The strokes of a hand petting it run past its sides.
@@ -2239,6 +2269,53 @@ fn sleep_after(settings: &Entity<Settings>, cx: &App) -> Option<f32> {
 
 fn lerp(from: f32, to: f32, t: f32) -> f32 {
     from + (to - from) * t
+}
+
+/// A word bubble, with the clip it tells of pictured after the text.
+fn bubble_pill(text: SharedString, clip: Option<&state::Clip>, colors: &ui::Colors) -> gpui::Div {
+    let [padding_x, padding_y] = BUBBLE_PADDING;
+    let tile = clip.map(|clip| panel::clip_tile(clip, colors).size(px(BUBBLE_TILE)));
+    let pictured = tile.is_some();
+    div()
+        .px(px(padding_x))
+        .py(px(padding_y))
+        .rounded_full()
+        .when(pictured, |bubble| {
+            bubble
+                .pr(px(padding_y))
+                .rounded(px(panel::TILE_RADIUS + padding_y))
+        })
+        .flex()
+        .items_center()
+        .gap(px(BUBBLE_GAP))
+        .bg(colors.bubble)
+        .border_1()
+        .border_color(colors.bubble_border)
+        .text_size(px(BUBBLE_TEXT_SIZE))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .whitespace_nowrap()
+        .child(text)
+        .children(tile)
+}
+
+/// Places a bubble `at` its right and bottom from the window's, grown to `scale` from its
+/// bottom-right corner. Laid out on whole device pixels, `pixels` to a point, its text stays
+/// crisp; the compositor moves and grows it by what is left, so it glides instead of stepping
+/// from pixel to pixel.
+fn place_bubble(bubble: gpui::Div, at: [f32; 2], scale: f32, pixels: f32) -> gpui::Div {
+    let on_grid = at.map(|side| (side * pixels).round() / pixels);
+    let [x, y] = [on_grid[0] - at[0], on_grid[1] - at[1]];
+    let still = (scale - 1.).abs() < SETTLED && x.abs() < SETTLED && y.abs() < SETTLED;
+    bubble
+        .absolute()
+        .right(px(on_grid[0]))
+        .bottom(px(on_grid[1]))
+        .when(!still, |bubble| {
+            bubble
+                .layer_translate(point(px(x), px(y)))
+                .layer_scale(scale.max(SETTLED))
+                .layer_scale_origin(point(1., 1.))
+        })
 }
 
 fn disc(centre: [f32; 2], radius: f32) -> Option<Path> {
@@ -2488,45 +2565,28 @@ impl Render for Companion {
             f32::from(viewport.width) - self.anchor()[0],
             f32::from(viewport.height) - self.anchor()[1],
         ];
+        // Bubbles rise from above the head.
+        let above_head = [
+            margin[0],
+            margin[1] + side + self.rig.wardrobe.height(side) + BUBBLE_ABOVE
+                - self.rig.body.y.value(),
+        ];
+        let compact = 1. - self.rig.panelness();
+        let pixels = window.scale_factor();
+        let pile = self.paste_order_bubble(above_head, compact, pixels, &colors, cx);
         let bubble = &self.rig.bubble;
-        let bubble_opacity = bubble.opacity.value().clamp(0., 1.) * (1. - self.rig.panelness());
+        let bubble_opacity = bubble.opacity.value().clamp(0., 1.) * compact;
         let bubble = (bubble_opacity > 0.01).then(|| {
-            let scale = bubble.scale.value().max(0.);
-            let [padding_x, padding_y] = BUBBLE_PADDING.map(|side| side * scale);
-            let tile = bubble
-                .clip
-                .as_ref()
-                .map(|clip| panel::clip_tile(clip, &colors).size(px(BUBBLE_TILE * scale)));
-            let pictured = tile.is_some();
-            div()
-                .absolute()
-                .right(px(margin[0]))
-                .bottom(px(margin[1]
-                    + side
-                    + self.rig.wardrobe.height(side)
-                    + BUBBLE_ABOVE
-                    - bubble.y.value()
-                    - self.rig.body.y.value()))
-                .opacity(bubble_opacity)
-                .px(px(padding_x))
-                .py(px(padding_y))
-                .rounded_full()
-                .when(pictured, |bubble| {
-                    bubble
-                        .pr(px(padding_y))
-                        .rounded(px(panel::TILE_RADIUS + padding_y))
-                })
-                .flex()
-                .items_center()
-                .gap(px(BUBBLE_GAP * scale))
-                .bg(colors.bubble)
-                .border_1()
-                .border_color(colors.bubble_border)
-                .text_size(px(BUBBLE_TEXT_SIZE * scale))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .whitespace_nowrap()
-                .child(bubble.text.clone())
-                .children(tile)
+            place_bubble(
+                bubble_pill(bubble.text.clone(), bubble.clip.as_ref(), &colors),
+                [
+                    above_head[0],
+                    above_head[1] + self.rig.pile.height() - bubble.y.value(),
+                ],
+                bubble.scale.value(),
+                pixels,
+            )
+            .opacity(bubble_opacity)
         });
 
         div()
@@ -2541,6 +2601,7 @@ impl Render for Companion {
             .child(eyes)
             .children(snow)
             .children(confetti)
+            .children(pile)
             .children(bubble)
     }
 }

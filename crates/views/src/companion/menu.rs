@@ -57,6 +57,7 @@ pub enum Action {
     Paste(ClipId),
     Copy(ClipId),
     Details(ClipId),
+    Stack(ClipId, bool),
     Favorite(ClipId, bool),
     Remove(ClipId),
     Rename(CollectionId),

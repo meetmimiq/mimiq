@@ -4,11 +4,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, AppContext, Bounds, Context, Div, DragMoveEvent, ElementId, Entity, ExternalPaths,
-    Hsla, Image, ImageFormat, Img, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ObjectFit, ParentElement, PathBuilder, Pixels, Point, Render, ScrollEvent, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, canvas, div,
-    img, linear_color_stop, linear_gradient, point, prelude::FluentBuilder, px, rgba,
+    AnyElement, AppContext, Bounds, ClickEvent, Context, Div, DragMoveEvent, ElementId, Entity,
+    ExternalPaths, FontWeight, Hsla, Image, ImageFormat, Img, InteractiveElement, IntoElement,
+    MouseButton, MouseDownEvent, ObjectFit, ParentElement, PathBuilder, Pixels, Point, Render,
+    ScrollEvent, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    StyledImage, Window, canvas, div, img, linear_color_stop, linear_gradient, point,
+    prelude::FluentBuilder, px, rgba,
 };
 use state::{Clip, ClipId, Collection, CollectionId, Kind, Source, Tab, Wrapped};
 use ui::{ActiveTheme, IconName, TextInput, icon};
@@ -83,6 +84,9 @@ const STAR_ICON: f32 = 12.;
 const BADGE: f32 = 14.;
 const BADGE_ICON: f32 = 9.;
 const BADGE_OVERHANG: f32 = 4.;
+/// A clip's place in the paste order, worn where a favorite's star goes.
+const ORDER_TEXT_SIZE: f32 = 9.;
+const ORDER_PADDING: f32 = 3.;
 pub const ROW_PADDING: f32 = 8.;
 const ROW_GAP: f32 = 10.;
 const ROW_BUTTON: f32 = 26.;
@@ -342,7 +346,8 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                 grab: Point::default(),
             };
             let filter = source.is_none().then_some((i, cx));
-            row(clip, now, !in_favorites, true, &theme, filter)
+            let order = rig.pile.position(id);
+            row(clip, now, !in_favorites, order, true, &theme, filter)
                 .child(remove_button(i, id, rig.hover.shown(id), &theme, cx))
                 .group(CLIP_ROW)
                 .id(("clip", i))
@@ -371,7 +376,14 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                 .top(px(top))
                 .when(selected == Some(i), |row| row.bg(colors.row_selected))
                 .hover(|row| row.bg(colors.row_hover))
-                .on_click(cx.listener(move |this, _, _, cx| this.paste(i, cx)))
+                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                    let modifiers = event.modifiers();
+                    if modifiers.control || modifiers.platform {
+                        this.toggle_stacked(id, cx);
+                    } else {
+                        this.paste(i, cx);
+                    }
+                }))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
@@ -384,7 +396,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
     let leaving = rig.leaving.clip.as_ref().map(|(clip, top)| {
         let leaving = &rig.leaving;
         let inset = leaving.squeeze.value() * LEAVE_INSET;
-        row(clip, now, !in_favorites, true, &theme, None)
+        row(clip, now, !in_favorites, None, true, &theme, None)
             .opacity(leaving.opacity.value().clamp(0., 1.))
             .absolute()
             .left(px(inset))
@@ -548,7 +560,16 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
             .position(|clip| clip.id == details.clip.id)
             .map_or(details.from, |i| row_top(rig, layout, i));
         let from = LIST_TOP + top.clamp(0., list_height - ROW_HEIGHT);
-        let row = row(&details.clip, now, !in_favorites, false, &theme, None);
+        let order = rig.pile.position(details.clip.id);
+        let row = row(
+            &details.clip,
+            now,
+            !in_favorites,
+            order,
+            false,
+            &theme,
+            None,
+        );
         (details, row, from)
     });
     let list_page = div()
@@ -775,12 +796,14 @@ pub(super) fn clip_tile(clip: &Clip, colors: &ui::Colors) -> Div {
 }
 
 /// A clip's row, laid out, without its place in the list nor what it does. With `star`, a
-/// favorite's tile wears one in its corner. With `filter`, row `i` of the list, a click on its
-/// source app shows only the clips from there. Without `tile`, its tile's place is left empty.
+/// favorite's tile wears one in its corner, unless the clip has its place `order` in the paste
+/// order, worn there instead. With `filter`, row `i` of the list, a click on its source app
+/// shows only the clips from there. Without `tile`, its tile's place is left empty.
 fn row(
     clip: &Clip,
     now: i64,
     star: bool,
+    order: Option<usize>,
     tile: bool,
     theme: &ui::Theme,
     filter: Option<(usize, &Context<Companion>)>,
@@ -844,16 +867,23 @@ fn row(
                 .flex_none()
                 .size(px(TILE))
                 .when(tile, |slot| slot.child(clip_tile(clip, &colors)))
-                .when(star && clip.favorite, |tile| {
+                .when_some(order, |tile, order| {
                     tile.child(
-                        div()
-                            .absolute()
-                            .top(px(-BADGE_OVERHANG))
-                            .right(px(-BADGE_OVERHANG))
-                            .size(px(BADGE))
-                            .flex()
-                            .items_center()
-                            .justify_center()
+                        badge()
+                            .min_w(px(BADGE))
+                            .px(px(ORDER_PADDING))
+                            .rounded_full()
+                            .bg(colors.badge)
+                            .text_color(colors.badge_text)
+                            .text_size(px(ORDER_TEXT_SIZE))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child((order + 1).to_string()),
+                    )
+                })
+                .when(star && clip.favorite && order.is_none(), |tile| {
+                    tile.child(
+                        badge()
+                            .w(px(BADGE))
                             .child(icon(IconName::StarFill, colors.text).size(px(BADGE_ICON))),
                     )
                 }),
@@ -880,6 +910,18 @@ fn row(
                         .children(details),
                 ),
         )
+}
+
+/// What a tile wears on its top-right corner, past it.
+fn badge() -> Div {
+    div()
+        .absolute()
+        .top(px(-BADGE_OVERHANG))
+        .right(px(-BADGE_OVERHANG))
+        .h(px(BADGE))
+        .flex()
+        .items_center()
+        .justify_center()
 }
 
 /// The app or the site the list is narrowed to, with its icon, and a cross to show everything

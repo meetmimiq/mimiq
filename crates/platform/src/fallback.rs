@@ -107,6 +107,16 @@ pub fn primary_button_down() -> bool {
     false
 }
 
+pub struct PasteKey;
+
+impl PasteKey {
+    pub fn new() -> Option<(Self, futures::channel::mpsc::UnboundedReceiver<()>)> {
+        None
+    }
+
+    pub fn arm(&self, _armed: bool) {}
+}
+
 pub struct Tray;
 
 impl Tray {

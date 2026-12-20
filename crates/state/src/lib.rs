@@ -500,12 +500,19 @@ impl Clips {
         self.log(self.store.log_paste(id, now()));
     }
 
-    /// Puts a clip on the clipboard, ready to paste, and moves it back on top. Of its files,
-    /// only those still there: without any, the clipboard is left as it is. Whether it was put.
+    /// Puts a clip shown on the clipboard, as [`Self::write_clip`] does.
     pub fn write_to_clipboard(&mut self, id: ClipId, cx: &mut Context<Self>) -> bool {
-        let Some(clip) = self.shown.iter().find(|clip| clip.id == id) else {
+        let Some(clip) = self.shown.iter().find(|clip| clip.id == id).cloned() else {
             return false;
         };
+        self.write_clip(&clip, cx)
+    }
+
+    /// Puts a clip on the clipboard, ready to paste, and moves it back on top, shown or not.
+    /// Of its files, only those still there: without any, the clipboard is left as it is.
+    /// Whether it was put.
+    pub fn write_clip(&mut self, clip: &Clip, cx: &mut Context<Self>) -> bool {
+        let id = clip.id;
         if clip.kind == Kind::Image {
             let Some(png) = self.image(id) else {
                 return false;

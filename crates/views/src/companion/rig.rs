@@ -11,6 +11,7 @@ use super::mimic::Tint;
 use super::motion;
 use super::outfit::Wardrobe;
 use super::snow::Snow;
+use super::stack::Pile;
 
 // The eyes in the 200-unit design of the compact companion.
 pub(super) const DESIGN: f32 = 200.;
@@ -375,6 +376,7 @@ pub struct Rig {
     /// panel.
     pub shift: [Spring; 2],
     pub bubble: Bubble,
+    pub pile: Pile,
     pub tint: Tint,
     pub snow: Snow,
     pub wardrobe: Wardrobe,
@@ -460,6 +462,7 @@ impl Rig {
                 scale: spring(BUBBLE_FROM, motion::POP),
                 opacity: spring(0., motion::FAST),
             },
+            pile: Pile::new(),
             tint: Tint::new(),
             snow: Snow::new(),
             wardrobe: Wardrobe::new(),
@@ -539,6 +542,7 @@ impl Rig {
         self.look.iter_mut().for_each(&mut *f);
         self.sort.iter_mut().for_each(&mut *f);
         self.shift.iter_mut().for_each(&mut *f);
+        self.pile.springs().into_iter().for_each(&mut *f);
         for eye in &mut self.eyes {
             eye.for_each_spring(f);
         }

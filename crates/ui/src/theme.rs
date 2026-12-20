@@ -143,7 +143,7 @@ impl Theme {
             },
             metrics: Metrics {
                 companion: px(48.),
-                panel: size(px(328.), px(440.)),
+                panel: size(px(360.), px(480.)),
                 panel_radius: px(22.),
                 panel_header: px(52.),
                 overshoot: px(16.),

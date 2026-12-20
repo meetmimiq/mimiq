@@ -489,7 +489,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         };
         (
             icon,
-            "Drag a clip from History onto this tab to keep it here.".to_owned(),
+            "Drag a clip onto this tab to keep it here.".to_owned(),
         )
     };
     // Concentric with the panel's rounded corner, inside its border.

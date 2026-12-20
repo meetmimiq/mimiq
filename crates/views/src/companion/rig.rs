@@ -21,7 +21,7 @@ pub(super) const EYE_Y: f32 = -58.;
 pub(super) const EYE_RADIUS: f32 = 32.;
 // In the panel, the eyes sit at the right of the header.
 const PANEL_EYE_X: [f32; 2] = [-47., -25.];
-const PANEL_EYE_TOP: f32 = 26.;
+pub(super) const PANEL_EYE_TOP: f32 = 26.;
 const PANEL_EYE_RADIUS: f32 = 6.5;
 // Where panel items come from, below their place.
 const REVEAL_FROM: f32 = 8.;

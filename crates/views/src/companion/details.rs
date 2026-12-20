@@ -20,8 +20,8 @@ use ui::{ActiveTheme, IconName, icon};
 use super::Companion;
 use super::panel::Scrolled;
 use super::panel::{
-    self, BORDER, COG, COG_ICON, FOOTER_HEIGHT, HEADER_INSET, LIST_INSET, ROW_HEIGHT, ROW_PADDING,
-    ROW_TEXT_SIZE, SMALL_TEXT_SIZE, TILE, TILE_RADIUS, TITLE_SIZE,
+    self, BORDER, COG, FOOTER_HEIGHT, HEADER_INSET, LIST_INSET, ROW_HEIGHT, ROW_PADDING,
+    ROW_TEXT_SIZE, SMALL_TEXT_SIZE, TILE, TILE_RADIUS,
 };
 use super::rig::Rig;
 
@@ -33,7 +33,6 @@ const PAGE_SHOWS_FROM: f32 = 0.25;
 const GROWN: f32 = 0.999;
 const INSET: f32 = 10.;
 const GAP: f32 = 10.;
-const TITLE_GAP: f32 = 4.;
 // The footer's pills.
 const BUTTON_PADDING: f32 = 11.;
 const BUTTON_GAP: f32 = 6.;
@@ -118,9 +117,20 @@ pub struct Measured {
     inside: Cell<f32>,
 }
 
+/// From the panel's content edges to the back button and the footer's pills: concentric with
+/// the panel's rounded corners, inside its border.
+fn corner_inset(theme: &ui::Theme) -> f32 {
+    f32::from(theme.metrics.panel_radius) - BORDER - COG / 2.
+}
+
+/// The band over the details, as tall as its back button in the corner, and the gap under it.
+fn header_height(theme: &ui::Theme) -> f32 {
+    corner_inset(theme) + COG + GAP
+}
+
 /// Where the details scroll, in a panel this tall.
 pub fn scroll(details: Option<&Details>, panel_height: f32, cx: &App) -> panel::Scroll {
-    let header = f32::from(cx.theme().metrics.panel_header);
+    let header = header_height(cx.theme());
     panel::Scroll {
         top: header,
         view: panel_height - 2. * BORDER - header - details.map_or(0., footer_height),
@@ -133,7 +143,7 @@ pub fn scroll(details: Option<&Details>, panel_height: f32, cx: &App) -> panel::
 pub fn text_scroll(details: Option<&Details>, scrolled: f32, cx: &App) -> panel::Scroll {
     let content = details.map_or(0., |details| details.measured.text.get());
     panel::Scroll {
-        top: f32::from(cx.theme().metrics.panel_header) - scrolled + BORDER,
+        top: header_height(cx.theme()) - scrolled + BORDER,
         view: content.min(PREVIEW_MAX_HEIGHT - 2. * BORDER),
         content,
         right: INSET + BORDER,
@@ -284,34 +294,29 @@ pub fn render(
         ..colors.row_hover
     };
 
-    // The arrow lines up with the list's title.
-    let back = div()
-        .id("details-back")
-        .flex_none()
-        .ml(px((COG_ICON - COG) / 2.))
-        .size(px(COG))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .when(!closing, |back| {
-            back.cursor_pointer()
-                .hover(|back| back.bg(colors.chip_hover))
-                .on_click(cx.listener(|this, _, _, _| this.close_details()))
-        })
-        .child(icon(IconName::ArrowLeft, colors.text_muted).size(px(COG_ICON)));
+    let corner_inset = corner_inset(theme);
+    // Back to the list, a pill like the footer's, under the clip's kind.
+    let back = button(
+        "details-back",
+        IconName::ChevronLeft,
+        label(details),
+        closing,
+        cx,
+    )
+    .flex_none()
+    .when(!closing, |back| {
+        back.on_click(cx.listener(|this, _, _, _| this.close_details()))
+    });
     let header = div()
         .flex_none()
-        .h(theme.metrics.panel_header)
-        .pl(px(HEADER_INSET.0))
+        .h(px(header_height(theme)))
+        .pt(px(corner_inset))
+        .pl(px(corner_inset))
         .pr(px(HEADER_INSET.1))
         .flex()
-        .items_center()
-        .gap(px(TITLE_GAP))
-        .text_size(px(TITLE_SIZE))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .child(back)
-        .child(label(details));
+        .items_start()
+        .text_color(colors.text)
+        .child(back);
 
     let scrolled = rig.details_scroll.value();
     let scroll = scroll(Some(details), size[1] + 2. * BORDER, cx);
@@ -378,7 +383,6 @@ pub fn render(
             );
 
     // Concentric with the panel's rounded corner, as the list's cog.
-    let corner_inset = rig.geometry.panel_radius - BORDER - COG / 2.;
     let extras = extras(details).map(|extra| {
         let id_name = match extra {
             Extra::CopyText => "details-copy-text",
@@ -518,7 +522,7 @@ fn growing_preview(
     let clip = &details.clip;
     let lerp = |tile: f32, preview: f32| tile + (preview - tile) * grown;
 
-    let header = f32::from(theme.metrics.panel_header);
+    let header = header_height(theme);
     let width = size[0] - 2. * INSET;
     let top = header - scrolled;
     let height = details.measured.preview.get();

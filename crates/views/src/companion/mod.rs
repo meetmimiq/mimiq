@@ -2429,7 +2429,13 @@ impl Render for Companion {
         let pose = self.pose();
         let shape = pose.shape();
         let look = [self.rig.look[0].value(), self.rig.look[1].value()];
-        let offsets = link::offsets(&self.rig, look);
+        let mut offsets = link::offsets(&self.rig, look);
+        // On a clip's details, the eyes rise level with the back button, in the corner.
+        let rise = (rig::PANEL_EYE_TOP - self.rig.geometry.panel_radius)
+            * self.rig.page.value().clamp(0., 1.);
+        for offset in &mut offsets {
+            offset[1] -= rise;
+        }
         let eye_scale = self.rig.eye_scale.value();
         let contours = [0, 1].map(|i| self.rig.eyes[i].contour(offsets[i], eye_scale));
         let wardrobe = &self.rig.wardrobe;

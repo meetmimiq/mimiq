@@ -1165,7 +1165,19 @@ fn info(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
         }
         Kind::Link => {
             if let Some(host) = Kind::host(&clip.content) {
-                lines.push(("Site", text(host)));
+                let site = div()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(APP_ICON_GAP))
+                    .children(clip.favicon.as_ref().map(|png| {
+                        img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
+                            .flex_none()
+                            .size(px(APP_ICON))
+                            .object_fit(ObjectFit::Contain)
+                    }))
+                    .child(div().min_w_0().truncate().child(host));
+                lines.push(("Site", site.into_any_element()));
             }
         }
         // As copied: the other notations are above.

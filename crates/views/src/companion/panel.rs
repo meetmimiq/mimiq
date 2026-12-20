@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, AppContext, Bounds, ClickEvent, Context, Div, DragMoveEvent, ElementId, Entity,
-    ExternalPaths, FontWeight, Hsla, Image, ImageFormat, Img, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, ObjectFit, ParentElement, PathBuilder, Pixels, Point, Render,
-    ScrollEvent, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    ExternalPaths, Focusable, FontWeight, Hsla, Image, ImageFormat, Img, InteractiveElement,
+    IntoElement, MouseButton, MouseDownEvent, ObjectFit, ParentElement, PathBuilder, Pixels, Point,
+    Render, ScrollEvent, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled,
     StyledImage, Window, canvas, div, img, linear_color_stop, linear_gradient, point,
     prelude::FluentBuilder, px, rgba,
 };
@@ -25,15 +25,15 @@ use super::wrapped::{self, Show};
 // Content sits inside the body's 1 px border.
 pub const BORDER: f32 = 1.;
 pub const HEADER_INSET: (f32, f32) = (16., 72.);
-pub const TITLE_SIZE: f32 = 14.;
-const COUNT_PADDING: f32 = 7.;
 pub const COG: f32 = 26.;
 pub const COG_ICON: f32 = 15.;
-const SEARCH_TOP: f32 = 52.;
+// The search field, bare, in the header: centred on the eyes' height, its magnifier where a
+// title would start, and clear of the eyes.
+const SEARCH_TOP: f32 = 8.;
 const SEARCH_HEIGHT: f32 = 36.;
-const SEARCH_INSET: f32 = 10.;
-const SEARCH_RADIUS: f32 = 10.;
 const SEARCH_PADDING: f32 = 10.;
+const SEARCH_LEFT: f32 = HEADER_INSET.0 - SEARCH_PADDING;
+const SEARCH_RIGHT: f32 = HEADER_INSET.1 - SEARCH_PADDING;
 const SEARCH_GAP: f32 = 8.;
 const SEARCH_ICON: f32 = 14.;
 // The app the list is narrowed to, as a pill in the search field.
@@ -44,13 +44,15 @@ const SOURCE_PILL_MAX_WIDTH: f32 = 140.;
 const SOURCE_PILL_ICON: f32 = 12.;
 const CLEAR_ICON: f32 = 10.;
 const FUNNEL: f32 = 24.;
-const FUNNEL_ICON: f32 = 13.;
-/// As far from the search field's right edge as from its top and bottom, inside its border.
-const FUNNEL_INSET: f32 = (SEARCH_HEIGHT - 2. * BORDER - FUNNEL) / 2.;
+/// The funnel's icon, and the cross clearing the search beside it.
+const SEARCH_BUTTON_ICON: f32 = 13.;
+/// As far from the search field's right end as from its top and bottom.
+const FUNNEL_INSET: f32 = (SEARCH_HEIGHT - FUNNEL) / 2.;
 /// Between the search field and the kinds' menu under it.
 const KINDS_MENU_GAP: f32 = 4.;
 const CHIPS_TOP: f32 = SEARCH_TOP + SEARCH_HEIGHT + 8.;
 const CHIP_HEIGHT: f32 = 26.;
+const CHIPS_INSET: f32 = 10.;
 const CHIP_PADDING: f32 = 11.;
 const CHIP_GAP: f32 = 6.;
 const CHIP_TEXT_SIZE: f32 = 11.5;
@@ -77,7 +79,7 @@ pub const LIST_INSET: f32 = 6.;
 pub const ROW_PITCH: f32 = 50.;
 /// The rows that fit between the header and the footer: each one has its own reveal, the
 /// rows further down share the last one.
-pub const ANIMATED_ROWS: usize = 6;
+pub const ANIMATED_ROWS: usize = 8;
 pub const ROW_HEIGHT: f32 = 46.;
 pub const TILE: f32 = 30.;
 pub const TILE_RADIUS: f32 = 8.;
@@ -110,8 +112,6 @@ const REMOVE_BUTTON: &str = "remove-clip";
 pub const ROW_TEXT_SIZE: f32 = 12.5;
 pub const SMALL_TEXT_SIZE: f32 = 11.;
 pub const FOOTER_HEIGHT: f32 = 40.;
-const KEY_RADIUS: f32 = 5.;
-const KEY_PADDING: f32 = 5.;
 const EMPTY_INSET: f32 = 10.;
 // An empty list: an icon on a tile over a line of text, in the middle.
 const EMPTY_TILE: f32 = 44.;
@@ -213,16 +213,6 @@ fn opacity(reveal: &Reveal) -> f32 {
     reveal.opacity.value().clamp(0., 1.)
 }
 
-fn key(label: &'static str, colors: &ui::Colors) -> impl IntoElement {
-    div()
-        .px(px(KEY_PADDING))
-        .rounded(px(KEY_RADIUS))
-        .bg(colors.pill)
-        .border_1()
-        .border_color(colors.tile_border)
-        .child(label)
-}
-
 /// How long ago, in a few characters: "Just now", "5 min", "3 h", "Yesterday", "4 d".
 fn ago(copied_at: i64, now: i64) -> String {
     const MINUTE: i64 = 60_000;
@@ -271,8 +261,6 @@ pub struct Content<'a> {
     pub wrapped: Option<&'a Show>,
     pub clips: &'a [Clip],
     pub layout: &'a Layout,
-    /// Every clip in the history.
-    pub count: usize,
     /// The row the arrow keys are on, while they are in use.
     pub selected: Option<usize>,
     /// The row being dragged to another place in its collection.
@@ -299,7 +287,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         wrapped,
         clips,
         layout,
-        count,
         selected,
         sorted,
         query,
@@ -312,31 +299,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
     let theme = *cx.theme();
     let colors = theme.colors;
     let [width, height] = rig.geometry.panel;
-
-    let header = div()
-        .opacity(opacity(&rig.header))
-        .absolute()
-        .top(px(rig.header.offset.value()))
-        .left(px(HEADER_INSET.0))
-        .right(px(HEADER_INSET.1))
-        .h(theme.metrics.panel_header)
-        .flex()
-        .items_center()
-        .gap_2()
-        .text_size(px(TITLE_SIZE))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(colors.text)
-        .child("Clips")
-        .child(
-            div()
-                .px(px(COUNT_PADDING))
-                .rounded_full()
-                .bg(colors.pill)
-                .text_size(px(SMALL_TEXT_SIZE))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(colors.pill_text)
-                .child(count.to_string()),
-        );
 
     let list_height = list_height(height);
     let scroll = rig.scroll.value();
@@ -445,22 +407,19 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         })
     });
 
+    // In the header's place, it arrives first.
     let search = div()
-        .opacity(opacity(&rig.search))
+        .opacity(opacity(&rig.header))
         .absolute()
-        .top(px(SEARCH_TOP + rig.search.offset.value()))
-        .left(px(SEARCH_INSET))
-        .right(px(SEARCH_INSET))
+        .top(px(SEARCH_TOP + rig.header.offset.value()))
+        .left(px(SEARCH_LEFT))
+        .right(px(SEARCH_RIGHT))
         .h(px(SEARCH_HEIGHT))
         .pl(px(SEARCH_PADDING))
         .pr(px(FUNNEL_INSET))
         .flex()
         .items_center()
         .gap(px(SEARCH_GAP))
-        .rounded(px(SEARCH_RADIUS))
-        .bg(colors.search)
-        .border_1()
-        .border_color(colors.search_border)
         .text_size(px(ROW_TEXT_SIZE))
         .child(
             icon(IconName::Magnifier, colors.text_faint)
@@ -506,16 +465,24 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                 .text_color(colors.text)
                 .child(search.clone()),
         )
+        // Esc clears it too.
         .when(!query.is_empty(), |search| {
             search.child(
                 div()
+                    .id("clear-search")
                     .flex_none()
+                    .size(px(FUNNEL))
                     .flex()
-                    .gap_1()
-                    .text_size(px(SMALL_TEXT_SIZE))
-                    .text_color(colors.text_faint)
-                    .child(key("Esc", &colors))
-                    .child("Clear"),
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .hover(|clear| clear.bg(colors.chip_hover))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.search.update(cx, |search, cx| search.set_text("", cx));
+                        window.focus(&this.search.focus_handle(cx), cx);
+                    }))
+                    .child(icon(IconName::Xmark, colors.text_muted).size(px(SEARCH_BUTTON_ICON))),
             )
         })
         .child({
@@ -551,7 +518,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                             colors.text_muted
                         },
                     )
-                    .size(px(FUNNEL_ICON)),
+                    .size(px(SEARCH_BUTTON_ICON)),
                 )
         });
 
@@ -654,7 +621,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         .absolute()
         .inset_0()
         .opacity(details::list_opacity(rig) * wrapped::list_opacity(rig))
-        .child(header)
         .child(search)
         .child(chips)
         .child(
@@ -1011,7 +977,7 @@ fn badge() -> Div {
 /// corner.
 pub(super) fn kinds_menu_at(panel: [f32; 2]) -> [f32; 2] {
     [
-        panel[0] - 2. * BORDER - SEARCH_INSET,
+        panel[0] - 2. * BORDER - SEARCH_RIGHT,
         SEARCH_TOP + SEARCH_HEIGHT + KINDS_MENU_GAP,
     ]
 }
@@ -1561,8 +1527,8 @@ fn chips(
         .opacity(opacity(&rig.search))
         .absolute()
         .top(px(CHIPS_TOP - PLUS_ONE_ROOM + rig.search.offset.value()))
-        .left(px(SEARCH_INSET))
-        .right(px(SEARCH_INSET))
+        .left(px(CHIPS_INSET))
+        .right(px(CHIPS_INSET))
         .h(px(CHIP_HEIGHT + PLUS_ONE_ROOM + SWELL_ROOM))
         .flex()
         .items_end()

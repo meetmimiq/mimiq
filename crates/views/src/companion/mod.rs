@@ -191,6 +191,15 @@ const BUBBLE_TEXT_SIZE: f32 = 11.5;
 /// The clip it shows, on its right: there it stays in place as the text's width changes.
 const BUBBLE_TILE: f32 = 22.;
 const BUBBLE_GAP: f32 = 7.;
+/// "Search 1,234 clips…", or "Search clips…" with none.
+fn search_placeholder(count: usize) -> String {
+    match count {
+        0 => "Search clips…".to_owned(),
+        1 => "Search 1 clip…".to_owned(),
+        count => format!("Search {} clips…", wrapped::grouped(count)),
+    }
+}
+
 /// How far into the opening the bubbles over the head are gone, from 0 to 1.
 const BUBBLES_GONE_AT: f32 = 0.3;
 /// Closer than this to its place and size, a bubble is still.
@@ -373,7 +382,15 @@ impl Companion {
         let clips = Clips::global(cx);
         cx.subscribe(&clips, |this, _, event, cx| this.on_clips(event, cx))
             .detach();
-        let search = cx.new(|cx| TextInput::new("Search clips…", cx));
+        let shown = search_placeholder(clips.read(cx).count());
+        let search = cx.new(|cx| TextInput::new(shown, cx));
+        // It tells how many clips the tab holds.
+        cx.observe(&clips, |this, clips, cx| {
+            let placeholder = search_placeholder(clips.read(cx).count());
+            this.search
+                .update(cx, |search, cx| search.set_placeholder(placeholder, cx));
+        })
+        .detach();
         cx.subscribe(&search, |this, _, _: &TextInputEvent, cx| {
             this.on_search(cx)
         })
@@ -2595,7 +2612,6 @@ impl Render for Companion {
                         wrapped: self.wrapped.as_ref(),
                         clips: clips.shown(),
                         layout: &layout(clips, now),
-                        count: clips.count(),
                         selected: self.selection_shown.then_some(self.selected),
                         sorted: self.sorting.map(|sorting| sorting.from),
                         query: clips.query(),

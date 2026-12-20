@@ -191,6 +191,8 @@ const BUBBLE_TEXT_SIZE: f32 = 11.5;
 /// The clip it shows, on its right: there it stays in place as the text's width changes.
 const BUBBLE_TILE: f32 = 22.;
 const BUBBLE_GAP: f32 = 7.;
+/// How far into the opening the bubbles over the head are gone, from 0 to 1.
+const BUBBLES_GONE_AT: f32 = 0.3;
 /// Closer than this to its place and size, a bubble is still.
 const SETTLED: f32 = 0.001;
 const COPIED_BUBBLE: f32 = 1100.;
@@ -2567,13 +2569,17 @@ impl Render for Companion {
             f32::from(viewport.width) - self.anchor()[0],
             f32::from(viewport.height) - self.anchor()[1],
         ];
-        // Bubbles rise from above the head.
+        // Bubbles rise from above the head, and ride it as the body grows into the panel, gone
+        // before the panel takes shape.
         let above_head = [
             margin[0],
-            margin[1] + side + self.rig.wardrobe.height(side) + BUBBLE_ABOVE
+            margin[1]
+                + self.rig.body.height.value()
+                + self.rig.wardrobe.height(side)
+                + BUBBLE_ABOVE
                 - self.rig.body.y.value(),
         ];
-        let compact = 1. - self.rig.panelness();
+        let compact = (1. - self.rig.panelness() / BUBBLES_GONE_AT).clamp(0., 1.);
         let pixels = window.scale_factor();
         let pile = self.paste_order_bubble(above_head, compact, pixels, &colors, cx);
         let bubble = &self.rig.bubble;

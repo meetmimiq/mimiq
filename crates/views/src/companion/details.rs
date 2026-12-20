@@ -77,7 +77,13 @@ const FILE_ICON: f32 = 14.;
 /// An image file's thumbnail, and the place of the others' icon.
 const FILE_TILE: f32 = 20.;
 const FILE_TILE_RADIUS: f32 = 4.;
+/// Among several, a file's picture is as tall as its name and its folder under it.
+const FILE_TILE_TALL: f32 = 32.;
+const FILE_ICON_TALL: f32 = 20.;
+const FILE_TILE_TALL_RADIUS: f32 = 6.;
 const FILE_ROW_PADDING: f32 = 8.;
+/// The line under a file's name, where its folder is.
+const FILE_FOLDER_HEIGHT: f32 = 16.;
 
 pub struct Details {
     pub clip: Clip,
@@ -911,19 +917,39 @@ fn text_contents(details: &Details, width: f32, cx: &Context<Companion>) -> AnyE
 }
 
 /// The files copied, a line each: its image or an icon, its name, and its size or what it is.
+/// Several, each has its folder under its name. Alone, its size and its folder are in the info
+/// below.
 fn files(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
     let colors = cx.theme().colors;
-    let more = Kind::paths(&details.clip.content)
-        .count()
-        .saturating_sub(details.files.len());
+    let all = Kind::paths(&details.clip.content).count();
+    let alone = all == 1;
+    let more = all.saturating_sub(details.files.len());
     let clips = Clips::global(cx);
     let clips = clips.read(cx);
     let lines = details.files.iter().map(|file| {
         let (glyph, what) = match file.found {
-            Found::File(size) => (IconName::File, bytes(size as usize)),
-            Found::Folder => (IconName::Folder, "Folder".to_owned()),
-            Found::Gone => (IconName::File, "Missing".to_owned()),
+            Found::File(_) if alone => (IconName::File, None),
+            Found::File(size) => (IconName::File, Some(bytes(size as usize))),
+            Found::Folder if alone => (IconName::Folder, None),
+            Found::Folder => (IconName::Folder, Some("Folder".to_owned())),
+            Found::Gone => (IconName::File, Some("Missing".to_owned())),
         };
+        let folder = file
+            .path
+            .parent()
+            .filter(|_| !alone)
+            .map(|folder| folder.to_string_lossy().into_owned());
+        let name = div()
+            .flex_1()
+            .min_w_0()
+            .child(div().truncate().child(file.name.clone()))
+            .children(folder.map(|folder| {
+                div()
+                    .h(px(FILE_FOLDER_HEIGHT))
+                    .text_size(px(SMALL_TEXT_SIZE))
+                    .text_color(colors.text_muted)
+                    .child(path(folder, false))
+            }));
         div()
             .flex()
             .items_center()
@@ -931,13 +957,18 @@ fn files(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
             .child(
                 div()
                     .flex_none()
-                    .size(px(FILE_TILE))
+                    .size(px(if alone { FILE_TILE } else { FILE_TILE_TALL }))
                     .flex()
                     .items_center()
                     .justify_center()
                     .map(|tile| {
                         if let Some(png) = clips.file_image(&file.path) {
-                            tile.child(panel::thumbnail(png, FILE_TILE_RADIUS).size_full())
+                            let radius = if alone {
+                                FILE_TILE_RADIUS
+                            } else {
+                                FILE_TILE_TALL_RADIUS
+                            };
+                            tile.child(panel::thumbnail(png, radius).size_full())
                         } else if let Some(png) = clips.file_icon(&file.path) {
                             tile.child(
                                 img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
@@ -945,18 +976,19 @@ fn files(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
                                     .object_fit(ObjectFit::Contain),
                             )
                         } else {
-                            tile.child(icon(glyph, colors.text_muted).size(px(FILE_ICON)))
+                            let size = if alone { FILE_ICON } else { FILE_ICON_TALL };
+                            tile.child(icon(glyph, colors.text_muted).size(px(size)))
                         }
                     }),
             )
-            .child(div().flex_1().min_w_0().child(file.name.clone()))
-            .child(
+            .child(name)
+            .children(what.map(|what| {
                 div()
                     .flex_none()
                     .text_size(px(SMALL_TEXT_SIZE))
                     .text_color(colors.text_muted)
-                    .child(what),
-            )
+                    .child(what)
+            }))
     });
     let more = (more > 0).then(|| {
         div()
@@ -1150,15 +1182,25 @@ fn info(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
             }
         }
         Kind::Files => {
-            lines.push((
-                "Items",
-                text(Kind::paths(&clip.content).count().to_string()),
-            ));
+            let items = Kind::paths(&clip.content).count();
+            match details.files.as_slice() {
+                [file] if items == 1 => {
+                    if let Found::File(size) = file.found {
+                        lines.push(("Size", text(bytes(size as usize))));
+                    }
+                }
+                _ => lines.push(("Items", text(items.to_string()))),
+            }
+            // Several, each has its folder under its name, above.
             if let Some(folder) = Kind::paths(&clip.content)
                 .next()
+                .filter(|_| items == 1)
                 .and_then(|path| path.parent())
             {
-                lines.push(("Location", path(folder.to_string_lossy().into_owned())));
+                lines.push((
+                    "Location",
+                    path(folder.to_string_lossy().into_owned(), true),
+                ));
             }
         }
     }
@@ -1200,8 +1242,9 @@ fn text(value: impl Into<SharedString>) -> AnyElement {
         .into_any_element()
 }
 
-/// A path, without its middle folders when it is too long for its line.
-fn path(value: String) -> AnyElement {
+/// A path, without its middle folders when it is too long for its line, against its line's end
+/// or its start.
+fn path(value: String, at_end: bool) -> AnyElement {
     container_query(move |size, window, _| {
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
@@ -1215,13 +1258,18 @@ fn path(value: String) -> AnyElement {
         };
         let shown = shortened(&value, fits);
         let cut = !fits(&shown);
-        div().size_full().flex().items_center().justify_end().child(
-            div()
-                .min_w_0()
-                .whitespace_nowrap()
-                .when(cut, |path| path.truncate())
-                .child(shown),
-        )
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .when(at_end, |line| line.justify_end())
+            .child(
+                div()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .when(cut, |path| path.truncate())
+                    .child(shown),
+            )
     })
     .into_any_element()
 }

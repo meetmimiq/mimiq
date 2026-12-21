@@ -1280,7 +1280,7 @@ impl Companion {
                         .map_or("this collection", |collection| collection.name.as_str()),
                 };
                 items.push(Item::danger(
-                    IconName::CircleMinus,
+                    IconName::TrashBin,
                     format!("Remove from {from}"),
                     Action::Remove(id),
                 ));

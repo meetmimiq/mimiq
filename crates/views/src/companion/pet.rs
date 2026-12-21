@@ -24,7 +24,8 @@ const STROKE_SQUASH: [f32; 2] = [0.9, -1.4];
 const STROKE_LEAN: f32 = 4.;
 const QUIVER: f32 = 0.4;
 const QUIVER_HZ: f32 = 12.;
-const LOVE_EYE_KICK: f32 = 4.;
+/// When the heart beats in `love`, and how much the heart eyes swell on it.
+pub(super) const HEARTBEATS: [(f32, f32); 4] = [(0., 6.), (150., 4.5), (560., 5.), (710., 3.5)];
 
 #[derive(Default)]
 pub(super) struct Petting {
@@ -126,10 +127,13 @@ impl Companion {
                 eye.set_shape(EyeShape::Arch, motion::MORPH);
             }
         } else if strokes == LOVES_FROM {
-            play(Sound::Twinkle);
-            rig.eye_scale.kick(LOVE_EYE_KICK);
+            play(Sound::Love);
             for eye in &mut rig.eyes {
                 eye.set_shape(EyeShape::Heart, motion::POP);
+            }
+            for (at, kick) in HEARTBEATS {
+                // Not a step of an action: that would stop the petting.
+                self.timeline.after(at, move |rig| rig.eye_scale.kick(kick));
             }
         }
     }

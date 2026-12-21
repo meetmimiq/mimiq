@@ -16,7 +16,10 @@ use super::{Companion, Mode, lerp, motion};
 
 // It crouches, then hops twice, a burst of confetti on each hop.
 const CROUCH: [f32; 2] = [1.12, 0.82];
-const HOPS: [(f32, f32, Sound); 2] = [(170., -480., Sound::Chime), (640., -320., Sound::Twinkle)];
+const HOPS: [(f32, f32, Sound); 2] = [
+    (170., -480., Sound::Cheer),
+    (640., -320., Sound::CheerAgain),
+];
 const HOP_STRETCH: f32 = 3.;
 const JOY_FOR: f32 = 2800.;
 const BUBBLE_FOR: f32 = 3200.;

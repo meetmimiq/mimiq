@@ -3,7 +3,7 @@
 
 use std::cmp::Ordering;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui::{
     AnyElement, Bounds, ClickEvent, Context, Div, Font, FontWeight, Hsla, Image, ImageFormat,
@@ -24,7 +24,7 @@ use super::wrapped_scene::{
     CHIP_ICON, CHIP_MARK_GAP, CHIP_PADDING, CHIP_TEXT, HourBar, INSET, Look, Measure, Moment, NOTE,
     SMALL, SWATCH, Scene, TIGHT, Tile, Tone, app_groups, twelve_hours,
 };
-use super::{Companion, Mode, motion, panel, wrapped_card};
+use super::{COPIED_FOR, Companion, Mode, motion, panel, wrapped_card};
 
 /// How far the eyes look around on stage, in pixels.
 pub const STAGE_LOOK: f32 = 2.;
@@ -105,7 +105,6 @@ const BUTTON_HEIGHT: f32 = 32.;
 const BUTTON_PADDING: f32 = 14.;
 const BUTTON_ICON: f32 = 13.;
 const BUTTONS_GAP: f32 = 8.;
-const COPIED_FOR: Duration = Duration::from_millis(1600);
 
 /// The hours it sleeps through, when yours are its rush hour.
 const NIGHT: [std::ops::Range<usize>; 2] = [0..6, 23..24];
@@ -154,10 +153,10 @@ impl Show {
             let again = self
                 .scene
                 .again(rig, &self.wrapped, &self.moments[..to], measure);
-            let mut fade = Spring::new(1., motion::FAST);
+            let mut fade = Spring::new(1., motion::QUICK);
             fade.to(0.);
             self.leaving = Some((std::mem::replace(&mut self.scene, again), fade));
-            rig.tint.fade(motion::FAST);
+            rig.tint.fade(motion::QUICK);
             self.scene.begin(moment, 0., rig);
         }
         self.at = to;
@@ -187,7 +186,7 @@ impl Pictures {
             let thumbnail = &clip.image.as_ref()?.thumbnail;
             Some(match clips.image(clip.id) {
                 Some(whole) => Arc::new(Image::from_bytes(ImageFormat::Png, whole)),
-                None => png(thumbnail),
+                None => panel::thumbnail_image(thumbnail),
             })
         });
         Self {
@@ -271,7 +270,7 @@ impl Companion {
         let pictures = Pictures::new(&wrapped, self.clips.read(cx));
         let mut scene = Scene::new(&self.rig, &wrapped, cx.theme().colors.body);
         self.timeline.interrupt();
-        self.rig.tint.fade(motion::FAST);
+        self.rig.tint.fade(motion::QUICK);
         let delay = if opening { AFTER_OPENING } else { 0. };
         scene.begin(Moment::Year, delay, &mut self.rig);
         self.wrapped = Some(Show {
@@ -334,7 +333,7 @@ impl Companion {
         if let Some(show) = &mut self.wrapped {
             show.closing = true;
             self.rig.wrapped.to(0.);
-            self.rig.tint.fade(motion::FAST);
+            self.rig.tint.fade(motion::QUICK);
         }
     }
 

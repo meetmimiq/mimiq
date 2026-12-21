@@ -26,7 +26,7 @@ impl Companion {
             return;
         }
         if in_history && at > 0 && self.mode == Mode::Open {
-            self.slide_rows(Some(at));
+            self.slide_rows(Some(at), cx);
         }
         self.copied(Mimic::of(clip.kind, &clip.content), mimic::weight(&clip));
     }

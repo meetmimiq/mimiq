@@ -9,7 +9,7 @@ use crate::{Kind, Picture, search};
 
 /// Run in order, once each: `user_version` counts those that ran. Append only, never edit or
 /// reorder one.
-const MIGRATIONS: [&str; 16] = [
+const MIGRATIONS: [&str; 18] = [
     "
     CREATE TABLE clips (
         id INTEGER PRIMARY KEY,
@@ -151,6 +151,14 @@ const MIGRATIONS: [&str; 16] = [
     "
     ALTER TABLE collections ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
     UPDATE collections SET position = id;
+",
+    // How each thumbnail was made, while the thumbnails were made again larger.
+    "
+    ALTER TABLE images ADD COLUMN thumbnail_version INTEGER NOT NULL DEFAULT 0;
+",
+    // They all were: it is no longer needed.
+    "
+    ALTER TABLE images DROP COLUMN thumbnail_version;
 ",
 ];
 

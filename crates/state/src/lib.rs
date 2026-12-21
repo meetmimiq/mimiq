@@ -24,7 +24,7 @@ use jiff::tz::TimeZone;
 pub use link_page::LinkPage;
 pub use milestone::Milestone;
 use platform::{DragOut, SourceApp};
-pub use settings::Settings;
+pub use settings::{ClipsView, Settings};
 pub use storage::{
     Clip, ClipId, ClipImage, Collection, CollectionId, Color, Kind, LinkImage, Source, draw_svg,
 };

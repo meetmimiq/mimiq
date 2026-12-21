@@ -19,7 +19,7 @@ pub fn link(timeline: &mut Timeline, at: f32, until: f32) {
     timeline.cue(at + BAR_AFTER, |rig| {
         rig.link_bar.to_with(1., motion::POP);
     });
-    timeline.cue(until, |rig| rig.link_bar.to_with(0., motion::FAST));
+    timeline.cue(until, |rig| rig.link_bar.to_with(0., motion::QUICK));
 }
 
 /// How far each eye is drawn from its place: by `look`, and towards the other by the bar.

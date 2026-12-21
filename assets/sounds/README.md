@@ -1,55 +1,63 @@
-# Bruitages du companion (style Doux)
+# The companion's sounds
 
-WAV mono, 48 kHz, 16 bits. Les volumes relatifs sont ceux du prototype : joue tous les fichiers au même gain et règle le volume global dans l'app. Le son le plus fort (`star.wav`) est à −1 dBFS.
+FLAC, stereo, 48 kHz, 16 bits, all rendered by `render.py` (numpy, scipy and ffmpeg). Never edit a file: change its recipe and run `python render.py <name>`.
 
-Dans le prototype, chaque son varie de ±2,5 % de hauteur à chaque lecture. Pour reproduire ça, change la vitesse de lecture d'un facteur aléatoire entre 0,975 et 1,025.
+- **Its two eyes are two notes**, D and A, the left one on the left. They come out of the drop when it copies, rush into one for a favorite and part again, open one after the other when it wakes.
+- **It has a voice** for its feelings, hummed: "mm-mm", "oh?", "ooh", and its name at launch.
+- **One scale**, D major pentatonic, so that two sounds over each other are in tune.
+- **What is heard often is quiet**: levels are balanced in the files, play them all at the same gain.
 
-Les instants sont comptés en millisecondes depuis le début de l'action, à vitesse 1×.
+Times are in milliseconds from the start of the action. A sound with several beats has them in its file, timed on the animation: when one moves, move the other.
 
-| Action | Fichier | Quand |
-|---|---|---|
-| Survol | `hover.wav` | Le curseur entre sur le companion (mode compact, au repos) |
-| Appui | `press.wav` | Bouton de souris enfoncé |
-| Ouverture du menu | `open.wav` | Au relâchement, quand le morph démarre |
-| Fermeture | `close.wav` | Début de la fermeture |
-| Copie | `copy.wav` | La goutte s'écrase (≈ 435 ms) ; le second clic, 60 ms plus tard, la fait éclater en deux yeux |
-| Copie, menu ouvert | `copy.wav` | La nouvelle ligne s'insère |
-| Copie lourde | `copy.wav` | Plus grave à mesure que le clip est lourd (texte long, nombreux fichiers, grande image), jusqu'à 0,82× |
-| Copie d'une image | `press.wav` à 1,35× | L'obturateur : les yeux carrés se ferment d'un coup, 260 ms après l'éclatement |
-| Coller | `chime.wav` | Le saut vers l'app, avec la bulle « Pasted » |
-| Glisser vers une autre app | `chime.wav` | Le même saut, avec la bulle « Dropped » |
-| Lancement | `pop.wav` | Il sort de la barre des tâches (≈ 250 ms) |
-| | `wake.wav` | Il ouvre l'œil droit (≈ 1,4 s) |
-| | `chime.wav` | Il te sourit (≈ 2,95 s) |
-| Prise en main | `pop.wav` | Il est attrapé pour être déplacé |
-| Pose | `land.wav` | Il est reposé après un déplacement |
-| Lancer | `swipe.wav` | Il est lâché en plein élan |
-| | `land.wav` de 1,3× à 0,9× | À chaque rebond, plus grave quand le choc est fort |
-| Caresses | `purr.wav` | Dès le quatrième aller du curseur, puis toutes les 800 ms tant que ça dure |
-| | `twinkle.wav` | Au quatorzième, quand ses yeux deviennent des cœurs |
-| Palier, anniversaire ou nouvel an | `chime.wav` | Le premier saut, avec les confettis et la bulle (≈ 170 ms) |
-| | `twinkle.wav` | Le second saut et la seconde volée (≈ 640 ms) |
-| Bilan de l'année | `chime.wav` | Premier écran |
-| | `select.wav` | Les écrans suivants |
-| | `twinkle.wav` | Le clip le plus utilisé, les yeux en cœur |
-| | `shh.wav` | Les données sensibles, les yeux fermés |
-| | `star.wav` | Le résumé |
-| | `collapse.wav` | Retour à la liste |
-| Réorganisation | `swipe.wav` | Un clip est lâché à sa nouvelle place dans une collection |
-| Favori | `merge.wav` | Les yeux foncent l'un vers l'autre (≈ 130 ms) |
-| | `star.wav` | L'étoile apparaît (≈ 300 ms) |
-| | `twinkle.wav` | À chaque pulsation : +440 ms puis +420 ms après `star` |
-| | `split.wav` | L'étoile se sépare en deux yeux |
-| Doublon | `no.wav` | Début du mouvement de tête (≈ 130 ms) |
-| Donnée sensible | `shh.wav` | Les yeux se ferment |
-| | `tink.wav` | 1,3 s plus tard, quand il rouvre un œil |
-| Réveil | `wake.wav` | Début du réveil |
-| Dépôt dans une collection | `drop.wav` | Un clip est lâché sur l'onglet d'une collection qui ne l'avait pas, avec le rebond de l'onglet |
-| Changement d'onglet | `select.wav` | Un autre onglet (History ou une collection) s'affiche, au clic ou avec Tab. Sans la résonance métallique de `select.ts` : un cran en bois |
-| Suppression | `delete.wav` | Un clip est retiré d'un onglet, ou une collection supprimée : les yeux se plissent avec le papier froissé |
-| Détails d'un clip | `expand.wav` | La page des détails arrive par-dessus la liste |
-| | `collapse.wav` | La page des détails repart, la liste revient |
+| File | When |
+|---|---|
+| **Touching it** | |
+| `hover` | The cursor enters the companion, at rest |
+| `press` | Mouse button down |
+| `lift` | Picked up to be moved |
+| `land` | Put down. Thrown: at each knock, louder and lower as it hits hard |
+| `throw` | Let go at full speed |
+| **The panel** | |
+| `open`, `close` | The morph into the panel, and back |
+| `tick` | Another tab, a filter, list or grid, a clip taken out of the paste order. With the wheel over the companion: a note lower for each older clip |
+| `expand`, `collapse` | A clip's details come over the list, and leave. `collapse` also ends the year in review |
+| `sort` | A clip or a tab dropped at its new place |
+| **The clips** | |
+| `copy` | The drop splats (≈ 435), and bursts into two eyes 60 later. Down to 0.82× for a heavy clip. Also the sample of the volume setting |
+| `shutter` | A copied image: the square eyes shut, and open 70 later |
+| `paste` | The hop towards the app, pasted or dropped: the copy's high note leaps to the octave |
+| `collect` | A clip goes into a collection, with its "+1" |
+| `queue` | A clip put in the paste order, a note higher each |
+| `scatter` | The paste order called off |
+| `delete` | Crumpled, let go at 150, in the bin at 420, which makes the eyes start |
+| `no` | Refused: a hum for each shake of the head, 230 apart |
+| `hush` | Sensitive data: the eyes shut |
+| `peek` | 1300 later, an eye opens, then the other 240 after |
+| `merge`, `star`, `split` | Favorite: the eyes rush together (130), bloom into a star (≈ 260), part 900 later |
+| **Its feelings** | |
+| `sprout`, `wake`, `hello` | Launch: out of the taskbar (250), the eyes open 80 apart (1420), it says its name (2950): an eye bounces on each syllable, 20 and 185 later, with a hop on the second |
+| `wake` | Also when it is woken: the right eye opens, then the left 80 later |
+| `notice` | Files are carried over it |
+| `marvel` | Something opened from the app: "ooh", and a smile 380 later |
+| `purr` | Petted, every 800 |
+| `love` | Petted for long, or the most used clip of the year: heart eyes, that beat with it (0, 150, 560, 710) |
+| `cheer`, `cheer_again` | Milestone, birthday or new year: the two hops, 470 apart |
+| **The year in review** | |
+| `hello` | The title |
+| `scene` | Each moment, a note higher than the one before |
+| `gulp`, `spill`, `card_out` | A moment leaves: its words go into the eyes, which swallow at 140, its dots or hours fall out, its card slides down |
+| `stamp` | A big figure lands, 85 after it shows |
+| `hop`, `perch` | The eyes jump, and land. `hop` also as they spit the dots, `perch` at each step along the hours, as high as the hour |
+| `pop` | A chip, an app, a swatch or the button pops up, a note higher for each of a row |
+| `glint` | In runs: the months' letters, a pile lighting up, the hours rising, each as high as its copies |
+| `rain`, `tally` | The dots fall on their piles, and the count is over |
+| `throw` | "Wee": the dots leap to their app |
+| `push`, `zip`, `retract` | The eyes push the first bar out, the others shoot out, higher when they go further, and are pulled back in. `retract` also takes the color back into its chip |
+| `yawn` | The rush hour is at night |
+| `card`, `love` | The clip used the most lands at 87, and the heart eyes beat |
+| `inhale`, `flood` | The eyes fill up with the color, and burst 170 later |
+| `unfold`, `star` | The chips open into tiles, a note higher each, and the last smile |
 
-Les clignements d'yeux, l'endormissement, le plongeon quand une app passe en plein écran et le retour sont volontairement silencieux.
+Words that rise into place are silent, to leave room for what moves.
 
-`open`, `close`, `copy`, `chime`, `delete`, `select`, `drop`, `swipe`, `expand` et `collapse` sont rendus d'après les recettes Web Audio de [starc007/ui-components](https://github.com/starc007/ui-components/tree/main/lib/sounds) (`open.ts`, `close.ts`, `copy.ts`, `chime.ts`, `delete.ts`, `select.ts`, `drop.ts`, `swipe.ts`, `expand.ts`, `collapse.ts`), avec une touche plus organique : bruit rose pour les souffles, attaques plus douces, partiels doublés qui battent un peu, timing et niveaux légèrement humanisés, aigus adoucis et une pièce un peu plus grande.
+Blinking, falling asleep, and diving when an app goes full screen are silent on purpose.

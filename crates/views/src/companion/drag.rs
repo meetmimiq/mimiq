@@ -87,7 +87,7 @@ impl Companion {
     fn carry(&mut self) {
         self.dragging = true;
         self.pace = [0., 0.];
-        play(Sound::Pop);
+        play(Sound::Lift);
         let rig = &mut self.rig;
         rig.body.scale_x.to_with(CARRIED_SCALE[0], motion::JELLY);
         rig.body.scale_y.to_with(CARRIED_SCALE[1], motion::JELLY);
@@ -134,7 +134,7 @@ impl Companion {
             .move_by(point(px(shift[0] + room[0]), px(shift[1] + room[1])), scale);
         self.follow_window(moved);
         for spring in &mut self.rig.shift {
-            spring.to_with(0., motion::SLIDE);
+            spring.to_with(0., motion::GLIDE);
         }
     }
 

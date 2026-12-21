@@ -24,16 +24,14 @@ const ICON_GAP: f32 = 8.;
 /// Kept off the panel's edges when the click is close to one.
 const MARGIN: f32 = 6.;
 // Opening, it grows from a little smaller and comes from a little toward where it was opened;
-// closing, it shrinks less and goes back half as far. Timed, without a spring.
-const OPEN: Duration = Duration::from_millis(200);
-const OPEN_FADE: Duration = Duration::from_millis(120);
-const OPEN_SCALE: f32 = 0.94;
-const OPEN_TRAVEL: f32 = 6.;
-pub const CLOSE: Duration = Duration::from_millis(120);
-const CLOSE_SCALE: f32 = 0.97;
-const CLOSE_TRAVEL: f32 = 3.;
-/// `cubic-bezier(0.16, 1, 0.3, 1)`, as in CSS.
-const CURVE: [f32; 4] = [0.16, 1., 0.3, 1.];
+// closing, quicker, it barely shrinks and stays where it is. Timed, without a spring.
+const OPEN: Duration = Duration::from_millis(250);
+const OPEN_SCALE: f32 = 0.97;
+const OPEN_TRAVEL: f32 = 4.;
+pub const CLOSE: Duration = Duration::from_millis(150);
+const CLOSE_SCALE: f32 = 0.99;
+/// `cubic-bezier(0.22, 1, 0.36, 1)`, as in CSS.
+const CURVE: [f32; 4] = [0.22, 1., 0.36, 1.];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Target {
@@ -109,21 +107,16 @@ pub fn render(menu: &Menu, size: [f32; 2], cx: &Context<Companion>) -> impl Into
     let closing = menu.closed_at.is_some();
     let (opacity, scale, offset) = match menu.closed_at {
         None => {
-            let elapsed = menu.opened_at.elapsed();
-            let grown = ease_out(progress(elapsed, OPEN));
+            let grown = ease_out(progress(menu.opened_at.elapsed(), OPEN));
             (
-                ease_out(progress(elapsed, OPEN_FADE)),
+                grown,
                 OPEN_SCALE + (1. - OPEN_SCALE) * grown,
                 OPEN_TRAVEL * (1. - grown),
             )
         }
         Some(closed_at) => {
             let gone = ease_out(progress(closed_at.elapsed(), CLOSE));
-            (
-                1. - gone,
-                1. - (1. - CLOSE_SCALE) * gone,
-                CLOSE_TRAVEL * gone,
-            )
+            (1. - gone, 1. - (1. - CLOSE_SCALE) * gone, 0.)
         }
     };
     // It grows from its edge on the side it was opened from, under the cursor or the tab.

@@ -1,4 +1,4 @@
-//! Copied images: kept as PNG, with a small thumbnail for the clip list.
+//! Copied images: kept as PNG, with a thumbnail for the clip list and the grid.
 
 use std::borrow::Cow;
 use std::io::Cursor;
@@ -10,8 +10,14 @@ use image::{
 };
 use resvg::{tiny_skia, usvg};
 
-/// The thumbnail's side: enough for the list's square tile on a 300% screen.
-const THUMBNAIL: u32 = 96;
+/// A thumbnail's shorter side: enough for a card in the grid on a 300% screen. The list's tile
+/// and the cards crop it to their shape.
+const THUMBNAIL: u32 = 320;
+/// A thumbnail's longer side is at most this many times its shorter one: past that, only its
+/// middle would show.
+const THUMBNAIL_RATIO: f32 = 2.5;
+/// SVG code's thumbnail is a square tile.
+const SVG_TILE: u32 = 288;
 /// A favicon's largest side, for the tile's glyph on a 300% screen.
 const FAVICON: u32 = 64;
 /// A link's preview image's widest, for the details' width on a 200% screen.
@@ -20,7 +26,7 @@ const JPEG_QUALITY: u8 = 85;
 /// Past this, an image file is not read: it would take too much memory.
 const MAX_FILE_PIXELS: u64 = 150_000_000;
 /// A drawing's largest side in its thumbnail: it keeps a margin from the tile's edges.
-const DRAWING: u32 = 64;
+const DRAWING: u32 = 192;
 /// Longer SVG code, in bytes, stays code.
 const MAX_SVG_CODE: usize = 1_000_000;
 
@@ -63,16 +69,37 @@ impl Picture {
     }
 }
 
-/// The tile is square: crops the middle, as it would cover the tile.
+/// The image shrunk, never enlarged, to its shorter side's [`THUMBNAIL`], and its middle if it
+/// is very long. JPEG, or PNG where it is see-through.
 fn thumbnail(rgba: &RgbaImage) -> Option<Vec<u8>> {
     let (width, height) = rgba.dimensions();
-    let side = width.min(height);
-    let square = imageops::crop_imm(rgba, (width - side) / 2, (height - side) / 2, side, side);
-    encode(&if side > THUMBNAIL {
-        imageops::resize(&*square, THUMBNAIL, THUMBNAIL, FilterType::CatmullRom)
+    let short = width.min(height);
+    let long = (short as f32 * THUMBNAIL_RATIO) as u32;
+    let (kept_width, kept_height) = (width.min(long), height.min(long));
+    let middle = imageops::crop_imm(
+        rgba,
+        (width - kept_width) / 2,
+        (height - kept_height) / 2,
+        kept_width,
+        kept_height,
+    );
+    let scale = THUMBNAIL as f32 / short as f32;
+    let shrunk = if scale < 1. {
+        let side = |side: u32| ((side as f32 * scale).round() as u32).max(1);
+        imageops::resize(
+            &*middle,
+            side(kept_width),
+            side(kept_height),
+            FilterType::CatmullRom,
+        )
     } else {
-        square.to_image()
-    })
+        middle.to_image()
+    };
+    if shrunk.pixels().any(|pixel| pixel[3] < u8::MAX) {
+        encode(&shrunk)
+    } else {
+        jpeg(shrunk)
+    }
 }
 
 /// Whether a file is an image that can be read, from its extension alone.
@@ -85,7 +112,7 @@ fn is_svg(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
 }
 
-/// An image file's thumbnail, as PNG.
+/// An image file's thumbnail: JPEG, or PNG where it is see-through.
 pub fn file_thumbnail(path: &Path) -> Option<Vec<u8>> {
     if is_svg(path) {
         return svg_thumbnail(&std::fs::read_to_string(path).ok()?);
@@ -196,10 +223,10 @@ pub fn is_svg_code(text: &str) -> bool {
 /// white, as a favicon.
 pub fn svg_thumbnail(code: &str) -> Option<Vec<u8>> {
     let drawing = drawing(code)?;
-    let mut tile = RgbaImage::new(THUMBNAIL, THUMBNAIL);
+    let mut tile = RgbaImage::new(SVG_TILE, SVG_TILE);
     let (x, y) = (
-        THUMBNAIL.saturating_sub(drawing.width()) / 2,
-        THUMBNAIL.saturating_sub(drawing.height()) / 2,
+        SVG_TILE.saturating_sub(drawing.width()) / 2,
+        SVG_TILE.saturating_sub(drawing.height()) / 2,
     );
     imageops::replace(&mut tile, &drawing, x.into(), y.into());
     encode(&tile)
@@ -372,6 +399,16 @@ mod tests {
         encode(&RgbaImage::from_pixel(width, height, image::Rgba(rgba))).unwrap()
     }
 
+    /// A thumbnail's format and size.
+    fn shape(bytes: &[u8]) -> (ImageFormat, u32, u32) {
+        let image = image::load_from_memory(bytes).unwrap();
+        (
+            image::guess_format(bytes).unwrap(),
+            image.width(),
+            image.height(),
+        )
+    }
+
     #[test]
     fn svg_code_is_drawn() {
         // As copied from a web page: no namespace, and the text's color.
@@ -381,10 +418,10 @@ mod tests {
             </svg>"##;
         assert!(is_svg_code(icon));
         let (width, height, rgba) = pixels(&svg_thumbnail(icon).unwrap()).unwrap();
-        assert_eq!((width, height), (THUMBNAIL, THUMBNAIL));
+        assert_eq!((width, height), (SVG_TILE, SVG_TILE));
         let middle = ((height / 2 * width + width / 2) * 4) as usize;
         assert_eq!(rgba[middle..middle + 4], [255; 4]);
-        let margin = (THUMBNAIL - DRAWING) / 2;
+        let margin = (SVG_TILE - DRAWING) / 2;
         let drawn = |x: u32| (0..height).any(|y| rgba[((y * width + x) * 4 + 3) as usize] > 0);
         assert!((0..margin).all(|x| !drawn(x) && !drawn(width - 1 - x)));
 
@@ -399,7 +436,7 @@ mod tests {
     fn an_image_file_has_a_thumbnail() {
         let dir = std::env::temp_dir().join(format!("mimiq-images-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let side = |path: &Path| pixels(&file_thumbnail(path)?).map(|(width, _, _)| width);
+        let side = |path: &Path| Some(shape(&file_thumbnail(path)?).1);
 
         let png = dir.join("a.PNG");
         RgbaImage::new(300, 200)
@@ -419,8 +456,8 @@ mod tests {
                 .into_iter()
                 .all(|path| is_image_file(path))
         );
-        assert_eq!(side(&png), Some(THUMBNAIL));
-        assert_eq!(side(&drawing), Some(THUMBNAIL));
+        assert_eq!(side(&png), Some(300));
+        assert_eq!(side(&drawing), Some(SVG_TILE));
         assert_eq!(side(&broken), None);
         assert_eq!(side(&dir.join("gone.png")), None);
         assert!(!is_image_file(Path::new("C:\\notes.txt")));
@@ -429,14 +466,20 @@ mod tests {
     }
 
     #[test]
-    fn the_thumbnail_is_the_middle_square() {
-        let picture = Picture::read(&png(1111, 187, [255, 0, 0, 255])).unwrap();
-        assert_eq!((picture.width, picture.height), (1111, 187));
-        let (width, height, _) = pixels(&picture.thumbnail).unwrap();
-        assert_eq!((width, height), (THUMBNAIL, THUMBNAIL));
+    fn the_thumbnail_keeps_the_shape_shrunk_to_its_shorter_side() {
+        let photo = Picture::read(&png(1600, 1000, [255, 0, 0, 255])).unwrap();
+        assert_eq!((photo.width, photo.height), (1600, 1000));
+        assert_eq!(shape(&photo.thumbnail), (ImageFormat::Jpeg, 512, THUMBNAIL));
+        // Only its middle would show of a very long one.
+        let long = Picture::read(&png(4000, 400, [255, 0, 0, 255])).unwrap();
+        assert_eq!(shape(&long.thumbnail), (ImageFormat::Jpeg, 800, THUMBNAIL));
         let small = Picture::read(&png(40, 20, [255, 0, 0, 255])).unwrap();
-        let (width, height, _) = pixels(&small.thumbnail).unwrap();
-        assert_eq!((width, height), (20, 20));
+        assert_eq!(shape(&small.thumbnail), (ImageFormat::Jpeg, 40, 20));
+        let see_through = Picture::read(&png(800, 800, [255, 0, 0, 128])).unwrap();
+        assert_eq!(
+            shape(&see_through.thumbnail),
+            (ImageFormat::Png, THUMBNAIL, THUMBNAIL)
+        );
     }
 
     #[test]

@@ -149,7 +149,7 @@ impl Companion {
                 {
                     spring.jump(sorting.left - landing);
                 }
-                play(Sound::Swipe);
+                play(Sound::Sort);
             }
         }
         if let Some(landing) = self.tab_landing
@@ -184,7 +184,7 @@ impl Companion {
         let tabs = self.tab_slots.tabs.borrow();
         self.rig
             .tab_sort
-            .resize_with(count, || ui::Spring::new(0., motion::TAB));
+            .resize_with(count, || ui::Spring::new(0., motion::SLIDE));
         let held = self.tab_sorting.map(|sorting| sorting.from);
         for (i, spring) in self.rig.tab_sort.iter_mut().enumerate() {
             let shift = TabSorting::shift(self.tab_sorting, i, &tabs);

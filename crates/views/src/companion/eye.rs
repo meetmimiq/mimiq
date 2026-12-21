@@ -44,6 +44,12 @@ impl Eye {
         }
     }
 
+    /// Opens with a start.
+    pub fn pop_open(&mut self) {
+        self.set_shape(EyeShape::Circle, motion::POP);
+        self.scale_y.kick(3.);
+    }
+
     /// Takes `rest` for its round shape from now on.
     pub fn set_rest(&mut self, rest: EyeShape) {
         if rest == self.rest {

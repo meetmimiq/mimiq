@@ -1,10 +1,11 @@
-//! Where the clip list's rows and period headers sit, from the top of the list.
+//! Where the clip list's rows, or the grid's cards, and period headers sit, from the top of the
+//! list.
 
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
-use state::Clip;
+use state::{Clip, ClipsView};
 
-use super::panel::{LIST_INSET, ROW_HEIGHT, ROW_PITCH};
+use super::panel::{CARD_HEIGHT, CARD_PITCH, GRID_COLUMNS, LIST_INSET, ROW_HEIGHT, ROW_PITCH};
 
 /// A period header's height, from its top to the first row's.
 pub const SECTION_PITCH: f32 = 26.;
@@ -73,31 +74,43 @@ pub struct Section {
 
 #[derive(Default)]
 pub struct Layout {
-    /// Each row's top.
+    pub view: ClipsView,
+    /// Each clip's top.
     pub rows: Vec<f32>,
+    /// Each clip's column, from the left: always the first in a list.
+    pub columns: Vec<usize>,
     pub sections: Vec<Section>,
-    /// How many more rows the list has below these, not read yet.
+    /// How many more clips the list has after these, not read yet.
     pub unread: usize,
 }
 
 impl Layout {
     /// `now` and the clips' times are Unix times in milliseconds.
-    pub fn new(clips: &[Clip], now: i64) -> Self {
+    pub fn new(clips: &[Clip], now: i64, view: ClipsView) -> Self {
         let starts = Period::starts(now, &TimeZone::system());
-        Self::of_periods(clips.iter().map(|clip| Period::of(clip.copied_at, &starts)))
+        Self::of_periods(
+            clips.iter().map(|clip| Period::of(clip.copied_at, &starts)),
+            view,
+        )
     }
 
-    /// Rows only, one under the other.
-    pub fn plain(rows: usize) -> Self {
-        Self {
-            rows: (0..rows).map(|i| i as f32 * ROW_PITCH).collect(),
+    /// Clips only, without headers.
+    pub fn plain(rows: usize, view: ClipsView) -> Self {
+        let mut layout = Self::of_periods((0..rows).map(|_| Period::Today), view);
+        layout.rows.iter_mut().for_each(|top| *top -= SECTION_PITCH);
+        layout.sections.clear();
+        layout
+    }
+
+    fn of_periods(periods: impl IntoIterator<Item = Period>, view: ClipsView) -> Self {
+        let mut layout = Self {
+            view,
             ..Self::default()
-        }
-    }
-
-    fn of_periods(periods: impl IntoIterator<Item = Period>) -> Self {
-        let mut layout = Self::default();
+        };
+        let per_line = layout.per_line();
+        let pitch = layout.pitch();
         let mut y = 0.;
+        let mut column = 0;
         for (i, period) in periods.into_iter().enumerate() {
             if layout
                 .sections
@@ -105,7 +118,7 @@ impl Layout {
                 .is_none_or(|last| last.period != period)
             {
                 if i > 0 {
-                    y += SECTION_GAP;
+                    y += pitch + SECTION_GAP;
                 }
                 layout.sections.push(Section {
                     period,
@@ -113,29 +126,89 @@ impl Layout {
                     first: i,
                 });
                 y += SECTION_PITCH;
+                column = 0;
+            } else if column == per_line {
+                y += pitch;
+                column = 0;
             }
             layout.rows.push(y);
-            y += ROW_PITCH;
+            layout.columns.push(column);
+            column += 1;
         }
         layout
     }
 
-    /// How tall the list's content is, inset and unread rows included.
+    /// How many clips sit side by side.
+    pub fn per_line(&self) -> usize {
+        match self.view {
+            ClipsView::List => 1,
+            ClipsView::Grid => GRID_COLUMNS,
+        }
+    }
+
+    /// From a line's top to the next one's.
+    pub fn pitch(&self) -> f32 {
+        match self.view {
+            ClipsView::List => ROW_PITCH,
+            ClipsView::Grid => CARD_PITCH,
+        }
+    }
+
+    /// How tall a row, or a card, is.
+    pub fn item_height(&self) -> f32 {
+        match self.view {
+            ClipsView::List => ROW_HEIGHT,
+            ClipsView::Grid => CARD_HEIGHT,
+        }
+    }
+
+    /// How tall the list's content is, inset and unread clips included.
     pub fn height(&self) -> f32 {
         self.rows.last().map_or(0., |top| {
-            top + self.unread as f32 * ROW_PITCH + ROW_HEIGHT + LIST_INSET
+            let per_line = self.per_line();
+            let free = per_line - 1 - self.columns.last().copied().unwrap_or(0);
+            let lines = self.unread.saturating_sub(free).div_ceil(per_line);
+            top + lines as f32 * self.pitch() + self.item_height() + LIST_INSET
         })
     }
 
-    /// Where row `i` starts showing, its header included when it heads a section.
+    /// Clip `i`'s place from the list's top left corner, its columns `column_pitch` apart.
+    pub fn spot(&self, i: usize, column_pitch: f32) -> [f32; 2] {
+        let column = self.columns.get(i).copied().unwrap_or(0);
+        [
+            column as f32 * column_pitch,
+            self.rows.get(i).copied().unwrap_or(0.),
+        ]
+    }
+
+    /// Where clip `i`'s line starts showing, its header included when it opens a section.
     pub fn reach(&self, i: usize) -> f32 {
+        let top = self.rows.get(i).copied().unwrap_or(0.);
         self.sections
             .iter()
-            .find(|section| section.first == i)
-            .map_or_else(
-                || self.rows.get(i).copied().unwrap_or(0.),
-                |section| section.top,
-            )
+            .find(|section| self.rows.get(section.first) == Some(&top))
+            .map_or(top, |section| section.top)
+    }
+
+    /// The clip on the line below clip `i`'s, or above it, in its column or the nearest one.
+    pub fn next_line(&self, i: usize, down: bool) -> Option<usize> {
+        let top = *self.rows.get(i)?;
+        let column = self.columns[i];
+        let line = if down {
+            let start = (i + 1..self.rows.len()).find(|&j| self.rows[j] > top)?;
+            let end = (start..self.rows.len())
+                .take_while(|&j| self.rows[j] == self.rows[start])
+                .last()?;
+            start..=end
+        } else {
+            let end = (0..i).rev().find(|&j| self.rows[j] < top)?;
+            let start = (0..=end)
+                .rev()
+                .take_while(|&j| self.rows[j] == self.rows[end])
+                .last()?;
+            start..=end
+        };
+        Some((line.start() + column).min(*line.end()))
     }
 }
 
@@ -169,12 +242,15 @@ mod tests {
 
     #[test]
     fn a_header_opens_each_period() {
-        let layout = Layout::of_periods([
-            Period::Today,
-            Period::Today,
-            Period::Yesterday,
-            Period::Older,
-        ]);
+        let layout = Layout::of_periods(
+            [
+                Period::Today,
+                Period::Today,
+                Period::Yesterday,
+                Period::Older,
+            ],
+            ClipsView::List,
+        );
         let firsts: Vec<_> = layout
             .sections
             .iter()
@@ -200,17 +276,63 @@ mod tests {
 
     #[test]
     fn an_empty_list_has_no_height() {
-        assert_eq!(Layout::of_periods([]).height(), 0.);
+        assert_eq!(Layout::of_periods([], ClipsView::List).height(), 0.);
     }
 
     #[test]
     fn unread_rows_take_their_place() {
-        let all = Layout::plain(5);
-        let some = Layout {
-            unread: 3,
-            ..Layout::plain(2)
-        };
-        assert_eq!(some.height(), all.height());
+        for view in [ClipsView::List, ClipsView::Grid] {
+            let all = Layout::plain(5, view);
+            let some = Layout {
+                unread: 3,
+                ..Layout::plain(2, view)
+            };
+            assert_eq!(some.height(), all.height());
+        }
+    }
+
+    #[test]
+    fn a_plain_list_starts_at_the_top() {
+        let layout = Layout::plain(3, ClipsView::List);
+        assert_eq!(layout.rows, [0., ROW_PITCH, 2. * ROW_PITCH]);
+        assert!(layout.sections.is_empty());
+    }
+
+    #[test]
+    fn cards_fill_lines_and_each_period_starts_one() {
+        let layout = Layout::of_periods(
+            [
+                Period::Today,
+                Period::Today,
+                Period::Today,
+                Period::Today,
+                Period::Yesterday,
+            ],
+            ClipsView::Grid,
+        );
+        assert_eq!(layout.columns, [0, 1, 2, 0, 0]);
+        assert_eq!(layout.rows[2], SECTION_PITCH);
+        assert_eq!(layout.rows[3], SECTION_PITCH + CARD_PITCH);
+        assert_eq!(
+            layout.sections[1].top,
+            SECTION_PITCH + 2. * CARD_PITCH + SECTION_GAP
+        );
+        // The cards beside a section's first are under its header too.
+        assert_eq!(layout.reach(1), 0.);
+        assert_eq!(layout.reach(3), layout.rows[3]);
+    }
+
+    #[test]
+    fn up_and_down_keep_to_the_column() {
+        let layout = Layout::plain(7, ClipsView::Grid);
+        assert_eq!(layout.next_line(1, true), Some(4));
+        assert_eq!(layout.next_line(5, true), Some(6));
+        assert_eq!(layout.next_line(6, true), None);
+        assert_eq!(layout.next_line(4, false), Some(1));
+        assert_eq!(layout.next_line(2, false), None);
+        let list = Layout::plain(3, ClipsView::List);
+        assert_eq!(list.next_line(1, true), Some(2));
+        assert_eq!(list.next_line(1, false), Some(0));
     }
 
     #[test]

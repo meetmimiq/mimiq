@@ -131,7 +131,7 @@ impl SettingsWindow {
                 cx.notify();
             }
             // A sample at the new level.
-            SliderEvent::Released(_) => play(Sound::Tink),
+            SliderEvent::Released(_) => play(Sound::Copy),
         })
         .detach();
         Self {

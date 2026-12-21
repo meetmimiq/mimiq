@@ -5,6 +5,7 @@ mod checkers;
 mod controls;
 mod fonts;
 mod icons;
+pub mod motion;
 mod slider;
 mod spring;
 mod text_input;

@@ -3,7 +3,7 @@
 //! colors it goes by.
 
 use gpui::{Context, ScrollEvent, px};
-use sound::{Sound, play};
+use sound::{Sound, play_note};
 use state::Tab;
 
 use super::mimic::{Mimic, Paint};
@@ -19,6 +19,9 @@ const LABEL_CHARS: usize = 28;
 /// The eyes read the bubble.
 const LOOK_AT_BUBBLE: [f32; 2] = [-0.3, -1.];
 const FLICK: f32 = -3.;
+/// The newest clip's note, and how many go down the scale from it as they get older.
+const NEWEST_NOTE: i32 = 3;
+const NOTES: usize = 9;
 
 pub(super) struct Browsing {
     /// The clip shown, as its row in the history.
@@ -76,7 +79,7 @@ impl Companion {
     pub(super) fn stop_browsing(&mut self) {
         if self.browsing.take().is_some() {
             self.rig.bubble.hide();
-            self.rig.tint.fade(motion::FAST);
+            self.rig.tint.fade(motion::QUICK);
             self.rig.look_override = None;
         }
     }
@@ -102,11 +105,14 @@ impl Companion {
         let rig = &mut self.rig;
         match Mimic::of(clip.kind, &clip.content) {
             Mimic::Color(color) => rig.tint.show(Paint::Body(color), LINGER * 1000.),
-            _ => rig.tint.fade(motion::FAST),
+            _ => rig.tint.fade(motion::QUICK),
         }
         let label = label(browsing.row, &panel::name(clip));
         rig.bubble.flip_to(clip.clone(), label, LINGER * 1000.);
-        play(Sound::Select);
+        play_note(
+            Sound::Tick,
+            NEWEST_NOTE - browsing.row.min(NOTES - 1) as i32,
+        );
         for eye in &mut self.rig.eyes {
             eye.scale_y.kick(FLICK);
         }

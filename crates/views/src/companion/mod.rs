@@ -49,8 +49,10 @@ use gpui::{
 };
 use jiff::civil::Date;
 use platform::{AppWindow, Overlay};
-use sound::{Sound, play, play_pitched};
-use state::{ClipId, Clips, ClipsEvent, CollectionId, Kind, Milestone, Settings, Source, Tab};
+use sound::{Sound, play, play_with};
+use state::{
+    ClipId, Clips, ClipsEvent, ClipsView, CollectionId, Kind, Milestone, Settings, Source, Tab,
+};
 use ui::{ActiveTheme, IconName, TextInput, TextInputEvent};
 
 use arrange::{TabSlots, TabSorting};
@@ -64,7 +66,7 @@ use layout::Layout;
 use menu::{Action, Item, Menu, Target};
 use mimic::{Mimic, Paint};
 use outfit::{Outfit, Part, Stuff, inset};
-use panel::{ANIMATED_ROWS, ROW_HEIGHT, ROW_PITCH, Scrolled};
+use panel::{ANIMATED_ROWS, ROW_PITCH, Scrolled};
 use pet::Petting;
 use pose::{Pose, polygon};
 use rig::{ClosedTab, Geometry, Rig};
@@ -79,6 +81,9 @@ const SLEEP_BREATH_PERIOD: f32 = 4.4;
 const BORDER_ANGLE: f32 = 135.;
 // Lets the previous app take the foreground before it gets Ctrl+V.
 const PASTE_DELAY: Duration = Duration::from_millis(40);
+/// How long a button or a line that copied something says so, in the details as in the year
+/// in review.
+pub(super) const COPIED_FOR: Duration = Duration::from_millis(1500);
 /// A collection's menu hangs this far below its tab.
 const MENU_BELOW_TAB: f32 = 6.;
 // The eyes follow the cursor for a while after it moves, then wander.
@@ -136,7 +141,6 @@ const HEAVY_PITCH: f32 = 0.82;
 // An image: once the square eyes frame it, they snap shut like a shutter, with a click.
 const SHUTTER_AFTER: f32 = 260.;
 const SHUTTER_HOLD: f32 = 70.;
-const SHUTTER_PITCH: f32 = 1.35;
 // The drop aims past the eyes' line, so it still speeds up when it gets there.
 const DROP_FALL_PAST: f32 = 24.;
 const DROP_FALL_TIMEOUT: f32 = 400.;
@@ -150,8 +154,10 @@ const SMILE_IN_PANEL_FOR: f32 = 700.;
 /// Eyes that take after the clip stay longer than a smile, to be made out.
 const MIMIC_FOR: f32 = 1500.;
 const NEW_ROW_FROM: f32 = -0.55 * ROW_PITCH;
-/// How far the list comes in from the side when another tab is shown.
-const TAB_SLIDE: f32 = 36.;
+/// How far the list comes in from the side when another tab is shown, blurred this much at
+/// first.
+pub(super) const TAB_SLIDE: f32 = 8.;
+pub(super) const TAB_BLUR: f32 = 3.;
 // Turning to a clip's details and back: the eyes look at the clip's row, squint as the page
 // grows out of it or shrinks back, and blink once it is done.
 const PAGE_LOOK: f32 = 1.4;
@@ -168,6 +174,10 @@ const DROP_EYE_KICK: f32 = 3.;
 const CRUMPLE_SQUASH: [f32; 2] = [1.2, 0.4];
 const CRUMPLE_TILT: f32 = 12.;
 const CRUMPLE_DROP_AT: f32 = 150.;
+/// In the bin, as `delete` sounds it: the eyes start.
+const CRUMPLE_LANDS_AT: f32 = 420.;
+const CRUMPLE_LANDS_KICK: [f32; 2] = [-2.5, 5.];
+const CRUMPLE_HOP: f32 = -60.;
 const CRUMPLE_ENDS_AT: f32 = 560.;
 const GAP_CLOSES_AT: f32 = 90.;
 // Duplicate: a sleepy look and a "no" shake.
@@ -239,20 +249,24 @@ struct Sorting {
 }
 
 impl Sorting {
-    /// How far row `i` moves to make room.
-    fn shift(sorting: Option<Self>, i: usize) -> f32 {
+    /// How far clip `i` moves to make room, `[x, y]`, in `layout` whose columns are
+    /// `column_pitch` apart.
+    fn shift(sorting: Option<Self>, i: usize, layout: &Layout, column_pitch: f32) -> [f32; 2] {
         let Some(Self { from, to, .. }) = sorting else {
-            return 0.;
+            return [0., 0.];
         };
-        if i == from {
-            (to as f32 - from as f32) * ROW_PITCH
+        let goes_to = if i == from {
+            to
         } else if from < i && i <= to {
-            -ROW_PITCH
+            i - 1
         } else if to <= i && i < from {
-            ROW_PITCH
+            i + 1
         } else {
-            0.
-        }
+            i
+        };
+        let [x, y] = layout.spot(i, column_pitch);
+        let [to_x, to_y] = layout.spot(goes_to, column_pitch);
+        [to_x - x, to_y - y]
     }
 }
 
@@ -351,6 +365,8 @@ pub struct Companion {
     milestone: Option<Milestone>,
     /// Seconds without activity before it dozes off, from the settings: never when `None`.
     sleep_after: Option<f32>,
+    /// How the panel lays the clips out.
+    view: ClipsView,
     /// When the panel last closed because another window took the focus.
     blurred_at: f32,
     last_frame: Instant,
@@ -377,6 +393,11 @@ impl Companion {
         let settings = Settings::global(cx);
         cx.observe(&settings, |this, settings, cx| {
             this.sleep_after = sleep_after(&settings, cx);
+            let view = settings.read(cx).clips_view();
+            if view != this.view {
+                this.view = view;
+                this.relayout(cx);
+            }
         })
         .detach();
         let clips = Clips::global(cx);
@@ -461,6 +482,7 @@ impl Companion {
             calendar_seen_at: f32::NEG_INFINITY,
             milestone: None,
             sleep_after: sleep_after(&settings, cx),
+            view: settings.read(cx).clips_view(),
             blurred_at: f32::NEG_INFINITY,
             last_frame: Instant::now(),
             paste_key: None,
@@ -499,7 +521,7 @@ impl Companion {
             eye.go_to(home, motion::EYES);
             eye.radius.to_with(radius, motion::EYES);
         }
-        rig.link_bar.to_with(0., motion::FAST);
+        rig.link_bar.to_with(0., motion::QUICK);
         rig.look_override = None;
         let body = &mut rig.body;
         body.rotation.to_with(0., motion::BODY);
@@ -560,9 +582,9 @@ impl Companion {
         let geometry = rig.geometry;
         rig.look_override = None;
         // The panel's content is drawn for its own colors, not for a color still on the body.
-        rig.tint.fade(motion::FAST);
+        rig.tint.fade(motion::QUICK);
         rig.bubble.hide();
-        rig.link_bar.to_with(0., motion::FAST);
+        rig.link_bar.to_with(0., motion::QUICK);
         for eye in &mut rig.eyes {
             eye.set_shape(EyeShape::Circle, motion::MORPH);
             eye.scale_x.to_with(1., motion::JELLY);
@@ -788,7 +810,7 @@ impl Companion {
                     self.refuse("Already in your history");
                 } else {
                     if in_history {
-                        self.slide_rows(was_at);
+                        self.slide_rows(was_at, cx);
                     }
                     self.copied(Mimic::of(clip.kind, &clip.content), mimic::weight(clip));
                 }
@@ -799,17 +821,28 @@ impl Companion {
     }
 
     /// A clip came on top: the rows above where it was move down a place, and it drops in.
-    fn slide_rows(&mut self, was_at: Option<usize>) {
+    fn slide_rows(&mut self, was_at: Option<usize>, cx: &App) {
         self.selected = 0;
         if self.mode != Mode::Open {
             return;
         }
         self.rig.scroll.to(0.);
         self.rig.held_header = None;
-        let moved = was_at.unwrap_or(ANIMATED_ROWS - 1).min(ANIMATED_ROWS - 1);
-        for row in &mut self.rig.rows[1..=moved] {
-            row.offset.jump(row.offset.value() - ROW_PITCH);
-            row.show();
+        if self.view == ClipsView::Grid {
+            // Each card was a place back: it glides there from where it was.
+            let layout = self.layout(cx);
+            let column_pitch = self.column_pitch();
+            let last = layout.rows.len().saturating_sub(1);
+            self.fit_sort_springs(layout.rows.len());
+            for i in 1..=was_at.unwrap_or(last).min(last) {
+                self.glide(i, layout.spot(i - 1, column_pitch), &layout);
+            }
+        } else {
+            let moved = was_at.unwrap_or(ANIMATED_ROWS - 1).min(ANIMATED_ROWS - 1);
+            for row in &mut self.rig.rows[1..=moved] {
+                row.offset.jump(row.offset.value() - ROW_PITCH);
+                row.show();
+            }
         }
         let row = &mut self.rig.rows[0];
         row.reset(NEW_ROW_FROM);
@@ -817,7 +850,55 @@ impl Companion {
     }
 
     fn layout(&self, cx: &App) -> Layout {
-        layout(self.clips.read(cx), unix_millis())
+        layout(self.clips.read(cx), unix_millis(), self.view)
+    }
+
+    fn column_pitch(&self) -> f32 {
+        panel::column_pitch(self.rig.geometry.panel[0])
+    }
+
+    /// One sort spring for each clip shown, `rows` of them.
+    fn fit_sort_springs(&mut self, rows: usize) {
+        self.rig.sort.resize_with(rows, || {
+            [0., 0.].map(|_| ui::Spring::new(0., motion::SLIDE))
+        });
+    }
+
+    /// Clip `i`, now where `layout` puts it, glides there from `from`.
+    fn glide(&mut self, i: usize, from: [f32; 2], layout: &Layout) {
+        let to = layout.spot(i, self.column_pitch());
+        if let Some(springs) = self.rig.sort.get_mut(i) {
+            for ((spring, from), to) in springs.iter_mut().zip(from).zip(to) {
+                spring.jump(spring.value() + from - to);
+            }
+        }
+    }
+
+    /// Lays the clips out in a grid, or lists them again, from the footer's button.
+    pub(super) fn toggle_view(&mut self, cx: &mut Context<Self>) {
+        let view = match self.view {
+            ClipsView::List => ClipsView::Grid,
+            ClipsView::Grid => ClipsView::List,
+        };
+        play(Sound::Tick);
+        Settings::global(cx).update(cx, |settings, cx| settings.set_clips_view(view, cx));
+    }
+
+    /// Lays the clips out as the settings now say: the list crossfades into it, keeping the
+    /// selected clip in view.
+    fn relayout(&mut self, cx: &mut Context<Self>) {
+        self.sorting = None;
+        for spring in self.rig.sort.iter_mut().flatten() {
+            spring.jump(0.);
+        }
+        self.rig.held_header = None;
+        self.rig.leaving.clip = None;
+        self.rig.tab_fade.jump(0.);
+        self.rig.tab_fade.to(1.);
+        self.scroll_to_selected(cx);
+        let target = self.rig.scroll.target();
+        self.rig.scroll.jump(target);
+        cx.notify();
     }
 
     /// Favorites, History, then the other collections, as the chips show them.
@@ -841,7 +922,7 @@ impl Companion {
             return;
         }
         self.clips.update(cx, |clips, cx| clips.set_tab(tab, cx));
-        play(Sound::Select);
+        play(Sound::Tick);
         self.selected = 0;
         self.rig.scroll.jump(0.);
         self.slide_list(from, cx);
@@ -995,17 +1076,25 @@ impl Companion {
             return;
         };
         let clip = self.clips.read(cx).shown()[at].clone();
-        let top = self.layout(cx).rows[at];
+        let before = self.layout(cx);
+        let column_pitch = self.column_pitch();
         self.clips.update(cx, |clips, cx| clips.remove(id, cx));
         self.crumple();
-        self.rig.leaving.show(clip, top);
+        self.rig.leaving.show(clip, before.spot(at, column_pitch));
         let rows = self.clips.read(cx).shown().len();
         self.selected = self.selected.min(rows.saturating_sub(1));
         self.rig
             .scroll
             .to(self.rig.scroll.target().clamp(0., self.max_scroll(cx)));
-        // Further down, the rows share one reveal: moving it would move rows above too.
-        if at < ANIMATED_ROWS - 1 {
+        if self.view == ClipsView::Grid {
+            // The cards after it each move a place back, from where they were.
+            let layout = self.layout(cx);
+            self.fit_sort_springs(layout.rows.len());
+            for i in at..layout.rows.len().min(before.rows.len() - 1) {
+                self.glide(i, before.spot(i + 1, column_pitch), &layout);
+            }
+        } else if at < ANIMATED_ROWS - 1 {
+            // Further down, the rows share one reveal: moving it would move rows above too.
             for row in &mut self.rig.rows[at..] {
                 row.offset.jump(row.offset.value() + ROW_PITCH);
             }
@@ -1018,9 +1107,9 @@ impl Companion {
         }
     }
 
-    /// Follows a clip dragged over the list, `y` pixels down from its top: in a collection,
-    /// unsearched, the rows part where it would go.
-    pub(super) fn sort_over(&mut self, clip: ClipId, y: f32, over: bool, cx: &App) {
+    /// Follows a clip dragged over the list, `[x, y]` from its top left corner: in a collection,
+    /// unsearched, the rows or the cards part where it would go.
+    pub(super) fn sort_over(&mut self, clip: ClipId, [x, y]: [f32; 2], over: bool, cx: &App) {
         self.dragged = Some(clip);
         let clips = self.clips.read(cx);
         let sortable = matches!(clips.tab(), Tab::Collection(_)) && !clips.filtered();
@@ -1028,7 +1117,11 @@ impl Companion {
         self.sorting = match from {
             Some(from) if sortable && over => {
                 let last = self.rows_shown.len().saturating_sub(1);
-                let at = ((y + self.rig.scroll.value()) / ROW_PITCH).max(0.) as usize;
+                let layout = self.layout(cx);
+                let line = ((y + self.rig.scroll.value()) / layout.pitch()).max(0.) as usize;
+                let column =
+                    ((x / self.column_pitch()).max(0.) as usize).min(layout.per_line() - 1);
+                let at = line * layout.per_line() + column;
                 Some(Sorting {
                     clip,
                     from,
@@ -1051,11 +1144,11 @@ impl Companion {
             clips.move_in_collection(sorting.clip, sorting.to, cx)
         });
         // The new order puts each row where it had moved to.
-        for spring in &mut self.rig.sort {
+        for spring in self.rig.sort.iter_mut().flatten() {
             spring.jump(0.);
         }
         self.selected = sorting.to;
-        play(Sound::Swipe);
+        play(Sound::Sort);
     }
 
     /// Opens a clip's menu where the panel was right clicked, a collection's under its tab.
@@ -1253,7 +1346,7 @@ impl Companion {
             return;
         };
         let clip = clips.shown()[i].clone();
-        let from = panel::row_top(&self.rig, &self.layout(cx), i);
+        let from = panel::spot(&self.rig, &self.layout(cx), i, self.column_pitch());
         let png = (clip.kind == Kind::Image)
             .then(|| clips.image(id))
             .flatten();
@@ -1367,15 +1460,14 @@ impl Companion {
             .is_some_and(|details| !details.closing)
     }
 
-    /// Where the eyes, in the header, look to see the row at `top` in the list.
-    fn look_at_row(&self, top: f32) -> [f32; 2] {
+    /// Where the eyes, in the header, look to see the row, or the card, at `spot` in the list.
+    fn look_at_row(&self, spot: [f32; 2]) -> [f32; 2] {
         let geometry = &self.rig.geometry;
         let [width, height] = geometry.panel;
         let [[left_x, left_y], [right_x, right_y]] = geometry.panel_eyes;
-        let top = top.clamp(0., panel::list_height(height) - panel::ROW_HEIGHT);
-        let dx = width / 2. - (width + (left_x + right_x) / 2.);
-        let dy =
-            panel::LIST_TOP + top + panel::ROW_HEIGHT / 2. - (height + (left_y + right_y) / 2.);
+        let [x, y, row_width, row_height] = panel::origin(self.view, spot, geometry.panel).bounds;
+        let dx = x + row_width / 2. - (width + (left_x + right_x) / 2.);
+        let dy = y + row_height / 2. - (height + (left_y + right_y) / 2.);
         let distance = dx.hypot(dy).max(1.);
         [dx / distance * PAGE_LOOK, dy / distance * PAGE_LOOK]
     }
@@ -1413,7 +1505,7 @@ impl Companion {
     fn added_to(&mut self, collection: CollectionId) {
         self.rig.plus_one.show(collection.number());
         self.rig.swell.show(collection.number());
-        play(Sound::Drop);
+        play(Sound::Collect);
         if collection == CollectionId::FAVORITES {
             self.favorite();
         } else {
@@ -1536,7 +1628,13 @@ impl Companion {
     fn read_scrolled(&mut self, cx: &mut Context<Self>) {
         if self.mode == Mode::Open {
             let height = panel::list_height(self.rig.geometry.panel[1]);
-            let rows = ((self.rig.scroll.target() + height) / ROW_PITCH) as usize + READ_AHEAD;
+            let lines = Layout {
+                view: self.view,
+                ..Layout::default()
+            };
+            let rows = ((self.rig.scroll.target() + height) / lines.pitch()) as usize
+                * lines.per_line()
+                + READ_AHEAD;
             self.clips
                 .update(cx, |clips, cx| clips.read_up_to(rows, cx));
         } else if self.browsing.is_none() && self.rig.header.opacity.value() < CONTENT_GONE {
@@ -1562,7 +1660,7 @@ impl Companion {
             .scroll
             .target()
             .min(layout.reach(self.selected))
-            .max(top + ROW_HEIGHT - height);
+            .max(top + layout.item_height() - height);
         self.rig.scroll.to(target.clamp(0., self.max_scroll(cx)));
     }
 
@@ -1576,7 +1674,7 @@ impl Companion {
         self.stop_browsing();
         self.petting = Petting::default();
         self.neutral();
-        self.rig.tint.fade(motion::FAST);
+        self.rig.tint.fade(motion::QUICK);
     }
 
     /// `weight`, from 0 to 1, is how heavy the clip is to swallow.
@@ -1589,7 +1687,7 @@ impl Companion {
             }
             mimic.paint(&mut self.rig.tint, SMILE_IN_PANEL_FOR);
             self.rig.eye_scale.kick(5.);
-            play_pitched(Sound::Copy, pitch);
+            play_with(Sound::Copy, pitch, 1.);
             if mimic == Mimic::Image {
                 Self::shutter(&mut self.timeline, SHUTTER_AFTER);
             }
@@ -1669,7 +1767,7 @@ impl Companion {
                 y.target() > floor && y.value() >= floor
             },
             move |rig, timeline| {
-                play_pitched(Sound::Copy, pitch);
+                play_with(Sound::Copy, pitch, 1.);
                 rig.body.scale_x.kick(SPLAT_SQUASH[0] * splat);
                 rig.body.scale_y.kick(SPLAT_SQUASH[1] * splat);
                 let [tail, head] = &mut rig.eyes;
@@ -1719,7 +1817,7 @@ impl Companion {
     /// A picture taken: the square eyes shut at once like a shutter, in a flash, and open again.
     fn shutter(timeline: &mut Timeline, at: f32) {
         timeline.cue(at, |rig| {
-            play_pitched(Sound::Press, SHUTTER_PITCH);
+            play(Sound::Shutter);
             rig.tint.flash(Paint::Inverted);
             for eye in &mut rig.eyes {
                 eye.blink.to_with(BLINK_SHUT, motion::SPLAT);
@@ -1751,6 +1849,13 @@ impl Companion {
                 eye.rotation.to_with(0., motion::JELLY);
             }
             rig.look_override = Some([0., 1.]);
+        });
+        self.timeline.cue(CRUMPLE_LANDS_AT, |rig| {
+            for eye in &mut rig.eyes {
+                eye.scale_x.kick(CRUMPLE_LANDS_KICK[0]);
+                eye.scale_y.kick(CRUMPLE_LANDS_KICK[1]);
+                eye.y.kick(CRUMPLE_HOP);
+            }
         });
         self.timeline
             .cue(CRUMPLE_ENDS_AT, |rig| rig.look_override = None);
@@ -1803,7 +1908,7 @@ impl Companion {
     fn secret(&mut self) {
         self.react();
         let open = self.mode == Mode::Open;
-        play(Sound::Shh);
+        play(Sound::Hush);
         let rig = &mut self.rig;
         for eye in &mut rig.eyes {
             eye.set_shape(EyeShape::Closed, motion::GULP);
@@ -1817,7 +1922,7 @@ impl Companion {
             rig.bubble.show("Ignored · sensitive data", SECRET_BUBBLE);
         }
         self.timeline.cue(SECRET_PEEK_AT, |rig| {
-            play(Sound::Tink);
+            play(Sound::Peek);
             rig.body.rotation.to_with(0., motion::BODY);
             rig.body.x.to_with(0., motion::BODY);
             rig.eyes[1].set_shape(EyeShape::Circle, motion::MORPH);
@@ -1843,7 +1948,7 @@ impl Companion {
             }
         });
         timeline.cue(PASTE_AFTER_LANDING + PASTE_HOP_AT, move |rig| {
-            play(Sound::Chime);
+            play(Sound::Paste);
             let body = &mut rig.body;
             body.scale_y.to_with(1., motion::JELLY);
             body.scale_y.kick(2.);
@@ -1870,7 +1975,7 @@ impl Companion {
     /// smiles.
     fn marvel(timeline: &mut Timeline) {
         timeline.cue(PASTE_AFTER_LANDING, |rig| {
-            play(Sound::Pop);
+            play(Sound::Marvel);
             let body = &mut rig.body;
             body.scale_y.to_with(1., motion::JELLY);
             body.scale_y.kick(OPENED_STRETCH_KICK);
@@ -2084,12 +2189,18 @@ impl Companion {
             self.sorting = None;
         }
         self.arrange_tabs(dt, cx);
-        let rows = self.rows_shown.len();
-        self.rig
-            .sort
-            .resize_with(rows, || ui::Spring::new(0., motion::TAB));
-        for (i, spring) in self.rig.sort.iter_mut().enumerate() {
-            spring.to(Sorting::shift(self.sorting, i));
+        self.fit_sort_springs(self.rows_shown.len());
+        // Only a clip sorted moves the others: no need to lay the list out at every frame.
+        let layout = match self.sorting {
+            Some(_) => self.layout(cx),
+            None => Layout::default(),
+        };
+        let column_pitch = self.column_pitch();
+        for (i, springs) in self.rig.sort.iter_mut().enumerate() {
+            let shift = Sorting::shift(self.sorting, i, &layout, column_pitch);
+            for (spring, shift) in springs.iter_mut().zip(shift) {
+                spring.to(shift);
+            }
         }
         let over = |scrolled| {
             self.mode == Mode::Open
@@ -2222,13 +2333,21 @@ impl Companion {
         match event.keystroke.key.as_str() {
             // Neither wraps round: the list is read as it scrolls, so its last row loaded is not
             // the oldest clip.
-            "down" => {
-                self.selected = (self.selected + 1).min(last);
+            "down" | "up" => {
+                let down = event.keystroke.key == "down";
+                if let Some(next) = self.layout(cx).next_line(self.selected, down) {
+                    self.selected = next;
+                }
                 self.selection_shown = true;
                 self.scroll_to_selected(cx);
             }
-            "up" => {
-                self.selected = self.selected.saturating_sub(1);
+            // In the grid, from card to card, unless they move in the text searched.
+            "right" | "left" if self.view == ClipsView::Grid && !searching => {
+                self.selected = if event.keystroke.key == "right" {
+                    (self.selected + 1).min(last)
+                } else {
+                    self.selected.saturating_sub(1)
+                };
                 self.selection_shown = true;
                 self.scroll_to_selected(cx);
             }
@@ -2273,10 +2392,10 @@ fn unix_millis() -> i64 {
 }
 
 /// Periods head the history; a collection is in the order its clips were added.
-fn layout(clips: &Clips, now: i64) -> Layout {
+fn layout(clips: &Clips, now: i64, view: ClipsView) -> Layout {
     let layout = match clips.tab() {
-        Tab::History => Layout::new(clips.shown(), now),
-        Tab::Collection(_) => Layout::plain(clips.shown().len()),
+        Tab::History => Layout::new(clips.shown(), now, view),
+        Tab::Collection(_) => Layout::plain(clips.shown().len(), view),
     };
     Layout {
         unread: clips.rows() - clips.shown().len(),
@@ -2577,7 +2696,7 @@ impl Render for Companion {
                         details: self.details.as_ref(),
                         wrapped: self.wrapped.as_ref(),
                         clips: clips.shown(),
-                        layout: &layout(clips, now),
+                        layout: &layout(clips, now, self.view),
                         selected: self.selection_shown.then_some(self.selected),
                         sorted: self.sorting.map(|sorting| sorting.from),
                         lifted_tab: self

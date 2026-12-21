@@ -1,5 +1,5 @@
 //! The entrance at launch: the companion sprouts from the taskbar, eyes shut, stretches, opens
-//! one eye then the other, looks around and smiles at you.
+//! one eye then the other, looks around, smiles at you and says its name.
 
 use sound::{Sound, play};
 
@@ -18,8 +18,13 @@ const EYES_OPEN_AT: [f32; 2] = [1500., 1420.];
 const BLINKS_AT: [f32; 2] = [1680., 1880.];
 const LOOKS: [(f32, [f32; 2]); 2] = [(2050., [-0.9, -0.1]), (2500., [0.9, -0.1])];
 const GREET_AT: f32 = 2950.;
-const GREET_HOP: f32 = -100.;
-const GREET_FOR: f32 = 750.;
+const GREET_CROUCH: [f32; 2] = [1.05, 0.93];
+/// "Mi-miq": when each syllable sounds, and how much each eye bounces on it. The one whose note
+/// it is leads.
+const SYLLABLES: [(f32, [f32; 2]); 2] = [(20., [7., 3.5]), (185., [5., 10.])];
+const GREET_HOP: f32 = -120.;
+const LAST_NOTE_AT: f32 = 330.;
+const GREET_FOR: f32 = 900.;
 
 impl Companion {
     pub(super) fn enter(&mut self) {
@@ -32,7 +37,7 @@ impl Companion {
         rig.look_override = Some([0., 0.]);
         let timeline = &mut self.timeline;
         timeline.cue(SPROUT_AT, |rig| {
-            play(Sound::Pop);
+            play(Sound::Sprout);
             rig.body.scale_x.to_with(1., motion::JELLY);
             rig.body.scale_y.to_with(1., motion::JELLY);
         });
@@ -56,8 +61,7 @@ impl Companion {
                 if i == 1 {
                     play(Sound::Wake);
                 }
-                rig.eyes[i].set_shape(EyeShape::Circle, motion::POP);
-                rig.eyes[i].scale_y.kick(3.);
+                rig.eyes[i].pop_open();
             });
         }
         for at in BLINKS_AT {
@@ -74,16 +78,32 @@ impl Companion {
             timeline.cue(at, move |rig| rig.look_override = Some(look));
         }
         timeline.cue(GREET_AT, |rig| {
-            play(Sound::Chime);
+            play(Sound::Hello);
             rig.look_override = None;
             for eye in &mut rig.eyes {
                 eye.set_shape(EyeShape::Arch, motion::POP);
             }
-            rig.eye_scale.kick(4.);
-            rig.body.y.to_with(0., motion::BODY);
-            rig.body.y.kick(GREET_HOP);
-            rig.body.scale_y.kick(2.);
+            rig.body.scale_x.to_with(GREET_CROUCH[0], motion::GULP);
+            rig.body.scale_y.to_with(GREET_CROUCH[1], motion::GULP);
         });
+        for (at, bounces) in SYLLABLES {
+            timeline.cue(GREET_AT + at, move |rig| {
+                for (eye, bounce) in rig.eyes.iter_mut().zip(bounces) {
+                    eye.scale_y.kick(bounce);
+                    eye.scale_x.kick(-bounce / 2.);
+                }
+            });
+        }
+        // It hops on the second.
+        timeline.cue(GREET_AT + SYLLABLES[1].0, |rig| {
+            let body = &mut rig.body;
+            body.scale_x.to_with(1., motion::JELLY);
+            body.scale_y.to_with(1., motion::JELLY);
+            body.scale_y.kick(2.);
+            body.y.to_with(0., motion::BODY);
+            body.y.kick(GREET_HOP);
+        });
+        timeline.cue(GREET_AT + LAST_NOTE_AT, |rig| rig.eye_scale.kick(4.));
         timeline.cue(GREET_AT + GREET_FOR, |rig| {
             for eye in &mut rig.eyes {
                 eye.set_shape(EyeShape::Circle, motion::MORPH);

@@ -10,7 +10,7 @@ use gpui::{
     SpringAnimation, SpringConfig, SpringPlayback, Styled, Window, canvas, div, px,
 };
 
-use crate::ActiveTheme;
+use crate::{ActiveTheme, motion};
 
 const HEIGHT: f32 = 40.;
 const HANDLE: [f32; 2] = [4., 20.];
@@ -23,8 +23,6 @@ const HANDLE_CENTRE: f32 = HANDLE_INSET + HANDLE[0] / 2.;
 /// The handle grows a little while held.
 const HANDLE_HELD: f32 = 26.;
 const TICK: f32 = 3.;
-/// The fill and handle trail the pointer a little.
-const FOLLOW: SpringConfig = SpringConfig::new(300., 32., 1.);
 const GRIP: SpringConfig = SpringConfig::new(600., 28., 1.);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -115,7 +113,10 @@ impl Render for Slider {
             SpringPlayback::Completed
         };
         self.drawn_width = width;
-        let follow = SpringAnimation::new(FOLLOW).to(fill).playback(playback);
+        // The fill and handle trail the pointer a little.
+        let follow = SpringAnimation::new(motion::GLIDE)
+            .to(fill)
+            .playback(playback);
         // Where the handle's centre sits at each tick's value; none until the track is measured.
         let ticks = self
             .ticks

@@ -106,7 +106,7 @@ impl Companion {
     /// Files came over the compact companion: wide-eyed, it springs up.
     fn notice_files(&mut self) {
         self.react();
-        play(Sound::Pop);
+        play(Sound::Notice);
         let rig = &mut self.rig;
         rig.eye_scale.kick(NOTICE_EYE_KICK);
         rig.body.scale_x.kick(NOTICE_STRETCH_KICK[0]);
@@ -137,7 +137,7 @@ impl Companion {
 
     /// Files dropped on the compact companion went into the Favorites.
     fn favorite_files(&mut self) {
-        play(Sound::Drop);
+        play(Sound::Collect);
         self.favorite();
         self.rig.bubble.show("Added to Favorites", COPIED_BUBBLE);
     }

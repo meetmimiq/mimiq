@@ -17,13 +17,12 @@ use jiff::tz::TimeZone;
 use state::{Clip, Clips, Color, Kind, LinkPage, Source};
 use ui::{ActiveTheme, IconName, icon};
 
-use super::Companion;
 use super::panel::Scrolled;
 use super::panel::{
-    self, BORDER, COG, FOOTER_HEIGHT, HEADER_INSET, LIST_INSET, ROW_HEIGHT, ROW_PADDING,
-    ROW_TEXT_SIZE, SMALL_TEXT_SIZE, TILE, TILE_RADIUS,
+    self, BORDER, COG, FOOTER_HEIGHT, HEADER_INSET, ROW_TEXT_SIZE, SMALL_TEXT_SIZE,
 };
 use super::rig::Rig;
+use super::{COPIED_FOR, Companion};
 
 /// The row is gone by the time it is this far grown.
 const ROW_GONE_AT: f32 = 0.35;
@@ -38,8 +37,6 @@ const BUTTON_PADDING: f32 = 11.;
 const BUTTON_GAP: f32 = 6.;
 const BUTTON_ICON: f32 = 12.;
 const BUTTONS_GAP: f32 = 6.;
-/// How long what was copied says so.
-const COPIED_FOR: Duration = Duration::from_millis(1200);
 const NOTATION_LABEL_WIDTH: f32 = 46.;
 const NOTATION_ICON: f32 = 12.;
 // Hover group: a notation's copy icon lights up over its line.
@@ -64,7 +61,9 @@ const APP_ICON: f32 = 14.;
 const APP_ICON_GAP: f32 = 6.;
 /// A link's image while it loads: most pages' images are this wide for their height.
 const LINK_IMAGE_RATIO: f32 = 1.91;
-const LINK_IMAGE_FADE: Duration = Duration::from_millis(250);
+/// Found, the image comes into focus from this blur as the loading text fades out.
+const LINK_IMAGE_FADE: Duration = Duration::from_millis(400);
+const LINK_IMAGE_BLUR: f32 = 2.;
 /// The loading link image's glow, from dim to bright and back.
 const LOADING_PULSE: f32 = 1.4;
 const LOADING_OPACITY: [f32; 2] = [0.35, 0.8];
@@ -95,9 +94,9 @@ pub struct Details {
     /// The files copied, as found on the disk when the details opened.
     pub files: Vec<CopiedFile>,
     pub measured: Rc<Measured>,
-    /// The row's top in the list when it was opened: it shrinks back there if the row is no
-    /// longer shown.
-    pub from: f32,
+    /// The row's place in the list, or the card's, when it was opened: it shrinks back there if
+    /// the clip is no longer shown.
+    pub from: [f32; 2],
     /// Going back to the list: it stays until the list is back in place.
     pub closing: bool,
     /// The color's notation last copied, by its place among them, or the image's text, and when:
@@ -151,7 +150,7 @@ pub fn text_scroll(details: Option<&Details>, scrolled: f32, cx: &App) -> panel:
 }
 
 impl Details {
-    pub fn new(clip: Clip, png: Option<Vec<u8>>, from: f32) -> Self {
+    pub fn new(clip: Clip, png: Option<Vec<u8>>, from: [f32; 2]) -> Self {
         Self {
             image: png.map(|png| {
                 let size = png.len();
@@ -219,6 +218,8 @@ pub enum LinkPreview {
         image: Arc<Image>,
         /// Its width over its height.
         ratio: f32,
+        /// Since when it was looked for: the loading text glows on as it fades out.
+        looked_since: Instant,
         found_at: Instant,
     },
     Missing,
@@ -239,8 +240,13 @@ impl Details {
 
     pub fn set_link_page(&mut self, page: LinkPage) {
         self.title = page.title;
+        let looked_since = match self.link_image {
+            Some(LinkPreview::Loading(since)) => since,
+            _ => Instant::now(),
+        };
         self.link_image = Some(match page.image {
             Some(image) => LinkPreview::Found {
+                looked_since,
                 ratio: image.width as f32 / image.height.max(1) as f32,
                 image: Arc::new(Image::from_bytes(
                     if image.png {
@@ -262,15 +268,26 @@ pub fn list_opacity(rig: &Rig) -> f32 {
     (1. - rig.page.value()).clamp(0., 1.)
 }
 
+/// Where the details grow from, in the panel's content: the clip's row or card, as `[left, top,
+/// width, height]`, and its tile or preview in it, from its corner.
+#[derive(Clone, Copy, Debug)]
+pub struct Origin {
+    pub bounds: [f32; 4],
+    pub tile: [f32; 4],
+    pub tile_radius: f32,
+    /// A card in the grid: its preview shows more than a row's tile.
+    pub card: bool,
+}
+
 /// The details' page, in the panel's content `size`: a header like the list's, the content
 /// scrolling under it, and a footer if the clip has actions of its own. It grows out of the
-/// clip's `row`, laid out as listed, whose top is `from` in the panel's content.
+/// clip's `row`, or card, laid out as listed, from `origin`.
 pub fn render(
     details: &Details,
     rig: &Rig,
     size: [f32; 2],
     row: Div,
-    from: f32,
+    origin: Origin,
     cx: &Context<Companion>,
 ) -> impl IntoElement {
     let theme = cx.theme();
@@ -282,8 +299,8 @@ pub fn render(
     let grown = rig.page.value().clamp(0., 1.);
     let morphing = grown < GROWN;
     let lerp = |row: f32, page: f32| row + (page - row) * grown;
-    let row_width = size[0] - 2. * LIST_INSET;
-    let left = lerp(LIST_INSET, 0.);
+    let [from_left, from_top, row_width, row_height] = origin.bounds;
+    let left = lerp(from_left, 0.);
     let radius = lerp(
         f32::from(theme.metrics.row_radius),
         rig.geometry.panel_radius - BORDER,
@@ -438,9 +455,9 @@ pub fn render(
         .id("details")
         .absolute()
         .left(px(left))
-        .top(px(lerp(from, 0.)))
+        .top(px(lerp(from_top, 0.)))
         .w(px(lerp(row_width, size[0])))
-        .h(px(lerp(ROW_HEIGHT, size[1])))
+        .h(px(lerp(row_height, size[1])))
         // Off the pixel grid, it glides to rest instead of sitting on its last pixel.
         .pixel_snap(false)
         .overflow_hidden()
@@ -458,6 +475,7 @@ pub fn render(
             growing.child(growing_preview(
                 details,
                 grown,
+                origin,
                 left,
                 [scrolled, rig.text_scroll.value()],
                 size,
@@ -467,7 +485,7 @@ pub fn render(
         .child(
             row.absolute()
                 .top_0()
-                .left(px(LIST_INSET - left))
+                .left(px(from_left - left))
                 .w(px(row_width))
                 .opacity(fading(grown)),
         )
@@ -506,12 +524,14 @@ fn fading(grown: f32) -> f32 {
     (1. - grown / ROW_GONE_AT).clamp(0., 1.)
 }
 
-/// The row's tile growing into the preview, `grown` this far, in the box growing out of the
-/// row whose page is `left` of it, and the page and the preview's text scrolled this far. The
-/// preview's height comes from the last layout, its place as far as the body shows it.
+/// The row's tile, or the card's preview, growing into the preview, `grown` this far from
+/// `origin`, in the box growing out of it whose page is `left` of it, and the page and the
+/// preview's text scrolled this far. The preview's height comes from the last layout, its place
+/// as far as the body shows it.
 fn growing_preview(
     details: &Details,
     grown: f32,
+    origin: Origin,
     left: f32,
     [scrolled, text_scrolled]: [f32; 2],
     size: [f32; 2],
@@ -528,7 +548,7 @@ fn growing_preview(
     let height = details.measured.preview.get();
     let shown_top = top.max(header);
     let shown_height = ((top + height).min(size[1] - footer_height(details)) - shown_top).max(0.);
-    let radius = lerp(TILE_RADIUS, PREVIEW_RADIUS);
+    let radius = lerp(origin.tile_radius, PREVIEW_RADIUS);
     let inner = radius - BORDER;
     // As wide as the preview's text, which wraps there: a border is not quite `BORDER` wide
     // on the device's pixels, and a line that just fits would wrap a word earlier.
@@ -541,6 +561,22 @@ fn growing_preview(
         .relative()
         .size_full()
         .rounded(px(radius));
+    // Laid out as in the card, it stays so as it fades.
+    let card_content = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w(px(origin.tile[2] - 2. * BORDER))
+        .h(px(origin.tile[3] - 2. * BORDER))
+        .opacity(fading(grown))
+        .child(panel::card_content(clip, theme));
+    let growing_text = div()
+        .absolute()
+        .top(px(top - shown_top - text_scrolled))
+        .left_0()
+        .w(px(inside))
+        .opacity(showing(grown))
+        .child(text_contents(details, width, cx));
     let frame = match clip.kind {
         // From the tile's crop to the whole image.
         Kind::Image => frame.when_some(image_source(details), |frame, source| {
@@ -562,10 +598,14 @@ fn growing_preview(
                         .opacity(grown),
                 )
         }),
-        Kind::Color => frame.when_some(Kind::color(&clip.content), |frame, hex| {
-            panel::swatch(frame, rgba(hex).into(), inner, &colors)
-        }),
-        // The glyph gives way to the text, laid out as in the preview and revealed.
+        Kind::Color => frame
+            .when_some(Kind::color(&clip.content), |frame, hex| {
+                panel::swatch(frame, rgba(hex).into(), inner, &colors)
+            })
+            .when(origin.card, |frame| frame.child(card_content)),
+        // The glyph, or the card's content, gives way to the text, laid out as in the preview and
+        // revealed.
+        _ if origin.card => frame.child(card_content).child(growing_text),
         _ => frame
             .child(
                 div()
@@ -577,22 +617,14 @@ fn growing_preview(
                     .opacity(fading(grown))
                     .children(panel::tile_glyph(clip, &colors)),
             )
-            .child(
-                div()
-                    .absolute()
-                    .top(px(top - shown_top - text_scrolled))
-                    .left_0()
-                    .w(px(inside))
-                    .opacity(showing(grown))
-                    .child(text_contents(details, width, cx)),
-            ),
+            .child(growing_text),
     };
     div()
         .absolute()
-        .left(px(lerp(LIST_INSET + ROW_PADDING, INSET) - left))
-        .top(px(lerp((ROW_HEIGHT - TILE) / 2., shown_top)))
-        .w(px(lerp(TILE, width)))
-        .h(px(lerp(TILE, shown_height)))
+        .left(px(lerp(origin.bounds[0] + origin.tile[0], INSET) - left))
+        .top(px(lerp(origin.tile[1], shown_top)))
+        .w(px(lerp(origin.tile[2], width)))
+        .h(px(lerp(origin.tile[3], shown_height)))
         .child(frame)
 }
 
@@ -874,12 +906,11 @@ fn image_source(details: &Details) -> Option<Arc<Image>> {
         .as_ref()
         .map(|(image, _)| image.clone())
         .or_else(|| {
-            details.clip.image.as_ref().map(|image| {
-                Arc::new(Image::from_bytes(
-                    ImageFormat::Png,
-                    image.thumbnail.to_vec(),
-                ))
-            })
+            details
+                .clip
+                .image
+                .as_ref()
+                .map(|image| panel::thumbnail_image(&image.thumbnail))
         })
 }
 
@@ -1029,48 +1060,71 @@ fn shown_link(link: &str) -> &str {
 fn link_image(details: &Details, width: f32, cx: &Context<Companion>) -> Option<AnyElement> {
     let colors = cx.theme().colors;
     let frame = div().w_full().border_b_1().border_color(colors.tile_border);
-    match details.link_image.as_ref()? {
-        LinkPreview::Loading(since) => {
-            let age = since.elapsed().as_secs_f32();
-            let pulse = (age * std::f32::consts::TAU / LOADING_PULSE).cos();
-            let [dim, bright] = LOADING_OPACITY;
-            Some(
-                frame
-                    .h(px((width / LINK_IMAGE_RATIO).min(PREVIEW_MAX_HEIGHT)))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(SMALL_TEXT_SIZE))
-                    .text_color(colors.text_faint)
-                    .child(
-                        div()
-                            .opacity(dim + (bright - dim) * (0.5 - pulse / 2.))
-                            .child("Loading preview…"),
-                    )
-                    .into_any_element(),
+    let loading = |since: &Instant, fade: f32| {
+        let age = since.elapsed().as_secs_f32();
+        let pulse = (age * std::f32::consts::TAU / LOADING_PULSE).cos();
+        let [dim, bright] = LOADING_OPACITY;
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(SMALL_TEXT_SIZE))
+            .text_color(colors.text_faint)
+            .child(
+                div()
+                    .opacity((dim + (bright - dim) * (0.5 - pulse / 2.)) * fade)
+                    .child("Loading preview…"),
             )
-        }
+    };
+    match details.link_image.as_ref()? {
+        LinkPreview::Loading(since) => Some(
+            frame
+                .relative()
+                .h(px((width / LINK_IMAGE_RATIO).min(PREVIEW_MAX_HEIGHT)))
+                .child(loading(since, 1.))
+                .into_any_element(),
+        ),
         LinkPreview::Found {
             image,
             ratio,
+            looked_since,
             found_at,
         } => {
-            let shown = found_at.elapsed().as_secs_f32() / LINK_IMAGE_FADE.as_secs_f32();
+            let shown =
+                ease_in_out(found_at.elapsed().as_secs_f32() / LINK_IMAGE_FADE.as_secs_f32());
+            let blur = LINK_IMAGE_BLUR * (1. - shown);
             Some(
                 frame
+                    .relative()
                     .h(px((width / ratio).min(PREVIEW_MAX_HEIGHT)))
                     .child(
-                        img(image.clone())
+                        div()
                             .size_full()
-                            .object_fit(ObjectFit::Cover)
-                            .rounded_t(px(IMAGE_RADIUS))
-                            .opacity(shown.clamp(0., 1.)),
+                            .opacity(shown)
+                            .when(blur > 0.2, |image| image.blur(px(blur)))
+                            .child(
+                                img(image.clone())
+                                    .size_full()
+                                    .object_fit(ObjectFit::Cover)
+                                    .rounded_t(px(IMAGE_RADIUS)),
+                            ),
                     )
+                    .when(shown < 1., |frame| {
+                        frame.child(loading(looked_since, 1. - shown))
+                    })
                     .into_any_element(),
             )
         }
         LinkPreview::Missing => None,
     }
+}
+
+/// From 0 to 1, slow at both ends, as CSS's `ease-in-out`.
+fn ease_in_out(x: f32) -> f32 {
+    let x = x.clamp(0., 1.);
+    x * x * (3. - 2. * x)
 }
 
 /// The clip's text, whole up to a point. Code is monospaced.

@@ -197,7 +197,7 @@ impl Tint {
     pub fn show(&mut self, paint: Paint, ms: f32) {
         self.paint = paint;
         self.left = ms / 1000.;
-        self.amount.to_with(1., motion::LIST);
+        self.amount.to_with(1., motion::SLIDE);
     }
 
     /// Takes on `paint` at once, and lets it go right away.
@@ -205,7 +205,7 @@ impl Tint {
         self.paint = paint;
         self.left = 0.;
         self.amount.jump(1.);
-        self.amount.to_with(0., motion::LIST);
+        self.amount.to_with(0., motion::SLIDE);
     }
 
     pub fn fade(&mut self, config: SpringConfig) {

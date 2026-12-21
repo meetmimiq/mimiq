@@ -39,7 +39,7 @@ impl Companion {
 
     /// The list starts over, from its top, with the clips the filters leave.
     fn refiltered(&mut self) {
-        play(Sound::Select);
+        play(Sound::Tick);
         self.selected = 0;
         self.rig.scroll.jump(0.);
         self.rig.held_header = None;

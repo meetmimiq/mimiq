@@ -12,17 +12,17 @@ use gpui::{
     StyledImage, Window, canvas, deferred, div, img, linear_color_stop, linear_gradient, point,
     prelude::FluentBuilder, px, rgba,
 };
-use state::{Clip, ClipId, Collection, CollectionId, Kind, Source, Tab, Wrapped};
+use state::{Clip, ClipId, ClipsView, Collection, CollectionId, Kind, Source, Tab, Wrapped};
 use ui::{ActiveTheme, IconName, TextInput, icon};
 
-use super::Companion;
 use super::arrange::TabSlots;
-use super::details::{self, Details};
+use super::details::{self, Details, Origin};
 use super::filter;
 use super::layout::{Layout, SECTION_PITCH};
 use super::menu::{self, Menu, Target};
 use super::rig::{ClosedTab, Reveal, Rig};
 use super::wrapped::{self, Show};
+use super::{Companion, TAB_BLUR, TAB_SLIDE};
 
 // Content sits inside the body's 1 px border.
 pub const BORDER: f32 = 1.;
@@ -111,6 +111,32 @@ const TRASH_SLIDE: f32 = 6.;
 // Hover groups: the trash shows over its row, and turns red over itself.
 const CLIP_ROW: &str = "clip-row";
 const REMOVE_BUTTON: &str = "remove-clip";
+// The grid: cards side by side, as far apart as the rows.
+pub const GRID_COLUMNS: usize = 3;
+pub const CARD_HEIGHT: f32 = 104.;
+const CARD_GAP: f32 = ROW_PITCH - ROW_HEIGHT;
+pub const CARD_PITCH: f32 = CARD_HEIGHT + CARD_GAP;
+const CARD_PADDING: f32 = 5.;
+/// Between a card's preview and the line under it, which tells where it comes from.
+const CARD_INNER_GAP: f32 = 5.;
+const CARD_LINE_HEIGHT: f32 = 16.;
+const CARD_PREVIEW_HEIGHT: f32 =
+    CARD_HEIGHT - 2. * CARD_PADDING - CARD_INNER_GAP - CARD_LINE_HEIGHT;
+const CARD_TEXT_PADDING: f32 = 7.;
+/// Enough of a clip's text to fill its card's preview.
+const CARD_TEXT_CHARS: usize = 400;
+const CARD_GLYPH: f32 = 20.;
+const CARD_GLYPH_GAP: f32 = 6.;
+/// The badges and the trash, inside the preview's corners.
+const CARD_CORNER_INSET: f32 = 4.;
+const CARD_BUTTON: f32 = 22.;
+const CARD_BUTTON_ICON: f32 = 12.;
+const CARD_LABEL_PADDING: f32 = 6.;
+/// How far in from each side a card taken out crumples.
+const CARD_LEAVE_INSET: f32 = 16.;
+/// Between the footer's buttons.
+const FOOTER_GAP: f32 = 2.;
+const VIEW_ICON: f32 = 14.;
 pub const ROW_TEXT_SIZE: f32 = 12.5;
 pub const SMALL_TEXT_SIZE: f32 = 11.;
 pub const FOOTER_HEIGHT: f32 = 40.;
@@ -143,6 +169,54 @@ const TOWARDS_TOP: f32 = 0.;
 const TOWARDS_RIGHT: f32 = 90.;
 const TOWARDS_BOTTOM: f32 = 180.;
 const TOWARDS_LEFT: f32 = 270.;
+
+/// The clip list's width in a panel this wide.
+pub fn list_width(panel_width: f32) -> f32 {
+    panel_width - 2. * BORDER - 2. * LIST_INSET
+}
+
+/// From a column of cards to the next, in a panel this wide.
+pub fn column_pitch(panel_width: f32) -> f32 {
+    (list_width(panel_width) + CARD_GAP) / GRID_COLUMNS as f32
+}
+
+/// Where a clip's row or card at `[left, top]` in the list, scrolled, grows its details from in
+/// the panel's content, kept in the list's view.
+pub fn origin(view: ClipsView, [left, top]: [f32; 2], panel: [f32; 2]) -> Origin {
+    let list_height = list_height(panel[1]);
+    match view {
+        ClipsView::List => Origin {
+            bounds: [
+                LIST_INSET,
+                LIST_TOP + top.clamp(0., list_height - ROW_HEIGHT),
+                list_width(panel[0]),
+                ROW_HEIGHT,
+            ],
+            tile: [ROW_PADDING, (ROW_HEIGHT - TILE) / 2., TILE, TILE],
+            tile_radius: TILE_RADIUS,
+            card: false,
+        },
+        ClipsView::Grid => {
+            let width = column_pitch(panel[0]) - CARD_GAP;
+            Origin {
+                bounds: [
+                    LIST_INSET + left,
+                    LIST_TOP + top.clamp(0., list_height - CARD_HEIGHT),
+                    width,
+                    CARD_HEIGHT,
+                ],
+                tile: [
+                    CARD_PADDING,
+                    CARD_PADDING,
+                    width - 2. * CARD_PADDING,
+                    CARD_PREVIEW_HEIGHT,
+                ],
+                tile_radius: TILE_RADIUS,
+                card: true,
+            }
+        }
+    }
+}
 
 /// The clip list's visible height in a panel this tall.
 pub fn list_height(panel_height: f32) -> f32 {
@@ -313,6 +387,10 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
 
     let list_height = list_height(height);
     let scroll = rig.scroll.value();
+    let grid = layout.view == ClipsView::Grid;
+    let column_pitch = column_pitch(width);
+    let card_width = column_pitch - CARD_GAP;
+    let item_height = layout.item_height();
     // There every clip is a favorite, and the trash takes it out of the Favorites.
     let in_favorites = tab == Tab::Collection(CollectionId::FAVORITES);
     let rows = clips
@@ -320,10 +398,10 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         .enumerate()
         .filter_map(|(i, clip)| {
             let reveal = &rig.rows[i.min(ANIMATED_ROWS - 1)];
-            let top = row_top(rig, layout, i);
-            (top < list_height && top + ROW_HEIGHT > 0.).then_some((i, clip, reveal, top))
+            let [left, top] = spot(rig, layout, i, column_pitch);
+            (top < list_height && top + item_height > 0.).then_some((i, clip, reveal, left, top))
         })
-        .map(|(i, clip, reveal, top)| {
+        .map(|(i, clip, reveal, left, top)| {
             let id = clip.id;
             let dragged = DraggedClip {
                 id,
@@ -332,9 +410,19 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
             };
             let filter = source.is_none().then_some((i, cx));
             let order = rig.pile.position(id);
-            row(clip, now, !in_favorites, order, true, &theme, filter)
-                .child(remove_button(i, id, rig.hover.shown(id), &theme, cx))
-                .group(CLIP_ROW)
+            let shown = rig.hover.shown(id);
+            let item = if grid {
+                card(clip, now, !in_favorites, order, true, &theme, filter)
+                    .child(card_remove_button(i, id, shown, &theme, cx))
+                    .left(px(left))
+                    .w(px(card_width))
+            } else {
+                row(clip, now, !in_favorites, order, true, &theme, filter)
+                    .child(remove_button(i, id, shown, &theme, cx))
+                    .left_0()
+                    .right_0()
+            };
+            item.group(CLIP_ROW)
                 .id(("clip", i))
                 .on_hover(cx.listener(move |this, hovered: &bool, _, _| {
                     if *hovered {
@@ -356,8 +444,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                     opacity(reveal)
                 })
                 .absolute()
-                .left_0()
-                .right_0()
                 .top(px(top))
                 .when(selected == Some(i), |row| row.bg(colors.row_selected))
                 .hover(|row| row.bg(colors.row_hover))
@@ -378,14 +464,22 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         });
 
     // A clip taken out crumples where it was, under the rows closing the gap.
-    let leaving = rig.leaving.clip.as_ref().map(|(clip, top)| {
+    let leaving = rig.leaving.clip.as_ref().map(|(clip, [left, top])| {
         let leaving = &rig.leaving;
-        let inset = leaving.squeeze.value() * LEAVE_INSET;
-        row(clip, now, !in_favorites, None, true, &theme, None)
-            .opacity(leaving.opacity.value().clamp(0., 1.))
+        let squeeze = leaving.squeeze.value();
+        let item = if grid {
+            let inset = squeeze * CARD_LEAVE_INSET;
+            card(clip, now, !in_favorites, None, true, &theme, None)
+                .left(px(left + inset))
+                .w(px(card_width - 2. * inset))
+        } else {
+            let inset = squeeze * LEAVE_INSET;
+            row(clip, now, !in_favorites, None, true, &theme, None)
+                .left(px(inset))
+                .right(px(inset))
+        };
+        item.opacity(leaving.opacity.value().clamp(0., 1.))
             .absolute()
-            .left(px(inset))
-            .right(px(inset))
             .top(px(top - scroll + leaving.drop.value()))
             .overflow_hidden()
             .bg(colors.row_selected)
@@ -608,38 +702,67 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         })
         .child(
             div()
-                .id("settings")
                 .ml_auto()
                 .flex()
-                .items_center()
-                .justify_center()
-                .size(px(COG))
-                .rounded_full()
-                .cursor_pointer()
-                .hover(|cog| cog.bg(colors.chip_hover))
-                .on_click(|_, _, cx| crate::settings::open(cx))
-                .child(icon(IconName::Gear, colors.text_muted).size(px(COG_ICON))),
+                .gap(px(FOOTER_GAP))
+                // The other view's icon: it shows what a click turns the clips into.
+                .child(
+                    footer_button("clips-view")
+                        .hover(|button| button.bg(colors.chip_hover))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_view(cx)))
+                        .child(
+                            icon(
+                                if grid {
+                                    IconName::ListUl
+                                } else {
+                                    IconName::LayoutCellsLarge
+                                },
+                                colors.text_muted,
+                            )
+                            .size(px(VIEW_ICON)),
+                        ),
+                )
+                .child(
+                    footer_button("settings")
+                        .hover(|cog| cog.bg(colors.chip_hover))
+                        .on_click(|_, _, cx| crate::settings::open(cx))
+                        .child(icon(IconName::Gear, colors.text_muted).size(px(COG_ICON))),
+                ),
         );
 
     // The details grow out of their clip's row, or where it was if it is no longer shown.
     let details = details.map(|details| {
-        let top = clips
+        let at = clips
             .iter()
             .position(|clip| clip.id == details.clip.id)
-            .map_or(details.from, |i| row_top(rig, layout, i));
-        let from = LIST_TOP + top.clamp(0., list_height - ROW_HEIGHT);
+            .map_or(details.from, |i| spot(rig, layout, i, column_pitch));
+        let from = origin(layout.view, at, rig.geometry.panel);
         let order = rig.pile.position(details.clip.id);
-        let row = row(
-            &details.clip,
-            now,
-            !in_favorites,
-            order,
-            false,
-            &theme,
-            None,
-        );
+        let row = if grid {
+            card(
+                &details.clip,
+                now,
+                !in_favorites,
+                order,
+                false,
+                &theme,
+                None,
+            )
+        } else {
+            row(
+                &details.clip,
+                now,
+                !in_favorites,
+                order,
+                false,
+                &theme,
+                None,
+            )
+        };
         (details, row, from)
     });
+    let slide = rig.tab_slide.value();
+    let slide_blur = TAB_BLUR * (slide.abs() / TAB_SLIDE).min(1.);
     let list_page = div()
         .absolute()
         .inset_0()
@@ -650,18 +773,22 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
             div()
                 .absolute()
                 .top(px(LIST_TOP))
-                .left(px(LIST_INSET + rig.tab_slide.value()))
-                .right(px(LIST_INSET - rig.tab_slide.value()))
+                .left(px(LIST_INSET + slide))
+                .right(px(LIST_INSET - slide))
                 .opacity(rig.tab_fade.value().clamp(0., 1.))
+                .when(slide_blur > 0.2, |list| list.blur(px(slide_blur)))
                 .bottom(px(FOOTER_HEIGHT))
                 .id("clips")
                 .overflow_hidden()
                 .on_drag_move(
                     cx.listener(|this, event: &DragMoveEvent<DraggedClip>, _, cx| {
                         let at = event.event.position;
-                        let y = f32::from(at.y - event.bounds.top());
+                        let over = [
+                            f32::from(at.x - event.bounds.left()),
+                            f32::from(at.y - event.bounds.top()),
+                        ];
                         let clip = event.drag(cx).id;
-                        this.sort_over(clip, y, event.bounds.contains(&at), cx);
+                        this.sort_over(clip, over, event.bounds.contains(&at), cx);
                     }),
                 )
                 .on_drop(cx.listener(|this, _: &DraggedClip, _, cx| this.drop_sorted(cx)))
@@ -747,11 +874,19 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         .children(wrapped.map(|show| wrapped::render(show, rig, cx)))
 }
 
-/// Row `i`'s top in the list, as it comes in, is sorted and scrolled.
-pub(super) fn row_top(rig: &Rig, layout: &Layout, i: usize) -> f32 {
+/// Clip `i`'s place in the list, `[left, top]`, as it comes in, is sorted and scrolled, its
+/// columns `column_pitch` apart.
+pub(super) fn spot(rig: &Rig, layout: &Layout, i: usize, column_pitch: f32) -> [f32; 2] {
     let reveal = &rig.rows[i.min(ANIMATED_ROWS - 1)];
-    let sort = rig.sort.get(i).map_or(0., |spring| spring.value());
-    layout.rows[i] + reveal.offset.value() + sort - rig.scroll.value()
+    let [x, y] = rig
+        .sort
+        .get(i)
+        .map_or([0., 0.], |[x, y]| [x.value(), y.value()]);
+    let [left, top] = layout.spot(i, column_pitch);
+    [
+        left + x,
+        top + reveal.offset.value() + y - rig.scroll.value(),
+    ]
 }
 
 /// A clip's name in the list: its first line, or what it is.
@@ -833,10 +968,21 @@ pub(super) fn tile_glyph(clip: &Clip, colors: &ui::Colors) -> Option<AnyElement>
 }
 
 /// A thumbnail covering its tile, whose inside corners are this round.
-pub(super) fn thumbnail(png: &[u8], radius: f32) -> Img {
-    img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
+pub(super) fn thumbnail(bytes: &[u8], radius: f32) -> Img {
+    img(thumbnail_image(bytes))
         .object_fit(ObjectFit::Cover)
         .rounded(px(radius))
+}
+
+/// A thumbnail as an image: JPEG, or PNG where it is see-through or was made before.
+pub(super) fn thumbnail_image(bytes: &[u8]) -> Arc<Image> {
+    const JPEG: [u8; 3] = [0xFF, 0xD8, 0xFF];
+    let format = if bytes.starts_with(&JPEG) {
+        ImageFormat::Jpeg
+    } else {
+        ImageFormat::Png
+    };
+    Arc::new(Image::from_bytes(format, bytes.to_vec()))
 }
 
 /// The small square showing what a clip is: its image, its color, or its glyph.
@@ -881,6 +1027,208 @@ fn row(
     filter: Option<(usize, &Context<Companion>)>,
 ) -> Div {
     let colors = theme.colors;
+    div()
+        .h(px(ROW_HEIGHT))
+        .px(px(ROW_PADDING))
+        .flex()
+        .items_center()
+        .gap(px(ROW_GAP))
+        .rounded(theme.metrics.row_radius)
+        .child(
+            div()
+                .relative()
+                .flex_none()
+                .size(px(TILE))
+                .when(tile, |slot| slot.child(clip_tile(clip, &colors)))
+                .children(badges(clip, star, order, &colors).map(|badge| {
+                    badge
+                        .absolute()
+                        .top(px(-BADGE_OVERHANG))
+                        .right(px(-BADGE_OVERHANG))
+                })),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(px(ROW_TEXT_SIZE))
+                        .text_color(colors.text)
+                        .truncate()
+                        .child(name(clip)),
+                )
+                .child(provenance(clip, now, &colors, filter)),
+        )
+}
+
+/// A clip's card in the grid, laid out, without its place in the list nor what it does: its
+/// content shown large, over where it comes from. `star`, `order` and `filter` as a row's.
+/// Without `preview`, its preview's place is left empty.
+fn card(
+    clip: &Clip,
+    now: i64,
+    star: bool,
+    order: Option<usize>,
+    preview: bool,
+    theme: &ui::Theme,
+    filter: Option<(usize, &Context<Companion>)>,
+) -> Div {
+    let colors = theme.colors;
+    div()
+        .h(px(CARD_HEIGHT))
+        .p(px(CARD_PADDING))
+        .flex()
+        .flex_col()
+        .gap(px(CARD_INNER_GAP))
+        .rounded(theme.metrics.row_radius)
+        .child(
+            div()
+                .relative()
+                .flex_none()
+                .h(px(CARD_PREVIEW_HEIGHT))
+                .when(preview, |slot| slot.child(card_preview(clip, theme)))
+                .children(badges(clip, star, order, &colors).map(|badge| {
+                    badge
+                        .absolute()
+                        .top(px(CARD_CORNER_INSET))
+                        .left(px(CARD_CORNER_INSET))
+                })),
+        )
+        .child(
+            provenance(clip, now, &colors, filter)
+                .flex_none()
+                .h(px(CARD_LINE_HEIGHT)),
+        )
+}
+
+/// A card's preview: the image, the color, the text, or the link's or the file's icon over its
+/// name.
+fn card_preview(clip: &Clip, theme: &ui::Theme) -> Div {
+    let colors = theme.colors;
+    let color: Option<Hsla> = Kind::color(&clip.content)
+        .filter(|_| clip.kind == Kind::Color && card_picture(clip).is_none())
+        .map(|hex| rgba(hex).into());
+    div()
+        .relative()
+        .size_full()
+        .rounded(px(TILE_RADIUS))
+        .bg(colors.tile)
+        .border_1()
+        .border_color(colors.tile_border)
+        .overflow_hidden()
+        .when_some(color, |frame, color| {
+            swatch(frame, color, TILE_RADIUS - BORDER, &colors)
+        })
+        .child(card_content(clip, theme))
+}
+
+fn card_picture(clip: &Clip) -> Option<&[u8]> {
+    clip.image
+        .as_ref()
+        .map(|image| &*image.thumbnail)
+        .or(clip.preview.as_deref())
+}
+
+/// What a card's preview shows over its tile, or its color: the image, the color's notation, the
+/// text, or the link's or the file's icon over its name. The details grow out of it.
+pub(super) fn card_content(clip: &Clip, theme: &ui::Theme) -> Div {
+    let colors = theme.colors;
+    let content = div().absolute().inset_0().text_color(colors.text);
+    if let Some(png) = card_picture(clip) {
+        return content.child(thumbnail(png, TILE_RADIUS - BORDER).size_full());
+    }
+    match clip.kind {
+        Kind::Color => content.child(
+            div()
+                .absolute()
+                .bottom(px(CARD_CORNER_INSET))
+                .left(px(CARD_CORNER_INSET))
+                .right(px(CARD_CORNER_INSET))
+                .flex()
+                .child(
+                    div()
+                        .min_w_0()
+                        .px(px(CARD_LABEL_PADDING))
+                        .rounded_full()
+                        .bg(colors.body)
+                        .text_size(px(SMALL_TEXT_SIZE))
+                        .truncate()
+                        .child(clip.content.trim().to_owned()),
+                ),
+        ),
+        Kind::Text | Kind::Code => {
+            let text = clip.content.trim_start_matches(['\n', '\r']);
+            let text = match text.char_indices().nth(CARD_TEXT_CHARS) {
+                Some((end, _)) => &text[..end],
+                None => text,
+            };
+            content
+                .p(px(CARD_TEXT_PADDING))
+                .text_size(px(SMALL_TEXT_SIZE))
+                .when(clip.kind == Kind::Code, |content| {
+                    content.font_family(theme.code_font_family)
+                })
+                .child(text.to_owned())
+        }
+        Kind::Link | Kind::Files | Kind::Image => content
+            .px(px(CARD_TEXT_PADDING))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(CARD_GLYPH_GAP))
+            .child(
+                div()
+                    .size(px(CARD_GLYPH))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .children(tile_glyph(clip, &colors)),
+            )
+            .child(
+                div()
+                    .max_w_full()
+                    .text_size(px(SMALL_TEXT_SIZE))
+                    .text_color(colors.text_muted)
+                    .truncate()
+                    .child(name(clip)),
+            ),
+    }
+}
+
+/// What a favorite's tile wears, or a clip with its place `order` in the paste order: a star, or
+/// that place, to be put on its corner.
+fn badges(clip: &Clip, star: bool, order: Option<usize>, colors: &ui::Colors) -> Option<Div> {
+    if let Some(order) = order {
+        return Some(
+            badge()
+                .min_w(px(BADGE))
+                .px(px(ORDER_PADDING))
+                .rounded_full()
+                .bg(colors.badge)
+                .text_color(colors.badge_text)
+                .text_size(px(ORDER_TEXT_SIZE))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child((order + 1).to_string()),
+        );
+    }
+    (star && clip.favorite).then(|| {
+        badge()
+            .w(px(BADGE))
+            .child(icon(IconName::StarFill, colors.text).size(px(BADGE_ICON)))
+    })
+}
+
+/// Where a clip comes from, its app after its icon, and when it was copied. With `filter`, row
+/// `i` of the list, a click on its app shows only the clips from there.
+fn provenance(
+    clip: &Clip,
+    now: i64,
+    colors: &ui::Colors,
+    filter: Option<(usize, &Context<Companion>)>,
+) -> Div {
+    let colors = *colors;
     let app_icon = clip.app_icon.as_ref().map(|png| {
         img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
             .flex_none()
@@ -927,73 +1275,30 @@ fn row(
                 .chain([detail])
         });
     div()
-        .h(px(ROW_HEIGHT))
-        .px(px(ROW_PADDING))
         .flex()
         .items_center()
-        .gap(px(ROW_GAP))
-        .rounded(theme.metrics.row_radius)
-        .child(
-            div()
-                .relative()
-                .flex_none()
-                .size(px(TILE))
-                .when(tile, |slot| slot.child(clip_tile(clip, &colors)))
-                .when_some(order, |tile, order| {
-                    tile.child(
-                        badge()
-                            .min_w(px(BADGE))
-                            .px(px(ORDER_PADDING))
-                            .rounded_full()
-                            .bg(colors.badge)
-                            .text_color(colors.badge_text)
-                            .text_size(px(ORDER_TEXT_SIZE))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child((order + 1).to_string()),
-                    )
-                })
-                .when(star && clip.favorite && order.is_none(), |tile| {
-                    tile.child(
-                        badge()
-                            .w(px(BADGE))
-                            .child(icon(IconName::StarFill, colors.text).size(px(BADGE_ICON))),
-                    )
-                }),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_size(px(ROW_TEXT_SIZE))
-                        .text_color(colors.text)
-                        .truncate()
-                        .child(name(clip)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(DETAILS_GAP))
-                        .text_size(px(SMALL_TEXT_SIZE))
-                        .text_color(colors.text_muted)
-                        .whitespace_nowrap()
-                        .children(details),
-                ),
-        )
+        .gap(px(DETAILS_GAP))
+        .text_size(px(SMALL_TEXT_SIZE))
+        .text_color(colors.text_muted)
+        .whitespace_nowrap()
+        .children(details)
 }
 
-/// What a tile wears on its top-right corner, past it.
+/// What a tile wears on its corner, placed by its wearer.
 fn badge() -> Div {
+    div().h(px(BADGE)).flex().items_center().justify_center()
+}
+
+/// A round button in the footer.
+fn footer_button(id: &'static str) -> Stateful<Div> {
     div()
-        .absolute()
-        .top(px(-BADGE_OVERHANG))
-        .right(px(-BADGE_OVERHANG))
-        .h(px(BADGE))
+        .id(id)
         .flex()
         .items_center()
         .justify_center()
+        .size(px(COG))
+        .rounded_full()
+        .cursor_pointer()
 }
 
 /// Where the kinds' menu opens, its right end under the search field's, from the panel content's
@@ -1104,6 +1409,44 @@ fn remove_button(
                 .rounded_r(theme.metrics.row_radius)
                 .bg(behind)
                 .child(button),
+        )
+}
+
+/// The trash on a hovered card's preview, in its top right corner: it takes the clip out of the
+/// tab shown. It fades in as `shown` goes from 0 to 1.
+fn card_remove_button(
+    i: usize,
+    id: ClipId,
+    shown: f32,
+    theme: &ui::Theme,
+    cx: &Context<Companion>,
+) -> impl IntoElement {
+    let colors = theme.colors;
+    div()
+        .id(("remove", i))
+        .absolute()
+        .top(px(CARD_PADDING + CARD_CORNER_INSET))
+        .right(px(CARD_PADDING + CARD_CORNER_INSET))
+        .size(px(CARD_BUTTON))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .opacity(shown)
+        .cursor_pointer()
+        .group(REMOVE_BUTTON)
+        .bg(colors.body)
+        // Neither a paste nor a drag starts from the card under it.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .hover(|button| button.bg(colors.body.blend(colors.danger_background)))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.remove_clip(id, cx);
+        }))
+        .child(
+            icon(IconName::TrashBin, colors.text_muted)
+                .size(px(CARD_BUTTON_ICON))
+                .group_hover(REMOVE_BUTTON, |trash| trash.text_color(colors.danger)),
         )
 }
 

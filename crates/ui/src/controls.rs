@@ -10,7 +10,7 @@ use gpui::{
     prelude::FluentBuilder, px,
 };
 
-use crate::ActiveTheme;
+use crate::{ActiveTheme, motion};
 
 const SWITCH: [f32; 2] = [34., 20.];
 const KNOB: f32 = 14.;
@@ -20,7 +20,6 @@ const SWITCH_SPRING: SpringConfig = SpringConfig::new(520., 46., 1.);
 const SEGMENT_HEIGHT: f32 = 28.;
 const SEGMENT_INSET: f32 = 2.;
 const SEGMENT_PADDING: f32 = 10.;
-const SEGMENT_SPRING: SpringConfig = SpringConfig::new(380., 30., 1.);
 const BUTTON_HEIGHT: f32 = 30.;
 const BUTTON_PADDING: f32 = 12.;
 const CONTROL_TEXT: f32 = 12.;
@@ -136,7 +135,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
         .bg(colors.control)
         .child(inner.with_spring(
             "pill",
-            SpringAnimation::new(SEGMENT_SPRING).to(chosen.unwrap_or_default() as f32),
+            SpringAnimation::new(motion::SLIDE).to(chosen.unwrap_or_default() as f32),
             move |inner, phase| {
                 inner
                     .when(pill, |inner| {

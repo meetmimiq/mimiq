@@ -3,15 +3,19 @@
 //! panel's inside. The eyes play every moment: they gulp what was said, drop each moment's figure
 //! into a row of chips at the bottom, and the chips open into the summary's tiles at the end.
 
+use std::f32::consts::PI;
+
 use gpui::{FontWeight, Hsla, SharedString, SpringConfig, rgba};
-use sound::{Sound, play};
+use sound::{Sound, play, play_note, play_run, play_with};
 use state::{Kind, Wrapped};
 use ui::Spring;
 
 use super::eye_shapes::EyeShape;
+use super::lerp;
 use super::mimic::{Paint, is_light};
 use super::motion::{self, spring};
 use super::panel::BORDER;
+use super::pet::HEARTBEATS;
 use super::rig::Rig;
 use super::snow::noise;
 use super::wrapped::{
@@ -76,6 +80,8 @@ const MAX_DOTS: usize = 260;
 const MAX_PILE: usize = 30;
 // Apps: the same dots, sorted again into a pile for each app.
 const APPS_BASE: f32 = 382.;
+/// When the first one leaves for its app.
+const SORTS_AFTER: f32 = 450.;
 const COLUMN_GAP: f32 = 14.;
 const PER_LINE: usize = 6;
 /// Fewer side by side when the piles fit taller.
@@ -131,6 +137,16 @@ const HOUR_GROWS: SpringConfig = spring(300., 22.);
 const CARD_FALLS: SpringConfig = spring(60., 10.);
 const CARD_FADES: SpringConfig = spring(20., 9.);
 
+/// The notes the dots fall on, in turn.
+const RAIN: [i32; 7] = [0, 3, 1, 4, 2, 5, -1];
+/// How far apart the notes of a run are, in ms.
+const RUN_EVERY: f32 = 44.;
+/// How many notes the tallest hour is above the lowest ones, and where these start.
+const HOUR_NOTES: f32 = 9.;
+const LOWEST_HOUR: i32 = -5;
+/// The eyes hop along the hours, touching them every pi times this.
+const STRIDE: f32 = 9.;
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Moment {
     Year,
@@ -162,6 +178,11 @@ impl Moment {
         .into_iter()
         .filter_map(|(moment, shown)| shown.then_some(moment))
         .collect()
+    }
+
+    /// How far up the scale it sounds: a note higher than the one before.
+    fn note(self) -> i32 {
+        self as i32 - Self::Copies as i32
     }
 
     /// Whether it leaves a chip at the bottom, for the summary.
@@ -263,8 +284,8 @@ impl Actor {
     fn tick(&mut self, now: f32, dt: f32) {
         if now >= self.shows_at {
             self.shows_at = f32::INFINITY;
-            self.opacity.to_with(1., motion::FAST);
-            self.blur.to_with(0., motion::FAST);
+            self.opacity.to_with(1., motion::QUICK);
+            self.blur.to_with(0., motion::QUICK);
             if self.rise != 0. {
                 let y = self.y.target();
                 self.y.jump(y + self.rise);
@@ -277,7 +298,7 @@ impl Actor {
         }
         if now >= self.fades_at {
             self.fades_at = f32::INFINITY;
-            self.opacity.to_with(0., motion::FAST);
+            self.opacity.to_with(0., motion::QUICK);
         }
         for spring in [
             &mut self.x,
@@ -598,7 +619,7 @@ impl Scene {
             hours: Vec::new(),
             path: None,
             flood: None,
-            flooded: Spring::new(0., motion::LIST),
+            flooded: Spring::new(0., motion::SLIDE),
             tiles: Vec::new(),
             eyes: Placement {
                 at: [[size[0] / 2. - 40., 128.], [size[0] / 2. + 40., 128.]],
@@ -681,6 +702,9 @@ impl Scene {
     }
 
     fn play(&mut self, b: Beats, rig: &mut Rig, wrapped: &Wrapped, measure: &dyn Measure) {
+        if b.at(0.) && self.moment.docks() {
+            play_note(Sound::Scene, self.moment.note());
+        }
         match self.moment {
             Moment::Year => self.year(b, rig, wrapped, measure),
             Moment::Copies => self.copies(b, rig, wrapped, measure),
@@ -702,7 +726,11 @@ impl Scene {
                 shapes(rig, [EyeShape::Sleepy; 2]);
             }
             self.said("Your year with Mimiq", [middle, 214.], SAID, 0.5, 0.);
-            play(Sound::Chime);
+            play(Sound::Hello);
+        }
+        // Its eyes open on each syllable of its name.
+        if b.at(40.) {
+            squash(rig, 0.9, 1.14);
         }
         if b.at(150.) {
             let year = wrapped.year.to_string();
@@ -718,8 +746,9 @@ impl Scene {
                 [middle, 296.],
             );
             self.pop_in(year, 1.6);
+            play(Sound::Stamp);
         }
-        if b.at(260.) {
+        if b.at(205.) {
             squash(rig, 0.8, 1.25);
         }
         if b.at(340.) {
@@ -747,13 +776,13 @@ impl Scene {
             self.lasts = end + 600.;
             self.dots = self.month_dots();
             self.landed = 0;
-            play(Sound::Select);
         }
         if b.at(420.) {
             self.eyes_to(rig, [INSET + 10., LABEL_Y], TOP_EYES[0], TOP_EYES[1], 520.);
         }
         if b.at(800.) {
             squash(rig, 1.25, 0.75);
+            play(Sound::Perch);
             self.label = Some(self.said(
                 "This year you copied",
                 [INSET + LABEL_BESIDE, LABEL_Y],
@@ -805,6 +834,10 @@ impl Scene {
                 let letter = &letter[..1];
                 self.said(letter, [x, MONTHS_BASE + 20.], SMALL, 0.5, i as f32 * 30.);
             }
+            play_run(
+                Sound::Glint,
+                (0..6).map(|i| (i as f32 * 2. * 30., i - 5, 0.6)),
+            );
         }
         if b.at(1060.)
             && let Some(label) = self.label.and_then(|label| self.actor(label))
@@ -829,15 +862,16 @@ impl Scene {
             if let Some(figure) = self.figure.and_then(|figure| self.actor(figure)) {
                 figure.scale.kick(3.);
             }
-            play(Sound::Tink);
+            play(Sound::Tally);
             let x = INSET + 3. + best as f32 * self.month_pitch() + DOT_PITCH / 2. + DOT / 2.;
             let top = MONTHS_BASE - (self.piles[best].saturating_sub(1) / 2) as f32 * DOT_PITCH;
             self.eyes_to(rig, [x, top - 16.], 20., 7., 420.);
         }
         if b.at(end + 330.) {
             squash(rig, 1.4, 0.65);
+            play(Sound::Perch);
             if let Some(note) = self.note.and_then(|note| self.actor(note)) {
-                note.lit.to_with(1., motion::LIST);
+                note.lit.to_with(1., motion::SLIDE);
             }
             let now = self.time;
             let mut pile: Vec<_> = self
@@ -846,6 +880,7 @@ impl Scene {
                 .filter(|dot| dot.group == best)
                 .collect();
             pile.sort_by(|a, b| b.to[1].total_cmp(&a.to[1]));
+            lights_up(pile.len(), 14.);
             for (k, dot) in pile.into_iter().enumerate() {
                 dot.lights_at = now + k as f32 * 14.;
             }
@@ -861,7 +896,10 @@ impl Scene {
                 self.dots = self.month_dots();
             }
             self.sort_dots(&groups);
-            play(Sound::Select);
+        }
+        // "Wee": the dots all leap to their app.
+        if b.at(SORTS_AFTER) {
+            play_with(Sound::Throw, 1., 0.7);
         }
         if b.at(300.) {
             self.eyes_to(rig, [width / 2., 200.], 24., 9., 360.);
@@ -886,6 +924,7 @@ impl Scene {
                     [*x, 404.],
                 );
                 self.pop_in(icon, 0.3);
+                play_note(Sound::Pop, a as i32);
                 self.said(&grouped(*copies), [*x, 427.], SMALL, 0.5, 0.);
             }
         }
@@ -894,6 +933,8 @@ impl Scene {
         }
         if b.at(2280.) {
             squash(rig, 1.4, 0.65);
+            play(Sound::Perch);
+            play(Sound::Stamp);
             self.light_group(0, 8.);
             let name = &wrapped.apps[0].name;
             let named = measure.figure(name, APP_FIGURE);
@@ -943,7 +984,6 @@ impl Scene {
                     }
                 })
                 .collect();
-            play(Sound::Select);
         }
         if b.at(380.) {
             self.eyes_to(rig, [INSET + 21., BARS_TOP], 22., 10., 380.);
@@ -963,6 +1003,7 @@ impl Scene {
         // They push the first bar out, and the others follow.
         if b.at(700.) {
             self.pushing = true;
+            play(Sound::Push);
             let x = INSET + BAR_LENGTH + PUSH_GAP + 10.;
             self.place_eyes(rig, [[x, BARS_TOP], [x + 22., BARS_TOP]], 10., PUSH);
         }
@@ -970,6 +1011,7 @@ impl Scene {
         for (i, bar) in self.bars.iter_mut().enumerate().skip(1) {
             if b.at(820. + i as f32 * 120.) {
                 bar.grows_at = now;
+                play_note(Sound::Zip, (bar.length / BAR_LENGTH * 5.).round() as i32);
             }
         }
         if b.at(2100.) {
@@ -978,6 +1020,7 @@ impl Scene {
             for eye in &mut rig.eyes {
                 eye.y.kick(-300.);
             }
+            play(Sound::Paste);
             squash(rig, 0.75, 1.3);
             shapes(
                 rig,
@@ -998,12 +1041,15 @@ impl Scene {
         if b.at(0.) {
             self.lasts = 2700.;
             let now = self.time;
+            if !self.bars.is_empty() {
+                play(Sound::Retract);
+            }
             // They pull the first bar back in on their way, and the others follow.
             self.place_eyes(
                 rig,
                 [[INSET + 10., BARS_TOP], [INSET + 32., BARS_TOP]],
                 9.,
-                motion::FAST,
+                motion::QUICK,
             );
             for (i, bar) in self.bars.iter_mut().enumerate().skip(1) {
                 bar.shrinks_at = now + i as f32 * 50.;
@@ -1033,10 +1079,22 @@ impl Scene {
                     drops_at: f32::INFINITY,
                 })
                 .collect();
-            play(Sound::Select);
         }
         if b.at(260.) {
             squash(rig, 1.35, 0.7);
+            play(Sound::Perch);
+        }
+        // The day is heard as it rises: each hour as high as its copies.
+        if b.at(320.) {
+            play_run(
+                Sound::Glint,
+                self.hours.chunks(2).enumerate().map(|(i, hours)| {
+                    let height = hours.iter().map(|hour| hour.height).fold(0., f32::max);
+                    let share = height / HOURS_HEIGHT;
+                    let note = LOWEST_HOUR + (share * HOUR_NOTES).round() as i32;
+                    (i as f32 * RUN_EVERY, note, lerp(0.5, 1.4, share))
+                }),
+            );
         }
         if b.at(400.) {
             for (hour, tick) in [(0, "12 am"), (6, "6 am"), (12, "12 pm"), (18, "6 pm")] {
@@ -1048,7 +1106,7 @@ impl Scene {
             // Let go of the first bar, or it would follow them along the hours.
             self.pushing = false;
             if let Some(first) = self.bars.first_mut() {
-                first.width.to_with(0., motion::FAST);
+                first.width.to_with(0., motion::QUICK);
             }
             let mut path = Spring::new(INSET + 10., HOP_ALONG);
             path.to(INSET + rush as f32 * pitch + (pitch - HOUR_GAP) / 2.);
@@ -1062,6 +1120,8 @@ impl Scene {
                 HOURS_BASE - bar.height
             });
             squash(rig, 1.4, 0.65);
+            play(Sound::Perch);
+            play_run(Sound::Glint, [(0., 2, 1.), (70., 4, 1.)]);
             self.eyes_to(rig, [x, top - 12.], 20., 7., 0.);
             if night {
                 shapes(rig, [EyeShape::Sleepy; 2]);
@@ -1084,6 +1144,9 @@ impl Scene {
             ));
         }
         if b.at(2330.) {
+            if night {
+                play(Sound::Yawn);
+            }
             let (hour, half) = twelve_hours(rush);
             let x = INSET - BEARING * 128. + measure.figure(&hour.to_string(), 128.) + 8.;
             self.said(half, [x, 152.], 34., 0., 0.);
@@ -1102,7 +1165,7 @@ impl Scene {
             for eye in &mut rig.eyes {
                 eye.y.kick(-700.);
             }
-            play(Sound::Select);
+            play_with(Sound::Hop, 1., 1.8);
         }
         if b.at(300.) {
             self.eyes_to(rig, [width / 2., 120.], 60., 12., 0.);
@@ -1117,6 +1180,7 @@ impl Scene {
                 card.blur.jump(0.);
                 card.shows_at = 0.;
             }
+            play(Sound::Card);
         }
         // They come down to hold the card by its top corners.
         if b.at(700.) {
@@ -1131,6 +1195,7 @@ impl Scene {
         if b.at(980.) {
             squash(rig, 1.4, 0.65);
             shapes(rig, [EyeShape::Heart; 2]);
+            play(Sound::Perch);
         }
         if b.at(1150.) {
             let figure = grouped(uses);
@@ -1142,7 +1207,12 @@ impl Scene {
                 Tone::Accent,
                 Role::Figure(Moment::MostUsed),
             ));
-            play(Sound::Twinkle);
+            play(Sound::Love);
+        }
+        for (at, kick) in HEARTBEATS {
+            if b.at(1150. + at) {
+                rig.eye_scale.kick(kick);
+            }
         }
         if b.at(1230.) {
             let x = INSET - BEARING * 88. + measure.figure(&grouped(uses), 88.) + 10.;
@@ -1169,11 +1239,11 @@ impl Scene {
         if b.at(0.) {
             self.lasts = 1850. + others.len() as f32 * 110. + 300.;
             self.eyes_to(rig, [width / 2., 210.], 40., 12., 0.);
-            play(Sound::Select);
         }
         if b.at(650.) {
             self.eyes_to(rig, [width / 2., 210.], 64., 22., 0.);
             squash(rig, 0.8, 1.25);
+            play(Sound::Inhale);
         }
         // Mimiq takes the color from its eyes out, as its body does when one is copied.
         let mut color: Hsla = rgba(top).into();
@@ -1191,13 +1261,13 @@ impl Scene {
                 gone_at: f32::INFINITY,
             });
             squash(rig, 1.4, 0.65);
-            play(Sound::Expand);
+            play(Sound::Flood);
         }
         if b.at(880.) && is_light(color) {
             rig.tint.show(Paint::Eyes(self.ink), f32::INFINITY);
         }
         if b.at(1080.) {
-            self.flooded.to_with(1., motion::LIST);
+            self.flooded.to_with(1., motion::SLIDE);
         }
         if b.at(1150.) {
             self.eyes_to(rig, [width - INSET - COLOR_EYES[0], 120.], 22., 9., 360.);
@@ -1227,6 +1297,7 @@ impl Scene {
                 let x = INSET + SWATCH / 2. + i as f32 * pitch;
                 let swatch = self.add(Look::Swatch(*other), Role::Said, 0.5, [x, 316.]);
                 self.pop_in(swatch, 0.2);
+                play_note(Sound::Pop, i as i32);
                 self.said(&hex_label(*other), [x, 366.], SMALL, 0.5, 0.);
             }
         }
@@ -1243,6 +1314,8 @@ impl Scene {
         let (at, unfolding) = self.unfolds;
         // The color goes back into a chip, by the others.
         if self.flood.is_some() && b.at(380.) {
+            play(Sound::Retract);
+            play_run(Sound::Pop, [(460., Moment::Colors.note(), 0.7)]);
             let chip = self.chip(Moment::Colors, wrapped, measure);
             self.fit_dock(false);
             let now = self.time;
@@ -1266,6 +1339,7 @@ impl Scene {
         }
         if b.at(at + 380.) {
             squash(rig, 1.25, 0.75);
+            play(Sound::Perch);
             self.said(
                 &format!("That was your {}", wrapped.year),
                 [INSET + LABEL_BESIDE, LABEL_Y],
@@ -1278,12 +1352,14 @@ impl Scene {
         for i in 0..unfolding {
             if b.at(at + 560. + i as f32 * UNFOLDS_EVERY) {
                 self.unfold(wrapped);
+                play_note(Sound::Unfold, i as i32);
             }
         }
         let unfolded = at + 560. + unfolding as f32 * UNFOLDS_EVERY;
         if b.at(unfolded + 560.) {
             let buttons = self.add(Look::Buttons, Role::Buttons, 0., [INSET, BUTTONS_Y]);
             self.pop_in(buttons, 0.85);
+            play_note(Sound::Pop, 3);
         }
         if b.at(unfolded + 820.) {
             shapes(rig, [EyeShape::Arch; 2]);
@@ -1336,6 +1412,7 @@ impl Scene {
             card.y.to_with(card.y.target() + 740., CARD_FALLS);
             card.opacity.to_with(0., CARD_FADES);
             card.gone_at = now + 1500.;
+            play(Sound::CardOut);
         }
     }
 
@@ -1352,10 +1429,14 @@ impl Scene {
         }
         self.actors.retain(|actor| actor.gone_at > now);
 
+        let landed = self.landed;
         for dot in &mut self.dots {
             if dot.tick(now, dt, eyes) {
                 self.landed += 1;
             }
+        }
+        if self.landed != landed {
+            play_note(Sound::Rain, RAIN[self.landed % RAIN.len()]);
         }
         let bottom = self.size[1] + DOT;
         self.dots.retain(|dot| !(dot.falling && dot.y > bottom));
@@ -1367,7 +1448,7 @@ impl Scene {
             }
             if now >= bar.shrinks_at {
                 bar.shrinks_at = f32::INFINITY;
-                bar.width.to_with(0., motion::FAST);
+                bar.width.to_with(0., motion::QUICK);
             }
             bar.width.step(dt);
         }
@@ -1402,10 +1483,17 @@ impl Scene {
         self.hours
             .retain(|hour| hour.fall < bottom - HOURS_BASE + hour.height + DOT);
         if let Some(path) = &mut self.path {
+            let before = path.value();
             path.step(dt);
             let x = path.value();
-            let y = self.hour_top(x) - 14. - (x / 9.).sin().abs() * 12.;
-            self.place_eyes(rig, [[x - 10., y], [x + 10., y]], 7., motion::FAST);
+            let top = self.hour_top(x);
+            let touched = |x: f32| (x / STRIDE / PI).floor();
+            if touched(before) != touched(x) {
+                let height = (HOURS_BASE - top) / HOURS_HEIGHT;
+                play_note(Sound::Perch, (height * 5.).round() as i32);
+            }
+            let y = top - 14. - (x / STRIDE).sin().abs() * 12.;
+            self.place_eyes(rig, [[x - 10., y], [x + 10., y]], 7., motion::QUICK);
         }
 
         if let Some(flood) = &mut self.flood {
@@ -1413,8 +1501,8 @@ impl Scene {
                 spring.step(dt);
             }
             if flood.retracting && flood.radius.value() < FLOOD_LETS_GO {
-                self.flooded.to_with(0., motion::FAST);
-                rig.tint.fade(motion::FAST);
+                self.flooded.to_with(0., motion::QUICK);
+                rig.tint.fade(motion::QUICK);
             }
             if now >= flood.gone_at {
                 self.flood = None;
@@ -1451,8 +1539,8 @@ impl Scene {
             x: Spring::new(x, SOFT),
             y: Spring::new(y, SOFT),
             scale: Spring::new(1., SOFT),
-            opacity: Spring::new(0., motion::FAST),
-            blur: Spring::new(BLURRED, motion::FAST),
+            opacity: Spring::new(0., motion::QUICK),
+            blur: Spring::new(BLURRED, motion::QUICK),
             lit: Spring::new(0., motion::SLOW),
             rise: 0.,
             pop_from: None,
@@ -1514,6 +1602,7 @@ impl Scene {
             [x - BEARING * size, y],
         );
         self.pop_in(id, FIGURE_FROM);
+        play(Sound::Stamp);
         id
     }
 
@@ -1544,15 +1633,16 @@ impl Scene {
             gulped = true;
             actor.role = Role::Leaving;
             actor.shows_at = f32::INFINITY;
-            actor.x.to_with(x, motion::FAST);
-            actor.y.to_with(y, motion::FAST);
-            actor.scale.to_with(GULPED_SCALE, motion::FAST);
-            actor.blur.to_with(GULPED_BLUR, motion::FAST);
+            actor.x.to_with(x, motion::QUICK);
+            actor.y.to_with(y, motion::QUICK);
+            actor.scale.to_with(GULPED_SCALE, motion::QUICK);
+            actor.blur.to_with(GULPED_BLUR, motion::QUICK);
             actor.fades_at = now + GULP_FADES;
             actor.gone_at = now + GULP_GONE;
         }
         if gulped {
             self.squash_at = now + GULP_FADES;
+            play(Sound::Gulp);
         }
     }
 
@@ -1636,6 +1726,7 @@ impl Scene {
 
     /// `moment`'s figure flies down and becomes its chip.
     fn dock_figure(&mut self, moment: Moment, wrapped: &Wrapped, measure: &dyn Measure) {
+        play_run(Sound::Pop, [(DOCK_LANDS, moment.note(), 0.7)]);
         let chip = self.chip(moment, wrapped, measure);
         self.fit_dock(false);
         let x = self.actor(chip).map_or(INSET, |chip| chip.x.target());
@@ -1756,6 +1847,7 @@ impl Scene {
             dot.throw(vy);
             if i.is_multiple_of(25) {
                 squash(rig, 1.25, 0.8);
+                play_with(Sound::Hop, 1.5, 0.5);
             }
         }
     }
@@ -1806,7 +1898,7 @@ impl Scene {
             let x =
                 columns.x(group) + (width - row) / 2. + size / 2. + (j % per_line) as f32 * pitch;
             let y = APPS_BASE - (j / per_line) as f32 * pitch;
-            dot.sorts_at = now + 450. + i as f32 * 3.;
+            dot.sorts_at = now + SORTS_AFTER + i as f32 * 3.;
             dot.sorted = ([x, y], group, size, thrown);
         }
         self.columns = Some(columns);
@@ -1839,6 +1931,7 @@ impl Scene {
             .filter(|dot| dot.sorted.1 == group)
             .collect();
         pile.sort_by(|a, b| b.sorted.0[1].total_cmp(&a.sorted.0[1]));
+        lights_up(pile.len(), every);
         for (k, dot) in pile.into_iter().enumerate() {
             dot.lights_at = now + k as f32 * every;
         }
@@ -1848,6 +1941,9 @@ impl Scene {
     fn drop_dots(&mut self, spread: f32) {
         let now = self.time;
         self.dots.retain(Dot::shown);
+        if !self.dots.is_empty() {
+            play(Sound::Spill);
+        }
         let kicks: Vec<[f32; 2]> = (0..self.dots.len())
             .map(|_| [self.random() * spread, -self.random() * 200.])
             .collect();
@@ -1860,6 +1956,9 @@ impl Scene {
     }
 
     fn drop_hours(&mut self, spread: f32) {
+        if !self.hours.is_empty() {
+            play(Sound::Spill);
+        }
         let now = self.time;
         let kicks: Vec<[f32; 2]> = (0..self.hours.len())
             .map(|_| [self.random() * spread, -self.random() * 200.])
@@ -1883,6 +1982,7 @@ impl Scene {
         let at = [[x - apart / 2., y], [x + apart / 2., y]];
         self.place_eyes(rig, at, radius, motion::TRAVEL);
         if hop > 0. {
+            play(Sound::Hop);
             for eye in &mut rig.eyes {
                 eye.y.kick(-hop);
             }
@@ -1943,6 +2043,15 @@ fn shapes(rig: &mut Rig, shapes: [EyeShape; 2]) {
     for (eye, shape) in rig.eyes.iter_mut().zip(shapes) {
         eye.set_shape(shape, motion::POP);
     }
+}
+
+/// The run of notes of a pile lighting up, a dot every `every` ms.
+fn lights_up(dots: usize, every: f32) {
+    let notes = (dots as f32 * every / RUN_EVERY).clamp(3., 10.) as i32;
+    play_run(
+        Sound::Glint,
+        (0..notes).map(|i| (i as f32 * RUN_EVERY, i - 3, 1.)),
+    );
 }
 
 /// `size`, or smaller for `text` to fit in `room`.

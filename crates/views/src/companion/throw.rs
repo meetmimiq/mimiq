@@ -5,7 +5,7 @@
 use std::f32::consts::TAU;
 
 use gpui::{Pixels, Point, point, px};
-use sound::{Sound, play, play_pitched};
+use sound::{Sound, play, play_with};
 
 use super::eye_shapes::EyeShape;
 use super::{Companion, LANDING_EYE_SQUASH, LANDING_SQUASH, lerp, motion};
@@ -33,6 +33,7 @@ const FLIGHT_LEAN: f32 = 10.;
 const SOFTEST_KNOCK: f32 = 0.15;
 const KNOCK_SQUASH: f32 = 1.6;
 const KNOCK_PITCH: [f32; 2] = [1.3, 0.9];
+const KNOCK_GAIN: [f32; 2] = [0.4, 1.6];
 const WINCES_FROM: f32 = 1800.;
 const WINCE_FOR: f32 = 260.;
 // After a few good knocks, its head spins a while.
@@ -140,7 +141,7 @@ impl Companion {
         }
         self.dragging = false;
         self.flight = Some(Flight::new(self.pace));
-        play(Sound::Swipe);
+        play(Sound::Throw);
     }
 
     /// Moves the window along its flight, until it settles.
@@ -180,7 +181,8 @@ impl Companion {
 
     fn knocked(&mut self, knock: Knock) {
         let force = (knock.speed / FULL_SPEED).clamp(SOFTEST_KNOCK, 1.);
-        play_pitched(Sound::Land, lerp(KNOCK_PITCH[0], KNOCK_PITCH[1], force));
+        let [pitch, gain] = [KNOCK_PITCH, KNOCK_GAIN].map(|[soft, hard]| lerp(soft, hard, force));
+        play_with(Sound::Land, pitch, gain);
         let [spread, squash] = LANDING_SQUASH.map(|kick| kick * KNOCK_SQUASH * force);
         let body = &mut self.rig.body;
         let [against, along] = if knock.axis == 0 {

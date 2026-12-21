@@ -30,7 +30,7 @@ image = { version = "0.25", default-features = false, features = ["png", "bmp", 
 raw-window-handle = "0.6"
 # GPUI already builds it, for its own SVGs.
 resvg = { version = "0.49", default-features = false, features = ["system-fonts", "text"] }
-rodio = { version = "0.23", default-features = false, features = ["playback", "wav"] }
+rodio = { version = "0.23", default-features = false, features = ["playback", "flac"] }
 unicode-segmentation = "1"
 ureq = "3"
 url = "2"

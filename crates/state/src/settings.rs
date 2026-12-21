@@ -6,8 +6,21 @@ use storage::Store;
 const VOLUME: &str = "volume";
 const SLEEP_AFTER: &str = "sleep_after";
 const KEEP_HISTORY_DAYS: &str = "keep_history_days";
+const CLIPS_VIEW: &str = "clips_view";
+const GRID: &str = "grid";
+const LIST: &str = "list";
 const FOREVER: &str = "forever";
 const NEVER: &str = "never";
+
+/// How the panel lays its clips out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClipsView {
+    /// One under the other.
+    #[default]
+    List,
+    /// Cards side by side, their content shown larger.
+    Grid,
+}
 
 pub struct Settings {
     store: Store,
@@ -15,6 +28,7 @@ pub struct Settings {
     sleep_after: Option<u32>,
     keep_history_days: Option<u32>,
     launch_at_startup: bool,
+    clips_view: ClipsView,
 }
 
 struct GlobalSettings(Entity<Settings>);
@@ -51,6 +65,10 @@ impl Settings {
             },
             keep_history_days,
             launch_at_startup: platform::launches_at_startup(),
+            clips_view: match read(CLIPS_VIEW) {
+                Some(value) if value == GRID => ClipsView::Grid,
+                _ => ClipsView::List,
+            },
             store,
         }
     }
@@ -76,6 +94,10 @@ impl Settings {
         self.launch_at_startup
     }
 
+    pub fn clips_view(&self) -> ClipsView {
+        self.clips_view
+    }
+
     pub fn set_volume(&mut self, volume: f32, cx: &mut Context<Self>) {
         self.volume = volume.clamp(0., 1.);
         self.save(VOLUME, &self.volume.to_string(), cx);
@@ -99,6 +121,15 @@ impl Settings {
         }
         self.launch_at_startup = platform::launches_at_startup();
         cx.notify();
+    }
+
+    pub fn set_clips_view(&mut self, view: ClipsView, cx: &mut Context<Self>) {
+        self.clips_view = view;
+        let value = match view {
+            ClipsView::List => LIST,
+            ClipsView::Grid => GRID,
+        };
+        self.save(CLIPS_VIEW, value, cx);
     }
 
     fn save(&self, key: &str, value: &str, cx: &mut Context<Self>) {

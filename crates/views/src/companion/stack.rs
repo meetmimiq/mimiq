@@ -6,23 +6,22 @@ use gpui::{
     App, Context, Div, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
     Styled, canvas, div, px,
 };
-use sound::{Sound, play};
+use sound::{Sound, play, play_note};
 use state::{Clip, ClipId};
 use ui::{Colors, IconName, Spring, icon};
 
 use super::browse::shorten;
+use super::rig::{BUBBLE_FROM, BUBBLE_LEAVE, BUBBLE_RISE};
 use super::{
     BUBBLE_ABOVE, BUBBLE_PADDING, BUBBLE_TILE, Companion, DROP_EYE_KICK, NOT_FOUND, bubble_pill,
     motion, panel, place_bubble,
 };
 
-/// Appearing, it grows from this size.
-const FROM_SCALE: f32 = 0.88;
 /// A clip put in the order, or the next one coming, while it shows: it swells a little.
 const KICK: f32 = 1.5;
 const GONE: f32 = 0.01;
-/// Leaving, it shrinks back as it fades, and rises this far.
-const LEAVE_RISE: f32 = 6.;
+/// Two octaves up: the clips after sound the same.
+const TOP_NOTE: usize = 10;
 /// The button that cancels the order, after the clip.
 const CANCEL: f32 = 18.;
 const CANCEL_ICON: f32 = 10.;
@@ -55,6 +54,11 @@ impl Pile {
     /// The clip's place in the order, from 0.
     pub fn position(&self, id: ClipId) -> Option<usize> {
         self.clips.iter().position(|clip| clip.id == id)
+    }
+
+    /// How far up the scale the clip put last sounds: a note higher each.
+    fn last_note(&self) -> i32 {
+        (self.clips.len().saturating_sub(1)).min(TOP_NOTE) as i32
     }
 
     /// The clip the next Ctrl+V pastes, if any is left.
@@ -105,7 +109,7 @@ impl Pile {
         }
         self.clips.clear();
         self.next = 0;
-        self.shown.to_with(0., motion::FAST);
+        self.shown.to_with(0., motion::QUICK);
     }
 
     pub fn springs(&mut self) -> [&mut Spring; 1] {
@@ -133,22 +137,25 @@ impl Pile {
         if opacity < GONE {
             return None;
         }
-        let (said, clip, rise) = match self.next() {
+        // As the words' bubble: it pops up from below, and leaves upwards at its size.
+        let (said, clip, below, scale) = match self.next() {
             Some(next) => (
                 label(self.next, self.clips.len(), &panel::name(next)),
                 next,
-                0.,
+                BUBBLE_RISE * (1. - shown),
+                BUBBLE_FROM + (1. - BUBBLE_FROM) * shown,
             ),
             None => {
                 let (said, clip) = self.leaving.as_ref()?;
-                (said.clone(), clip, LEAVE_RISE * (1. - shown).clamp(0., 1.))
+                let gone = (1. - shown).clamp(0., 1.);
+                (said.clone(), clip, BUBBLE_LEAVE * gone, 1.)
             }
         };
         Some(
             place_bubble(
                 bubble_pill(said.into(), Some(clip), colors).child(cancel),
-                [above_head[0], above_head[1] + rise],
-                FROM_SCALE + (1. - FROM_SCALE) * shown,
+                [above_head[0], above_head[1] - below],
+                scale,
                 pixels,
             )
             .opacity(opacity),
@@ -183,6 +190,7 @@ impl Companion {
         if !on {
             self.rig.pile.take_out(id);
             self.arm_paste_key();
+            play(Sound::Tick);
             return;
         }
         let Some(clip) = self
@@ -197,7 +205,7 @@ impl Companion {
         };
         self.rig.pile.put(clip);
         self.arm_paste_key();
-        play(Sound::Drop);
+        play_note(Sound::Queue, self.rig.pile.last_note());
         self.wake();
         self.rig.eye_scale.kick(DROP_EYE_KICK);
     }
@@ -270,7 +278,7 @@ impl Companion {
     fn cancel_paste_order(&mut self) {
         self.rig.pile.cancel();
         self.arm_paste_key();
-        play(Sound::Pop);
+        play(Sound::Scatter);
         self.wake();
     }
 

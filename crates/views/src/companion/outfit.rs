@@ -125,7 +125,7 @@ impl Wardrobe {
         if outfit.is_some() && outfit == self.outfit {
             self.on.to_with(1., motion::POP);
         } else {
-            self.on.to_with(0., motion::FAST);
+            self.on.to_with(0., motion::QUICK);
         }
     }
 

@@ -25,7 +25,9 @@ const LENS_WIDENS: f32 = 1.1;
 const SHAKES_FROM: f32 = 1.;
 const SNOW_SHAKE: f32 = 190.;
 const SNOW_SHAKEN_AT: f32 = 450.;
-const WAKE_BLINKS_AT: [f32; 2] = [220., 420.];
+/// The right eye opens first, on the first note of `wake`, and the left one on the second.
+const LEFT_EYE_AT: f32 = 80.;
+const WAKE_BLINKS_AT: [f32; 2] = [300., 500.];
 
 impl Companion {
     pub(super) fn asleep(&self) -> bool {
@@ -122,7 +124,7 @@ impl Companion {
         }
     }
 
-    /// Wakes with a start and a couple of blinks.
+    /// Wakes with a start, one eye then the other, and a couple of blinks.
     fn wake_up(&mut self) {
         let snowy = self.rig.snow.depth() > SHAKES_FROM;
         self.wake();
@@ -132,6 +134,13 @@ impl Companion {
         rig.body.scale_y.kick(2.5);
         rig.eye_scale.to_with(1., motion::POP);
         rig.eye_scale.kick(5.);
+        let [left, right] = &mut rig.eyes;
+        right.pop_open();
+        if self.outfit != Some(Outfit::Sunglasses) {
+            left.set_shape(EyeShape::Closed, motion::MORPH);
+        }
+        self.timeline
+            .after(LEFT_EYE_AT, |rig| rig.eyes[0].pop_open());
         if snowy {
             rig.body.x.to_with(0., motion::SHAKE);
             rig.body.x.kick(SNOW_SHAKE);

@@ -1024,9 +1024,17 @@ impl Companion {
                 }
                 None => {
                     let from = self.clips.read(cx).tab();
+                    let before = self.clips.read(cx).collections().len();
                     self.clips
                         .update(cx, |clips, cx| clips.create_collection(&name, cx));
-                    if self.clips.read(cx).tab() != from {
+                    let shown = self.clips.read(cx).tab();
+                    if shown != from {
+                        // The name of a collection already there only shows it.
+                        let made = self.clips.read(cx).collections().len() > before;
+                        play(if made { Sound::Hatch } else { Sound::Tick });
+                        if let (true, Tab::Collection(id)) = (made, shown) {
+                            self.rig.hatching.show(id.number());
+                        }
                         self.selected = 0;
                         self.rig.scroll.jump(0.);
                         self.slide_list(from, cx);
@@ -2518,6 +2526,11 @@ impl Render for Companion {
             .is_some_and(|show| show.closing && self.rig.wrapped.value() < PAGE_GONE)
         {
             self.wrapped = None;
+        }
+        // The new tab is the last one: it hatches in sight, however long its name.
+        let tabs_end = f32::from(self.tabs_scroll.max_offset().x);
+        if self.rig.hatching.budding() && self.rig.tabs_offset.target() < tabs_end {
+            self.rig.tabs_offset.to(tabs_end);
         }
 
         let theme = *cx.theme();

@@ -344,6 +344,18 @@ def collapse():
     return take
 
 
+@sound(-33, wet=0.14)
+def peel():
+    """A clip comes unstuck. It hangs on A, for the drop to answer."""
+    take = Take(0.4)
+    take.add(0, tap(900, 2900, 0.004), 0.45)
+    take.add(0.004, grains(0.05, 6, 1300, 3200, seed=102, rush=1.5), 0.4)
+    take.add(0, air(480, 1800, 0.1, 0.5, seed=23), 0.4)
+    take.add(0.008, plip(290, 560, 0.04, 0.016), 0.4)
+    take.add(0.022, drop("A4", 0.045, scoop=4, bright=0.8), 0.6)
+    return take
+
+
 @sound(-29, wet=0.14)
 def sort():
     take = Take(0.35)
@@ -399,6 +411,21 @@ def collect():
     take.add(0, thump(200, 130, 0.03), 0.4)
     take.add(0.085, drop("F#5", 0.07), 0.45, LEFT)
     take.add(0.150, drop("A5", 0.13), 0.42, RIGHT)
+    return take
+
+
+@sound(-25, wet=0.3)
+def hatch():
+    """A collection is born: its tab buds, then opens at 130 ms."""
+    take = Take(1.4)
+    take.add(0, plip(340, 900, 0.05, 0.022), 0.55)
+    take.add(0, drop("F#5", 0.12, scoop=4), 0.74, LEFT)
+    take.add(0.130, drop("D6", 0.24, bright=0.8), 0.66, RIGHT)
+    take.add(0.130, drop("D5", 0.18, bright=0.3), 0.32)
+    # A little of the star's twinkling.
+    for i, note in enumerate(["A6", "F#6", "D7"]):
+        pan = 0.5 * (-1) ** (i + 1)
+        take.add(0.27 + i * 0.085, drop(note, 0.07, scoop=0.5, bright=0.3), 0.09 * 0.8**i, pan)
     return take
 
 

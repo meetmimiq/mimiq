@@ -40,6 +40,11 @@ const PLUS_ONE_LEAVE: f32 = -8.;
 const PLUS_ONE_FOR: f32 = 0.55;
 /// A tab taking a clip swells by about a sixth: the velocity kick on its scale.
 const SWELL_KICK: f32 = 6.;
+// A new collection's tab buds, then opens on the second note of `hatch`, in seconds.
+const BUD: f32 = 0.55;
+const BUD_FOR: f32 = 0.13;
+const HATCH_KICK: f32 = 2.;
+const HATCH_BLUR: f32 = 3.;
 /// How far a clip taken out drops as it crumples.
 const LEAVE_DROP: f32 = 6.;
 
@@ -145,6 +150,51 @@ impl Swell {
             1. + self.grow.value()
         } else {
             1.
+        }
+    }
+}
+
+/// The tab of a collection just made, coming out in its place.
+pub struct Hatching {
+    /// The collection's number.
+    pub tab: Option<usize>,
+    /// Seconds before the bud opens.
+    left: f32,
+    pub open: Spring,
+}
+
+impl Hatching {
+    pub fn show(&mut self, tab: usize) {
+        self.tab = Some(tab);
+        self.left = BUD_FOR;
+        self.open.jump(0.);
+        self.open.to_with(BUD, motion::GULP);
+    }
+
+    pub fn budding(&self) -> bool {
+        self.left > 0.
+    }
+
+    /// The tab's scale, its opacity and its blur: 1, 1 and 0 at rest.
+    pub fn look(&self, tab: usize) -> [f32; 3] {
+        if self.tab == Some(tab) {
+            let open = self.open.value();
+            let blur = HATCH_BLUR * (1. - open).clamp(0., 1.);
+            [open.max(0.01), (open / BUD).clamp(0., 1.), blur]
+        } else {
+            [1., 1., 0.]
+        }
+    }
+
+    fn step(&mut self, dt: f32) {
+        if self.budding() {
+            self.left -= dt;
+            if !self.budding() {
+                self.open.to_with(1., motion::HATCH);
+                self.open.kick(HATCH_KICK);
+            }
+        } else if self.open.is_at_rest() {
+            self.tab = None;
         }
     }
 }
@@ -364,6 +414,7 @@ pub struct Rig {
     pub swell: Swell,
     /// From 0 (the + button) to 1 (the field where a new collection's name is typed).
     pub new_field: Spring,
+    pub hatching: Hatching,
     pub closing: Closing,
     pub leaving: Leaving,
     pub hover: Hover,
@@ -438,6 +489,11 @@ impl Rig {
                 opacity: spring(0., motion::SLIDE),
             },
             new_field: spring(0., motion::MORPH),
+            hatching: Hatching {
+                tab: None,
+                left: 0.,
+                open: spring(1., motion::POP),
+            },
             closing: Closing {
                 tab: None,
                 open: spring(0., motion::QUICK),
@@ -488,6 +544,7 @@ impl Rig {
         self.confetti.step(dt);
         self.plus_one.step(dt);
         self.leaving.step();
+        self.hatching.step(dt);
         self.closing.step();
         self.for_each_spring(&mut |spring| {
             spring.step(dt);
@@ -521,6 +578,7 @@ impl Rig {
             &mut self.plus_one.scale,
             &mut self.plus_one.opacity,
             &mut self.new_field,
+            &mut self.hatching.open,
             &mut self.closing.open,
             &mut self.hover.current.1,
             &mut self.hover.previous.1,
@@ -554,5 +612,36 @@ impl Rig {
             f(&mut reveal.opacity);
             f(&mut reveal.offset);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_tab_buds_then_opens_on_the_second_note() {
+        let mut hatching = Hatching {
+            tab: None,
+            left: 0.,
+            open: Spring::new(1., motion::POP),
+        };
+        assert_eq!(hatching.look(3), [1., 1., 0.]);
+        hatching.show(3);
+        assert_eq!(hatching.look(2), [1., 1., 0.]);
+        let mut run = |seconds: f32| {
+            for _ in 0..(seconds * 240.).round() as usize {
+                hatching.step(1. / 240.);
+                hatching.open.step(1. / 240.);
+            }
+            hatching.look(3)
+        };
+        let [bud, _, blur] = run(BUD_FOR - 0.01);
+        assert!((bud - BUD).abs() < 0.05 && blur > 1., "{bud} {blur}");
+        let [open, opacity, blur] = run(0.14);
+        assert!((1.03..1.05).contains(&open), "{open}");
+        assert_eq!([opacity, blur], [1., 0.]);
+        assert_eq!(run(2.), [1., 1., 0.]);
+        assert_eq!(hatching.tab, None);
     }
 }

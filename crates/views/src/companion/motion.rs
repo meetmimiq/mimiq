@@ -20,6 +20,9 @@ pub const MORPH: SpringConfig = spring(360., 26.);
 pub const BLINK: SpringConfig = spring(1400., 52.);
 pub const LOOK: SpringConfig = spring(110., 17.);
 pub const POP: SpringConfig = spring(600., 20.);
+/// A new tab opening, a dragged clip's label coming out: as quick as `POP`, they go a few
+/// hundredths past their size.
+pub const HATCH: SpringConfig = spring(600., 28.);
 pub const SPIN: SpringConfig = spring(220., 19.);
 pub const SHAKE: SpringConfig = spring(900., 14.);
 /// Undamped and soft, aimed past where it lands: a fall that keeps speeding up.

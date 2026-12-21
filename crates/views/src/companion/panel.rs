@@ -5,13 +5,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, AppContext, Bounds, ClickEvent, Context, Div, DragMoveEvent, ElementId, Entity,
-    ExternalPaths, Focusable, FontWeight, Hsla, Image, ImageFormat, Img, InteractiveElement,
-    IntoElement, MouseButton, MouseDownEvent, ObjectFit, ParentElement, PathBuilder, Pixels, Point,
-    Render, ScrollEvent, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    StyledImage, Window, canvas, deferred, div, img, linear_color_stop, linear_gradient, point,
-    prelude::FluentBuilder, px, rgba,
+    AnimationExt, AnyElement, AppContext, Bounds, ClickEvent, Context, Div, DragMoveEvent,
+    ElementId, Entity, ExternalPaths, Focusable, FontWeight, Hsla, Image, ImageFormat, Img,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ObjectFit, ParentElement,
+    PathBuilder, Pixels, Point, Render, ScrollEvent, ScrollHandle, SharedString, SpringAnimation,
+    Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, canvas, deferred, div, img,
+    linear_color_stop, linear_gradient, point, prelude::FluentBuilder, px, rgba,
 };
+use sound::{Sound, play};
 use state::{Clip, ClipId, ClipsView, Collection, CollectionId, Kind, Source, Tab, Wrapped};
 use ui::{ActiveTheme, IconName, TextInput, icon};
 
@@ -20,6 +21,7 @@ use super::details::{self, Details, Origin};
 use super::filter;
 use super::layout::{Layout, SECTION_PITCH};
 use super::menu::{self, Menu, Target};
+use super::motion;
 use super::rig::{ClosedTab, Reveal, Rig};
 use super::wrapped::{self, Show};
 use super::{Companion, TAB_BLUR, TAB_SLIDE};
@@ -76,6 +78,9 @@ pub const NAMING_GROWTH: f32 = NAMING_WIDTH - CHIP_HEIGHT;
 const DRAGGED_MAX_WIDTH: f32 = 200.;
 /// The dragged clip's pill sits this far below and right of the cursor.
 const DRAGGED_NUDGE: f32 = 10.;
+// It comes out of the cursor as the clip comes unstuck.
+const DRAGGED_FROM: f32 = 0.6;
+const DRAGGED_BLUR: f32 = 3.;
 pub const LIST_TOP: f32 = CHIPS_TOP + CHIP_HEIGHT + 6.;
 pub const LIST_INSET: f32 = 6.;
 pub const ROW_PITCH: f32 = 50.;
@@ -433,6 +438,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                     }
                 }))
                 .on_drag(dragged, |dragged, grab, _, cx| {
+                    play(Sound::Peel);
                     cx.new(|_| DraggedClip {
                         grab,
                         ..dragged.clone()
@@ -1581,7 +1587,20 @@ impl Render for DraggedClip {
             .font_family(theme.font_family)
             .text_size(px(CHIP_TEXT_SIZE))
             .text_color(colors.text)
-            .child(div().truncate().child(self.name.clone()));
+            .child(div().truncate().child(self.name.clone()))
+            .with_spring(
+                "out",
+                SpringAnimation::new(motion::HATCH).to(true).from(false),
+                |pill, phase| {
+                    let blur = DRAGGED_BLUR * (1. - phase.0);
+                    pill.opacity((phase.0 * 2.).clamp(0., 1.))
+                        .when((phase.0 - 1.).abs() > 0.001, |pill| {
+                            pill.layer_scale(DRAGGED_FROM + (1. - DRAGGED_FROM) * phase.0)
+                                .layer_scale_origin(point(0., 0.))
+                        })
+                        .when(blur > 0.2, |pill| pill.blur(px(blur)))
+                },
+            );
         div()
             .pl(self.grab.x + px(DRAGGED_NUDGE))
             .pt(self.grab.y + px(DRAGGED_NUDGE))
@@ -1836,6 +1855,7 @@ fn chips(
                     .whitespace_nowrap()
                     .child(label_of(colors.text, scale))
             });
+            let [hatched, opacity, blur] = rig.hatching.look(id.number());
             // Held, it takes no hover: its own background, below, stays under the cursor.
             let held = slot.is_some() && lifted == slot;
             chip(
@@ -1850,6 +1870,10 @@ fn chips(
             .when(favorites, |chip| {
                 chip.w(px(CHIP_HEIGHT)).px_0().justify_center()
             })
+            .when((hatched - 1.).abs() > 0.001, |chip| {
+                chip.layer_scale(hatched).opacity(opacity)
+            })
+            .when(blur > 0.2, |chip| chip.blur(px(blur)))
             .when(rising == Some(id.number()), |chip| {
                 chip.child(plus_one(rig, &colors))
             })

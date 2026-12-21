@@ -21,12 +21,14 @@ Times are in milliseconds from the start of the action. A sound with several bea
 | `open`, `close` | The morph into the panel, and back |
 | `tick` | Another tab, a filter, list or grid, a clip taken out of the paste order. With the wheel over the companion: a note lower for each older clip |
 | `expand`, `collapse` | A clip's details come over the list, and leave. `collapse` also ends the year in review |
+| `peel` | A clip picked up to be dragged |
 | `sort` | A clip or a tab dropped at its new place |
 | **The clips** | |
 | `copy` | The drop splats (≈ 435), and bursts into two eyes 60 later. Down to 0.82× for a heavy clip. Also the sample of the volume setting |
 | `shutter` | A copied image: the square eyes shut, and open 70 later |
 | `paste` | The hop towards the app, pasted or dropped: the copy's high note leaps to the octave |
 | `collect` | A clip goes into a collection, with its "+1" |
+| `hatch` | A collection is made: its tab buds, then opens as the name's field shuts into the + (130) |
 | `queue` | A clip put in the paste order, a note higher each |
 | `scatter` | The paste order called off |
 | `delete` | Crumpled, let go at 150, in the bin at 420, which makes the eyes start |

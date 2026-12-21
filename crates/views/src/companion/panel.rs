@@ -130,9 +130,11 @@ const CARD_PREVIEW_HEIGHT: f32 =
 const CARD_TEXT_PADDING: f32 = 7.;
 /// Enough of a clip's text to fill its card's preview.
 const CARD_TEXT_CHARS: usize = 400;
+/// The whole lines a card's preview has room for.
+const CARD_TEXT_LINES: usize = 3;
 const CARD_GLYPH: f32 = 20.;
 const CARD_GLYPH_GAP: f32 = 6.;
-/// The badges and the trash, inside the preview's corners.
+/// The trash and a color's notation, inside the preview's corners.
 const CARD_CORNER_INSET: f32 = 4.;
 const CARD_BUTTON: f32 = 22.;
 const CARD_BUTTON_ICON: f32 = 12.;
@@ -907,8 +909,15 @@ pub(super) fn name(clip: &Clip) -> String {
                 more => format!("{first} and {more} more"),
             }
         }
+        Kind::Link => short_link(&clip.content).to_owned(),
         _ => title(&clip.content),
     }
+}
+
+/// A link as its details show it, without its `www.` either.
+fn short_link(link: &str) -> &str {
+    let link = details::shown_link(link.trim());
+    link.strip_prefix("www.").unwrap_or(link)
 }
 
 /// The last part of a path: a file's name, a folder's, or a drive's.
@@ -1097,8 +1106,8 @@ fn card(
                 .children(badges(clip, star, order, &colors).map(|badge| {
                     badge
                         .absolute()
-                        .top(px(CARD_CORNER_INSET))
-                        .left(px(CARD_CORNER_INSET))
+                        .top(px(-BADGE_OVERHANG))
+                        .left(px(-BADGE_OVERHANG))
                 })),
         )
         .child(
@@ -1163,20 +1172,18 @@ pub(super) fn card_content(clip: &Clip, theme: &ui::Theme) -> Div {
                         .child(clip.content.trim().to_owned()),
                 ),
         ),
-        Kind::Text | Kind::Code => {
-            let text = clip.content.trim_start_matches(['\n', '\r']);
-            let text = match text.char_indices().nth(CARD_TEXT_CHARS) {
-                Some((end, _)) => &text[..end],
-                None => text,
-            };
-            content
-                .p(px(CARD_TEXT_PADDING))
-                .text_size(px(SMALL_TEXT_SIZE))
-                .when(clip.kind == Kind::Code, |content| {
-                    content.font_family(theme.code_font_family)
-                })
-                .child(text.to_owned())
-        }
+        Kind::Text | Kind::Code => content
+            .p(px(CARD_TEXT_PADDING))
+            .text_size(px(SMALL_TEXT_SIZE))
+            .when(clip.kind == Kind::Code, |content| {
+                content.font_family(theme.code_font_family)
+            })
+            .child(
+                div()
+                    .line_clamp(CARD_TEXT_LINES)
+                    .text_ellipsis()
+                    .child(card_text(&clip.content)),
+            ),
         Kind::Link | Kind::Files | Kind::Image => content
             .px(px(CARD_TEXT_PADDING))
             .flex()
@@ -1195,12 +1202,38 @@ pub(super) fn card_content(clip: &Clip, theme: &ui::Theme) -> Div {
             .child(
                 div()
                     .max_w_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
                     .text_size(px(SMALL_TEXT_SIZE))
                     .text_color(colors.text_muted)
-                    .truncate()
-                    .child(name(clip)),
+                    .map(|names| {
+                        let name = name(clip);
+                        let line =
+                            |text: &str| div().max_w_full().truncate().child(text.to_owned());
+                        match name.split_once('/').filter(|_| clip.kind == Kind::Link) {
+                            Some((site, page)) => names
+                                .child(line(site).text_color(colors.text))
+                                .child(line(page)),
+                            None => names.child(line(&name)),
+                        }
+                    }),
             ),
     }
+}
+
+/// The start of a text, its blank lines left out: a card only has room for a few.
+fn card_text(content: &str) -> String {
+    let content = content.trim_start_matches(['\n', '\r']);
+    let start = content
+        .char_indices()
+        .nth(CARD_TEXT_CHARS)
+        .map_or(content, |(end, _)| &content[..end]);
+    start
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// What a favorite's tile wears, or a clip with its place `order` in the paste order: a star, or
@@ -1222,6 +1255,8 @@ fn badges(clip: &Clip, star: bool, order: Option<usize>, colors: &ui::Colors) ->
     (star && clip.favorite).then(|| {
         badge()
             .w(px(BADGE))
+            .rounded_full()
+            .bg(colors.body)
             .child(icon(IconName::StarFill, colors.text).size(px(BADGE_ICON)))
     })
 }
@@ -2134,5 +2169,25 @@ mod tests {
         assert_eq!(title("\n  impl Tray {\n\n}\n"), "impl Tray {…");
         assert_eq!(title("  hello  \n\n  "), "hello");
         assert_eq!(title(""), "");
+    }
+
+    #[test]
+    fn a_link_is_named_by_its_site_first() {
+        assert_eq!(
+            short_link("https://www.youtube.com/watch?v=a"),
+            "youtube.com/watch?v=a"
+        );
+        assert_eq!(short_link(" https://github.com/ "), "github.com");
+        assert_eq!(short_link("zed.dev/docs"), "zed.dev/docs");
+    }
+
+    #[test]
+    fn a_card_leaves_the_blank_lines_out() {
+        assert_eq!(card_text("\n\nTitle\n\n  - one\r\n \n"), "Title\n  - one");
+        assert_eq!(
+            card_text("\n    let a;\n    let b;"),
+            "    let a;\n    let b;"
+        );
+        assert_eq!(card_text(&"é".repeat(500)), "é".repeat(CARD_TEXT_CHARS));
     }
 }

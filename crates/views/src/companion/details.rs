@@ -1045,7 +1045,7 @@ fn files(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
 
 /// A link as shown, without its scheme nor the slash of a site alone: `x.com/zed/status/1`
 /// for `https://x.com/zed/status/1`, `github.com` for `https://github.com/`.
-fn shown_link(link: &str) -> &str {
+pub(super) fn shown_link(link: &str) -> &str {
     let rest = link
         .strip_prefix("https://")
         .or_else(|| link.strip_prefix("http://"))

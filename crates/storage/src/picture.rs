@@ -10,6 +10,8 @@ use image::{
 };
 use resvg::{tiny_skia, usvg};
 
+use crate::Kind;
+
 /// A thumbnail's shorter side: enough for a card in the grid on a 300% screen. The list's tile
 /// and the cards crop it to their shape.
 const THUMBNAIL: u32 = 320;
@@ -105,6 +107,11 @@ fn thumbnail(rgba: &RgbaImage) -> Option<Vec<u8>> {
 /// Whether a file is an image that can be read, from its extension alone.
 pub fn is_image_file(path: &Path) -> bool {
     is_svg(path) || ImageFormat::from_path(path).is_ok_and(|format| format.reading_enabled())
+}
+
+/// Whether the files of a `Files` clip are all images.
+pub fn are_image_files(content: &str) -> bool {
+    Kind::paths(content).all(is_image_file)
 }
 
 fn is_svg(path: &Path) -> bool {

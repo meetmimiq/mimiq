@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use crate::{Kind, Picture, search};
+use crate::{Kind, Picture, are_image_files, search};
 
 /// Run in order, once each: `user_version` counts those that ran. Append only, never edit or
 /// reorder one.
@@ -394,6 +394,12 @@ impl Store {
                 ))
             },
         )?;
+        connection.create_scalar_function(
+            "are_image_files",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| Ok(are_image_files(&context.get::<String>(0)?)),
+        )?;
         let ran: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
         for (i, migration) in MIGRATIONS.iter().enumerate().skip(ran as usize) {
             connection.execute_batch(migration)?;
@@ -546,7 +552,7 @@ impl Store {
     /// The history's clips copied from `source` and of this `kind`, when there are, whose text,
     /// source app or source site hold every word of `query`, whatever their case and accents,
     /// newest first: only these `rows` of them. Images match on the word "image" and on the text
-    /// read in them.
+    /// read in them. Image files are of both kinds, images and files.
     pub fn search(
         &self,
         query: &str,
@@ -558,7 +564,8 @@ impl Store {
             "WHERE in_history = 1
                 AND (?2 IS NULL OR source_app = ?2)
                 AND (?5 IS NULL OR site_of(source_page) = ?5)
-                AND (?6 IS NULL OR clips.kind = ?6)
+                AND (?6 IS NULL OR clips.kind = ?6
+                    OR (?6 = 'image' AND clips.kind = 'files' AND are_image_files(content)))
                 AND has_words(
                     ?1,
                     CASE kind WHEN 'image' THEN 'image ' || COALESCE(images.text, '') ELSE content END,
@@ -662,7 +669,8 @@ impl Store {
              WHERE member.collection_id = ?1
                 AND (?3 IS NULL OR source_app = ?3)
                 AND (?6 IS NULL OR site_of(source_page) = ?6)
-                AND (?7 IS NULL OR clips.kind = ?7)
+                AND (?7 IS NULL OR clips.kind = ?7
+                    OR (?7 = 'image' AND clips.kind = 'files' AND are_image_files(content)))
                 AND has_words(
                     ?2,
                     CASE kind WHEN 'image' THEN 'image ' || COALESCE(images.text, '') ELSE content END,
@@ -1089,6 +1097,35 @@ mod tests {
             .unwrap();
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].content, "#ff8800");
+    }
+
+    #[test]
+    fn image_files_are_found_among_images_and_files() {
+        let store = Store::in_memory().unwrap();
+        let files = |paths: &[&str], at| {
+            let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
+            store.record_files(&paths, None, at).unwrap().clip.id
+        };
+        let photos = files(&["C:\\a.png", "C:\\b.JPG"], 1);
+        let mixed = files(&["C:\\a.png", "C:\\b.txt"], 2);
+        let image = store.record_image(&picture("a1"), None, 3).unwrap().clip.id;
+        store.record("a.png", None, 4).unwrap();
+        for (at, id) in [photos, mixed, image].into_iter().enumerate() {
+            store
+                .add_to_collection(CollectionId::FAVORITES, id, at as i64)
+                .unwrap();
+        }
+        let history = |kind| store.search("", None, Some(kind), 0..10).unwrap();
+        let favorites = |kind| {
+            store
+                .collection_clips(CollectionId::FAVORITES, "", None, Some(kind), 0..10)
+                .unwrap()
+        };
+        let ids = |clips: Vec<Clip>| clips.into_iter().map(|clip| clip.id).collect::<Vec<_>>();
+        assert_eq!(ids(history(Kind::Image)), [image, photos]);
+        assert_eq!(ids(history(Kind::Files)), [mixed, photos]);
+        assert_eq!(ids(favorites(Kind::Image)), [image, photos]);
+        assert_eq!(ids(favorites(Kind::Files)), [mixed, photos]);
     }
 
     #[test]

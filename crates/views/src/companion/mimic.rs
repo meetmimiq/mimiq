@@ -3,7 +3,7 @@
 //! become its two ends; a heart, they become hearts. Anything else, it smiles at.
 
 use gpui::{Hsla, Rgba, SpringConfig, rgb, rgba};
-use state::{Clip, Kind};
+use state::{Clip, Kind, are_image_files};
 use ui::Spring;
 
 use super::eye_shapes::EyeShape;
@@ -92,6 +92,7 @@ impl Mimic {
             Kind::Image => Self::Image,
             Kind::Text => heart(content).map_or(Self::Smile, Self::Heart),
             Kind::Link => Self::Link,
+            Kind::Files if are_image_files(content) => Self::Image,
             Kind::Files => Self::Smile,
         }
     }
@@ -289,6 +290,15 @@ mod tests {
         );
         assert_eq!(Mimic::of(Kind::Text, "hello"), Mimic::Smile);
         assert_eq!(Mimic::of(Kind::Link, "https://a.b"), Mimic::Link);
+    }
+
+    #[test]
+    fn image_files_are_taken_for_images() {
+        let files = |paths| Mimic::of(Kind::Files, paths);
+        assert_eq!(files("C:\\a.png"), Mimic::Image);
+        assert_eq!(files("C:\\a.JPG\nC:\\b.svg"), Mimic::Image);
+        assert_eq!(files("C:\\a.png\nC:\\b.txt"), Mimic::Smile);
+        assert_eq!(files("C:\\photos"), Mimic::Smile);
     }
 
     #[test]

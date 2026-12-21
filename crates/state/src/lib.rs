@@ -26,7 +26,8 @@ pub use milestone::Milestone;
 use platform::{DragOut, SourceApp};
 pub use settings::{ClipsView, Settings};
 pub use storage::{
-    Clip, ClipId, ClipImage, Collection, CollectionId, Color, Kind, LinkImage, Source, draw_svg,
+    Clip, ClipId, ClipImage, Collection, CollectionId, Color, Kind, LinkImage, Source,
+    are_image_files, draw_svg,
 };
 use storage::{Picture, Recorded, Store};
 pub use wrapped::{Wrapped, WrappedApp};

@@ -16,6 +16,9 @@ impl Spring {
     // A frame longer than this (a hitch, a breakpoint) is cut, so the spring doesn't leap.
     const MAX_FRAME: f32 = 0.1;
     const REST: f32 = 1e-4;
+    // Far from zero, an f32 is too coarse for the last steps to add up: the spring would stop
+    // short of its target, never at rest.
+    const REST_PER_UNIT: f32 = 2e-5;
 
     pub fn new(value: f32, config: SpringConfig) -> Self {
         Self {
@@ -55,7 +58,8 @@ impl Spring {
     }
 
     pub fn is_at_rest(&self) -> bool {
-        self.velocity.abs() < Self::REST && (self.value - self.target).abs() < Self::REST
+        let rest = Self::REST.max(self.target.abs() * Self::REST_PER_UNIT);
+        self.velocity.abs() < rest && (self.value - self.target).abs() < rest
     }
 
     /// Advances by `dt` seconds, with semi-implicit Euler substeps. Returns whether it still moves.
@@ -120,5 +124,20 @@ mod tests {
         let (value, velocity) = (spring.value, spring.velocity);
         spring.to(0.);
         assert_eq!((spring.value, spring.velocity), (value, velocity));
+    }
+    #[test]
+    fn comes_to_rest_far_from_zero() {
+        for target in [-312., 470., -1900.] {
+            for config in [
+                SpringConfig::new(270., 32., 1.),
+                SpringConfig::new(650., 51., 1.),
+            ] {
+                let mut spring = Spring::new(0., config);
+                spring.to(target);
+                settle(&mut spring, 2.);
+                assert!(spring.is_at_rest(), "{target} {config:?}");
+                assert_eq!(spring.value(), target);
+            }
+        }
     }
 }

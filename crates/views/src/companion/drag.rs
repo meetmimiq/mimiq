@@ -29,7 +29,9 @@ impl Companion {
             if delta[0].hypot(delta[1]) < DRAG_THRESHOLD {
                 return;
             }
+            // The window may have moved under the cursor: it is followed from the next frame.
             self.pick_up(scale);
+            return;
         }
         let Some(work) = self.overlay.work_area(cursor, scale) else {
             return;
@@ -73,7 +75,7 @@ impl Companion {
     fn pick_up(&mut self, scale: f32) {
         self.timeline.interrupt();
         self.neutral();
-        self.return_from_room(scale);
+        self.stay_here(scale);
         self.carry();
     }
 
@@ -159,6 +161,19 @@ impl Companion {
         }
     }
 
+    /// The companion lives where it is now, even on its way home: the window takes its place.
+    fn stay_here(&mut self, scale: f32) {
+        let shift = [self.rig.shift[0].value(), self.rig.shift[1].value()];
+        let moved = self
+            .overlay
+            .move_by(point(px(shift[0]), px(shift[1])), scale);
+        self.follow_window(moved);
+        self.moved_for_room = [0., 0.];
+        for spring in &mut self.rig.shift {
+            spring.to_with(0., motion::SHRINK);
+        }
+    }
+
     /// Puts the window back where the companion lives, from wherever the shift has got to.
     fn return_from_room(&mut self, scale: f32) {
         let home = self.home_shift();
@@ -177,8 +192,11 @@ impl Companion {
         }
     }
 
-    /// Keeps the companion still on the screen while its window moves by `moved`.
+    /// Keeps the companion still on the screen, held where it was, while its window moves by
+    /// `moved`.
     fn follow_window(&mut self, moved: Point<Pixels>) {
+        self.grab = self.grab.map(|grab| grab - moved);
+        self.cursor = self.cursor.map(|cursor| cursor - moved);
         let moved = [f32::from(moved.x), f32::from(moved.y)];
         for ((spring, moved), total) in self
             .rig

@@ -2119,6 +2119,7 @@ impl Companion {
             && self.mode == Mode::Idle
             && !self.asleep()
             && !self.carrying_files
+            && !self.pressed
         {
             if hover {
                 play(Sound::Hover);
@@ -2168,8 +2169,9 @@ impl Companion {
             .set_click_through(!hit && !on_cancel && !self.dragging);
         self.drag_out_if_left(hit, window, cx);
         self.hold_files(hit, window, cx);
-        // The strokes of a hand petting it run past its sides.
-        self.set_hover((hit || self.petted()) && self.flight.is_none());
+        // The strokes of a hand petting it run past its sides, and a fast one carrying it gets
+        // ahead of it.
+        self.set_hover((hit || self.petted() || self.pressed) && self.flight.is_none());
         let scale = window.scale_factor();
         if self.pressed {
             self.drag(cursor, scale, dt);

@@ -924,7 +924,7 @@ fn text_contents(details: &Details, width: f32, cx: &Context<Companion>) -> AnyE
         Kind::Files => return files(details, cx).into_any_element(),
         _ => return text_preview(clip, cx).into_any_element(),
     }
-    let link = SharedString::from(shown_link(clip.content.trim()).to_owned());
+    let link = SharedString::from(unbroken(shown_link(clip.content.trim())));
     div()
         .children(link_image(details, width - 2. * BORDER, cx))
         .child(
@@ -1053,6 +1053,16 @@ fn shown_link(link: &str) -> &str {
     rest.strip_suffix('/')
         .filter(|site| !site.contains('/'))
         .unwrap_or(rest)
+}
+
+/// `link` wrapping only where its line is full: GPUI would break it after a hyphen, leaving the
+/// line half empty. The word joiners that prevent it show nothing.
+fn unbroken(link: &str) -> String {
+    const WORD_JOINER: char = '\u{2060}';
+    link.chars()
+        .flat_map(|c| [Some(c), c.is_ascii_punctuation().then_some(WORD_JOINER)])
+        .flatten()
+        .collect()
 }
 
 /// A link's page image, `width` wide, or where it will be while it loads: the top of the
@@ -1428,6 +1438,11 @@ mod tests {
         );
         assert_eq!(shown_link("http://GitHub.com/"), "GitHub.com");
         assert_eq!(shown_link("site.dev/docs/"), "site.dev/docs/");
+    }
+
+    #[test]
+    fn a_link_does_not_break_at_its_punctuation() {
+        assert_eq!(unbroken("a-b/c"), "a-\u{2060}b/\u{2060}c");
     }
 
     #[test]

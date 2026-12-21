@@ -1,6 +1,7 @@
 //! The companion: a small character above the taskbar that morphs into the clips panel,
 //! in one transparent always-on-top window.
 
+mod arrange;
 mod away;
 mod browse;
 mod celebrate;
@@ -38,6 +39,7 @@ mod wrapped_scene;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{
@@ -51,6 +53,7 @@ use sound::{Sound, play, play_pitched};
 use state::{ClipId, Clips, ClipsEvent, CollectionId, Kind, Milestone, Settings, Source, Tab};
 use ui::{ActiveTheme, IconName, TextInput, TextInputEvent};
 
+use arrange::{TabSlots, TabSorting};
 use away::Away;
 use browse::Browsing;
 use details::{Details, Extra};
@@ -319,6 +322,9 @@ pub struct Companion {
     /// The year in review, over the list: open, or closed on its way out.
     wrapped: Option<Show>,
     sorting: Option<Sorting>,
+    tab_sorting: Option<TabSorting>,
+    /// Where the collections' tabs are laid out, measured as they are drawn.
+    tab_slots: Rc<TabSlots>,
     /// The clip being dragged in the panel, to drag it on out to another app.
     dragged: Option<ClipId>,
     /// The system's drag and drop has the clip, until it is dropped.
@@ -439,6 +445,8 @@ impl Companion {
             details: None,
             wrapped: None,
             sorting: None,
+            tab_sorting: None,
+            tab_slots: Rc::default(),
             dragged: None,
             dragging_out: false,
             carrying_files: false,
@@ -2117,6 +2125,7 @@ impl Companion {
         if !cx.has_active_drag() {
             self.sorting = None;
         }
+        self.arrange_tabs(dt, cx);
         let rows = self.rows_shown.len();
         self.rig
             .sort
@@ -2617,6 +2626,8 @@ impl Render for Companion {
                         layout: &layout(clips, now),
                         selected: self.selection_shown.then_some(self.selected),
                         sorted: self.sorting.map(|sorting| sorting.from),
+                        sorted_tab: self.tab_sorting.map(|sorting| sorting.from),
+                        tab_slots: &self.tab_slots,
                         query: clips.query(),
                         source: clips.source().map(Source::name),
                         source_icon: clips.source_icon(),

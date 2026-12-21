@@ -9,7 +9,7 @@ use crate::{Kind, Picture, search};
 
 /// Run in order, once each: `user_version` counts those that ran. Append only, never edit or
 /// reorder one.
-const MIGRATIONS: [&str; 15] = [
+const MIGRATIONS: [&str; 16] = [
     "
     CREATE TABLE clips (
         id INTEGER PRIMARY KEY,
@@ -145,6 +145,12 @@ const MIGRATIONS: [&str; 15] = [
     // The web page a clip was copied from, when the browser said.
     "
     ALTER TABLE clips ADD COLUMN source_page TEXT;
+",
+    // The collections are in the order their tabs were arranged in, the oldest first until
+    // then.
+    "
+    ALTER TABLE collections ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+    UPDATE collections SET position = id;
 ",
 ];
 
@@ -578,12 +584,12 @@ impl Store {
             .map(|count| count as usize)
     }
 
-    /// The collections, oldest first.
+    /// The collections, in the order their tabs are arranged in, the favorites first.
     pub fn collections(&self) -> rusqlite::Result<Vec<Collection>> {
         let mut statement = self
             .connection
-            .prepare_cached("SELECT id, name FROM collections ORDER BY id")?;
-        let collections = statement.query_map([], |row| {
+            .prepare_cached("SELECT id, name FROM collections ORDER BY id != ?1, position, id")?;
+        let collections = statement.query_map([CollectionId::FAVORITES.0], |row| {
             Ok(Collection {
                 id: CollectionId(row.get(0)?),
                 name: row.get(1)?,
@@ -592,17 +598,45 @@ impl Store {
         collections.collect()
     }
 
-    /// Makes a collection, or finds the one already named so, whatever its case.
+    /// Makes a collection, last of them, or finds the one already named so, whatever its case.
     pub fn create_collection(&self, name: &str, at: i64) -> rusqlite::Result<CollectionId> {
         self.connection
             .query_row(
-                "INSERT INTO collections (name, created_at) VALUES (?1, ?2)
+                "INSERT INTO collections (name, created_at, position)
+                 VALUES (?1, ?2, (SELECT COALESCE(MAX(position), 0) + 1 FROM collections))
                  ON CONFLICT (name) DO UPDATE SET name = name
                  RETURNING id",
                 params![name, at],
                 |row| row.get(0),
             )
             .map(CollectionId)
+    }
+
+    /// Moves a collection to `to`, counted among the collections after the favorites, which
+    /// stay first.
+    pub fn move_collection(&self, collection: CollectionId, to: usize) -> rusqlite::Result<()> {
+        if collection == CollectionId::FAVORITES {
+            return Ok(());
+        }
+        let mut order: Vec<_> = self
+            .collections()?
+            .into_iter()
+            .map(|collection| collection.id)
+            .filter(|id| *id != CollectionId::FAVORITES)
+            .collect();
+        let Some(from) = order.iter().position(|id| *id == collection) else {
+            return Ok(());
+        };
+        let moved = order.remove(from);
+        order.insert(to.min(order.len()), moved);
+        let transaction = self.connection.unchecked_transaction()?;
+        for (i, id) in order.iter().enumerate() {
+            transaction.execute(
+                "UPDATE collections SET position = ?2 WHERE id = ?1",
+                params![id.0, i as i64 + 1],
+            )?;
+        }
+        transaction.commit()
     }
 
     /// The clips of a collection, in their order, that match `query`, `source` and `kind` as
@@ -1518,6 +1552,34 @@ mod tests {
         assert_eq!(names, ["Favorites", "Home"]);
         assert!(store.get(a.id).unwrap().is_some());
         assert_eq!(store.get(b.id).unwrap(), None);
+    }
+
+    #[test]
+    fn collections_keep_the_order_their_tabs_are_arranged_in() {
+        let store = Store::in_memory().unwrap();
+        let work = store.create_collection("Work", 1).unwrap();
+        store.create_collection("Home", 1).unwrap();
+        store.create_collection("Code", 1).unwrap();
+        let names = || -> Vec<_> {
+            store
+                .collections()
+                .unwrap()
+                .into_iter()
+                .map(|c| c.name)
+                .collect()
+        };
+        assert_eq!(names(), ["Favorites", "Work", "Home", "Code"]);
+
+        store.move_collection(work, 2).unwrap();
+        assert_eq!(names(), ["Favorites", "Home", "Code", "Work"]);
+        store.move_collection(work, 0).unwrap();
+        store.move_collection(CollectionId::FAVORITES, 3).unwrap();
+        assert_eq!(names(), ["Favorites", "Work", "Home", "Code"]);
+
+        store.move_collection(work, 9).unwrap();
+        store.create_collection("Notes", 2).unwrap();
+        store.create_collection("home", 2).unwrap();
+        assert_eq!(names(), ["Favorites", "Home", "Code", "Work", "Notes"]);
     }
 
     #[test]

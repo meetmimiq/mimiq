@@ -84,6 +84,7 @@ and for a copy from a web page, its site, to open the page again or see everythi
 - **Favorites**: right-click a clip and choose *Add to Favorites*. They wait in their own tab.
 - **Collections**: click **+** next to the tabs to make one (for a project, a client, a recipe…),
   then drag clips onto its tab. Drag clips around inside it to put them in the order you like.
+- Drag a collection's tab along the others to put the tabs in the order you like.
 - Right-click a collection's tab to rename or delete it.
 
 ### 🧹 Stays tidy

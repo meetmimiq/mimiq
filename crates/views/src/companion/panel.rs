@@ -1,6 +1,7 @@
 //! The open panel's content: header, clip rows and footer, each fading in on its own spring.
 
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
@@ -15,6 +16,7 @@ use state::{Clip, ClipId, Collection, CollectionId, Kind, Source, Tab, Wrapped};
 use ui::{ActiveTheme, IconName, TextInput, icon};
 
 use super::Companion;
+use super::arrange::TabSlots;
 use super::details::{self, Details};
 use super::filter;
 use super::layout::{Layout, SECTION_PITCH};
@@ -265,6 +267,9 @@ pub struct Content<'a> {
     pub selected: Option<usize>,
     /// The row being dragged to another place in its collection.
     pub sorted: Option<usize>,
+    /// The collection's tab being dragged to another place, counted after the favorites'.
+    pub sorted_tab: Option<usize>,
+    pub tab_slots: &'a Rc<TabSlots>,
     pub query: &'a str,
     /// The app or the site the clips are narrowed to.
     pub source: Option<&'a str>,
@@ -289,6 +294,8 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         layout,
         selected,
         sorted,
+        sorted_tab,
+        tab_slots,
         query,
         source,
         source_icon,
@@ -522,7 +529,18 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                 )
         });
 
-    let chips = chips(rig, tab, collections, tabs_scroll, naming, cx);
+    let chips = chips(
+        rig,
+        tab,
+        collections,
+        Tabs {
+            scroll: tabs_scroll,
+            sorted: sorted_tab,
+            slots: tab_slots,
+        },
+        naming,
+        cx,
+    );
 
     let noun = kind.map_or("clip", filter::kind_noun);
     let from = source.map(|app| format!(" from {app}")).unwrap_or_default();
@@ -1223,6 +1241,40 @@ impl Render for DraggedClip {
     }
 }
 
+/// A collection's tab dragged to another place among the tabs, which follows the cursor
+/// along them.
+#[derive(Clone)]
+pub struct DraggedTab {
+    pub collection: CollectionId,
+    name: SharedString,
+    active: bool,
+    /// Where the tab was grabbed, from its corner: GPUI draws this from there, under the
+    /// cursor.
+    pub grab: Point<Pixels>,
+    /// The top of the tabs, in the window.
+    top: Pixels,
+}
+
+impl Render for DraggedTab {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let none = Hsla::transparent_black();
+        // Held to the row, it only slides along it.
+        let drawn_at = window.mouse_position().y - self.grab.y;
+        div()
+            .mt(self.top - drawn_at)
+            .font_family(theme.font_family)
+            .child(chip(
+                "tab-dragged",
+                self.name.clone(),
+                self.active,
+                none,
+                None,
+                &theme.colors,
+            ))
+    }
+}
+
 /// A tab. A `swollen` copy of it is drawn over it, in its place: the tab itself is then
 /// left blank, hover included.
 fn chip(
@@ -1355,21 +1407,36 @@ fn closing_tab(closed: &ClosedTab, open: f32, colors: &ui::Colors) -> gpui::AnyE
     .into_any_element()
 }
 
-/// The tabs under the search field: Favorites, History, then each other collection; a
-/// collection takes the clips and files dropped on it, and the + at the end makes a new one.
+/// The row of tabs, as it scrolls and as its tabs are arranged.
+struct Tabs<'a> {
+    scroll: &'a ScrollHandle,
+    /// The tab being dragged to another place, counted after the favorites'.
+    sorted: Option<usize>,
+    slots: &'a Rc<TabSlots>,
+}
+
+/// The tabs under the search field: Favorites, History, then each other collection, in the
+/// order they are dragged in; a collection takes the clips and files dropped on it, and the +
+/// at the end makes a new one.
 fn chips(
     rig: &Rig,
     tab: Tab,
     collections: &[Collection],
-    tabs_scroll: &ScrollHandle,
+    tabs: Tabs,
     naming: Option<Naming>,
     cx: &Context<Companion>,
 ) -> impl IntoElement {
+    let Tabs {
+        scroll: tabs_scroll,
+        sorted,
+        slots,
+    } = tabs;
     let colors = cx.theme().colors;
     let drop = colors.chip_drop;
     let text = colors.text;
     let none = Hsla::transparent_black();
-    let outline = if cx.has_active_drag() {
+    // Dashed: the tabs a clip or a file can be dropped on.
+    let outline = if cx.has_active_drag() && sorted.is_none() {
         colors.chip_outline
     } else {
         none
@@ -1391,8 +1458,9 @@ fn chips(
     let (favorites, collections): (Vec<_>, Vec<_>) = collections
         .iter()
         .partition(|collection| collection.id == CollectionId::FAVORITES);
+    // `slot`: where among the tabs after the favorites' it is, the favorites' having none.
     let tab_of =
-        |collection: &Collection| {
+        |collection: &Collection, slot: Option<usize>| {
             let id = collection.id;
             if let Some((_, input)) = renaming.filter(|(renamed, _)| *renamed == id) {
                 return naming_field(input, &colors);
@@ -1466,7 +1534,7 @@ fn chips(
                 this.drop_files(Some(id), paths, cx)
             }))
             .on_click(cx.listener(move |this, _, _, cx| this.show_tab(shown, cx)))
-            // The favorites are always there, as they are.
+            // The favorites are always there, as they are, and first.
             .when(!favorites, |chip| {
                 chip.on_mouse_down(
                     MouseButton::Right,
@@ -1475,10 +1543,56 @@ fn chips(
                     }),
                 )
             })
+            .when_some(slot, |chip, slot| {
+                let dragged = DraggedTab {
+                    collection: id,
+                    name: collection.name.clone().into(),
+                    active: tab == shown,
+                    grab: Point::default(),
+                    top: px(0.),
+                };
+                let slots = slots.clone();
+                chip.left(px(rig.tab_sort.get(slot).map_or(0., ui::Spring::value)))
+                    .when(sorted == Some(slot), |chip| chip.opacity(SORTED_OPACITY))
+                    .on_drag(dragged, move |dragged, grab, _, cx| {
+                        cx.new(|_| DraggedTab {
+                            grab,
+                            top: px(slots.top.get()),
+                            ..dragged.clone()
+                        })
+                    })
+            })
             .into_any_element()
         };
-    let favorites = favorites.into_iter().map(tab_of);
-    let mut collections: Vec<_> = collections.into_iter().map(tab_of).collect();
+    let favorites = favorites
+        .into_iter()
+        .map(|favorites| tab_of(favorites, None));
+    // Each in a slot that stays where it is laid out, measured, as the tab moves aside.
+    let mut collections: Vec<_> = collections
+        .into_iter()
+        .enumerate()
+        .map(|(i, collection)| {
+            let slots = slots.clone();
+            div()
+                .relative()
+                .flex_none()
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            slots.note(
+                                i,
+                                [bounds.left(), bounds.top(), bounds.size.width].map(f32::from),
+                            )
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+                .child(tab_of(collection, Some(i)))
+                .into_any_element()
+        })
+        .collect();
     if let Some(closed) = &rig.closing.tab {
         collections.insert(
             closed.index.min(collections.len()),
@@ -1533,6 +1647,12 @@ fn chips(
         .flex()
         .items_end()
         .gap(px(CHIP_GAP))
+        .on_drag_move(
+            cx.listener(|this, event: &DragMoveEvent<DraggedTab>, _, cx| {
+                let dragged = event.drag(cx);
+                this.sort_tab(dragged.collection, f32::from(dragged.grab.x), cx);
+            }),
+        )
         .child(
             div()
                 .relative()
@@ -1540,6 +1660,18 @@ fn chips(
                 .min_w_0()
                 .h_full()
                 .mx(px(-SWELL_ROOM))
+                .child({
+                    let slots = slots.clone();
+                    canvas(
+                        move |bounds, _, _| {
+                            let [left, right] = [bounds.left(), bounds.right()].map(f32::from);
+                            slots.row.set([left + SWELL_ROOM, right - SWELL_ROOM]);
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full()
+                })
                 .child(
                     div()
                         .id("tabs")

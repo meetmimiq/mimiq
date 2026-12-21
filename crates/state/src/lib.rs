@@ -337,6 +337,13 @@ impl Clips {
     }
 
     /// Moves a clip of the shown collection to `to`, counted from the top.
+    /// Moves a collection's tab to `to`, counted among the tabs after the favorites'.
+    pub fn move_collection(&mut self, collection: CollectionId, to: usize, cx: &mut Context<Self>) {
+        self.log(self.store.move_collection(collection, to));
+        self.reload(cx);
+        cx.notify();
+    }
+
     pub fn move_in_collection(&mut self, clip: ClipId, to: usize, cx: &mut Context<Self>) {
         let Tab::Collection(collection) = self.tab else {
             return;

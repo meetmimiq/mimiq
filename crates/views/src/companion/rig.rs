@@ -370,6 +370,9 @@ pub struct Rig {
     /// Each row's offset while a clip is dragged through a collection: they part where it
     /// would go.
     pub sort: Vec<Spring>,
+    /// Each collection's tab offset while one is dragged along them: they part where it would
+    /// go.
+    pub tab_sort: Vec<Spring>,
     /// From 0 (awake) to 1 (asleep): deepens and slows the breathing.
     pub sleep: Spring,
     /// Moves the whole companion off its anchor, while the window moves to make room for the
@@ -448,6 +451,7 @@ impl Rig {
             },
             held_header: None,
             sort: Vec::new(),
+            tab_sort: Vec::new(),
             sleep: spring(0., motion::SLOW),
             shift: [spring(0., motion::SLIDE), spring(0., motion::SLIDE)],
             bubble: Bubble {
@@ -534,6 +538,7 @@ impl Rig {
         }
         self.look.iter_mut().for_each(&mut *f);
         self.sort.iter_mut().for_each(&mut *f);
+        self.tab_sort.iter_mut().for_each(&mut *f);
         self.shift.iter_mut().for_each(&mut *f);
         self.pile.springs().into_iter().for_each(&mut *f);
         for eye in &mut self.eyes {

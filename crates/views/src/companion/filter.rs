@@ -26,7 +26,7 @@ impl Companion {
         }
         self.clips
             .update(cx, |clips, cx| clips.set_source(source, cx));
-        self.refiltered(cx);
+        self.refiltered();
     }
 
     pub(super) fn filter_by_kind(&mut self, kind: Option<Kind>, cx: &mut Context<Self>) {
@@ -34,11 +34,11 @@ impl Companion {
             return;
         }
         self.clips.update(cx, |clips, cx| clips.set_kind(kind, cx));
-        self.refiltered(cx);
+        self.refiltered();
     }
 
     /// The list starts over, from its top, with the clips the filters leave.
-    fn refiltered(&mut self, cx: &mut Context<Self>) {
+    fn refiltered(&mut self) {
         play(Sound::Select);
         self.selected = 0;
         self.rig.scroll.jump(0.);
@@ -46,9 +46,6 @@ impl Companion {
         // The list fades in anew, as for another tab.
         self.rig.tab_fade.jump(0.);
         self.rig.tab_fade.to(1.);
-        if self.clips.read(cx).shown().is_empty() {
-            self.puzzled(0.);
-        }
     }
 }
 

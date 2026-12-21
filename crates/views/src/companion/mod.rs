@@ -95,15 +95,6 @@ const OPEN_HEADER_AT: f32 = 165.;
 const OPEN_SEARCH_AT: f32 = 205.;
 const OPEN_ROWS_AT: f32 = 245.;
 const GLANCE_AT_LIST_FOR: [f32; 2] = [160., 420.];
-// An empty list: a look at it, then back at you, puzzled, one eye squinting and the other
-// wide, head tilted.
-const PUZZLED_LOOK_FOR: f32 = 450.;
-const PUZZLED_FOR: f32 = 1100.;
-const PUZZLED_SQUINT: f32 = 0.55;
-const PUZZLED_WIDE: f32 = 1.15;
-const PUZZLED_TILT: f32 = -12.;
-/// Another tab's list slides in before it is looked at.
-const PUZZLED_AFTER_TAB: f32 = 150.;
 // Closing: the content fades first, then the body lands with a squash.
 const CLOSE_BODY_AT: f32 = 70.;
 const LANDED_WITHIN: f32 = 8.;
@@ -612,44 +603,11 @@ impl Companion {
         });
         // A glance at the list, then back at you.
         let glance = OPEN_ROWS_AT + GLANCE_AT_LIST_FOR[0];
-        if self.clips.read(cx).shown().is_empty() {
-            self.puzzled(glance);
-            return;
-        }
         self.timeline
             .cue(glance, |rig| rig.look_override = Some([0., 1.]));
         self.timeline.cue(glance + GLANCE_AT_LIST_FOR[1], |rig| {
             rig.look_override = None
         });
-    }
-
-    /// The list is empty: a look at it, `at` ms from now, then back at you, puzzled. It plays
-    /// over what the panel is doing, as a reaction does.
-    fn puzzled(&mut self, at: f32) {
-        if self.mode != Mode::Open {
-            return;
-        }
-        self.wake();
-        self.timeline
-            .cue(at, |rig| rig.look_override = Some([0., 1.]));
-        self.timeline.cue(at + PUZZLED_LOOK_FOR, |rig| {
-            rig.look_override = Some([0., 0.]);
-            let [left, right] = &mut rig.eyes;
-            left.scale_y.to_with(PUZZLED_SQUINT, motion::JELLY);
-            right.scale_y.to_with(PUZZLED_WIDE, motion::JELLY);
-            right.scale_y.kick(3.);
-            for eye in &mut rig.eyes {
-                eye.rotation.to_with(PUZZLED_TILT, motion::MORPH);
-            }
-        });
-        self.timeline
-            .cue(at + PUZZLED_LOOK_FOR + PUZZLED_FOR, |rig| {
-                rig.look_override = None;
-                for eye in &mut rig.eyes {
-                    eye.scale_y.to_with(1., motion::JELLY);
-                    eye.rotation.to_with(0., motion::MORPH);
-                }
-            });
     }
 
     /// Opens the panel, from the tray icon's menu.
@@ -887,9 +845,6 @@ impl Companion {
         self.selected = 0;
         self.rig.scroll.jump(0.);
         self.slide_list(from, cx);
-        if self.clips.read(cx).shown().is_empty() {
-            self.puzzled(PUZZLED_AFTER_TAB);
-        }
     }
 
     /// The list comes in from the side of the tab now shown, past the one before.
@@ -2304,14 +2259,10 @@ impl Companion {
     /// Shows only the clips containing what the search field holds, from the top.
     fn on_search(&mut self, cx: &mut Context<Self>) {
         let query = self.search.read(cx).text().to_owned();
-        let had_clips = !self.clips.read(cx).shown().is_empty();
         self.clips
             .update(cx, |clips, cx| clips.set_query(query, cx));
         self.selected = 0;
         self.rig.scroll.jump(0.);
-        if had_clips && self.clips.read(cx).shown().is_empty() {
-            self.puzzled(0.);
-        }
     }
 }
 

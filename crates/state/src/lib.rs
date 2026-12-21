@@ -85,7 +85,10 @@ pub struct Clips {
     shown: Vec<Clip>,
     /// How many rows of the list were asked for: fewer are shown when it has no more.
     wanted: usize,
+    /// How many clips the tab holds.
     count: usize,
+    /// How many the history holds, whichever tab is shown.
+    in_history: usize,
     /// The clipboard change last handled.
     sequence: u32,
     /// The clipboard change made by pasting a clip, which is not a copy.
@@ -169,6 +172,7 @@ impl Clips {
             shown: Vec::new(),
             wanted: PAGE,
             count: 0,
+            in_history: 0,
             // What is on the clipboard at launch was copied before: it is not a new copy.
             sequence: platform::clipboard_sequence(),
             own_write: None,
@@ -242,6 +246,14 @@ impl Clips {
         self.wanted = PAGE;
         self.reload(cx);
         cx.notify();
+    }
+
+    /// Back to the whole history: no search, nor any filter.
+    pub fn show_history(&mut self, cx: &mut Context<Self>) {
+        self.set_query(String::new(), cx);
+        self.set_source(None, cx);
+        self.set_kind(None, cx);
+        self.set_tab(Tab::History, cx);
     }
 
     pub fn collections(&self) -> &[Collection] {
@@ -431,8 +443,14 @@ impl Clips {
         !self.query.trim().is_empty() || self.source.is_some() || self.kind.is_some()
     }
 
+    /// How many clips the tab holds.
     pub fn count(&self) -> usize {
         self.count
+    }
+
+    /// How many clips the history holds, whichever tab is shown.
+    pub fn in_history(&self) -> usize {
+        self.in_history
     }
 
     /// The title and image a link's page shows when it is shared: those saved, else looked
@@ -710,8 +728,12 @@ impl Clips {
         {
             self.tab = Tab::History;
         }
+        match self.store.count() {
+            Ok(count) => self.in_history = count,
+            Err(error) => eprintln!("mimiq: the history could not be counted ({error})"),
+        }
         let count = match self.tab {
-            Tab::History => self.store.count(),
+            Tab::History => Ok(self.in_history),
             Tab::Collection(id) => self.store.collection_count(id),
         };
         match (self.read(0..self.wanted), count) {

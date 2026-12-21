@@ -169,7 +169,7 @@ impl Render for SettingsWindow {
             settings.launch_at_startup(),
         );
         let volume = self.volume.read(cx).value();
-        let count = self.clips.read(cx).count();
+        let count = self.clips.read(cx).in_history();
         let update = {
             let settings = self.settings.clone();
             move |cx: &mut App, change: &dyn Fn(&mut Settings, &mut Context<Settings>)| {

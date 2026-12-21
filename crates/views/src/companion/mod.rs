@@ -403,15 +403,7 @@ impl Companion {
         let clips = Clips::global(cx);
         cx.subscribe(&clips, |this, _, event, cx| this.on_clips(event, cx))
             .detach();
-        let shown = search_placeholder(clips.read(cx).count());
-        let search = cx.new(|cx| TextInput::new(shown, cx));
-        // It tells how many clips the tab holds.
-        cx.observe(&clips, |this, clips, cx| {
-            let placeholder = search_placeholder(clips.read(cx).count());
-            this.search
-                .update(cx, |search, cx| search.set_placeholder(placeholder, cx));
-        })
-        .detach();
+        let search = cx.new(|cx| TextInput::new("", cx));
         cx.subscribe(&search, |this, _, _: &TextInputEvent, cx| {
             this.on_search(cx)
         })
@@ -553,11 +545,7 @@ impl Companion {
         self.rig.page.jump(0.);
         self.wrapped = None;
         self.rig.wrapped.jump(0.);
-        self.clips.update(cx, |clips, cx| {
-            clips.set_query(String::new(), cx);
-            clips.set_source(None, cx);
-            clips.set_tab(Tab::History, cx);
-        });
+        self.clips.update(cx, |clips, cx| clips.show_history(cx));
         self.timeline.interrupt();
         self.mode = Mode::Open;
         self.flight = None;
@@ -2532,6 +2520,11 @@ impl Render for Companion {
         if self.rig.hatching.budding() && self.rig.tabs_offset.target() < tabs_end {
             self.rig.tabs_offset.to(tabs_end);
         }
+
+        // Set here, not in an observer: a click opens the panel while drawing, when GPUI calls none.
+        let placeholder = search_placeholder(self.clips.read(cx).count());
+        self.search
+            .update(cx, |search, cx| search.set_placeholder(placeholder, cx));
 
         let theme = *cx.theme();
         let colors = theme.colors;

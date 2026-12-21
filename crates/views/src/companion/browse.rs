@@ -4,7 +4,6 @@
 
 use gpui::{Context, ScrollEvent, px};
 use sound::{Sound, play_note};
-use state::Tab;
 
 use super::mimic::{Mimic, Paint};
 use super::{Companion, Mode, READ_AHEAD, motion, panel};
@@ -40,11 +39,7 @@ impl Companion {
         let now = self.timeline.now();
         let Some(browsing) = &mut self.browsing else {
             self.react();
-            self.clips.update(cx, |clips, cx| {
-                clips.set_query(String::new(), cx);
-                clips.set_source(None, cx);
-                clips.set_tab(Tab::History, cx);
-            });
+            self.clips.update(cx, |clips, cx| clips.show_history(cx));
             if self.clips.read(cx).shown().is_empty() {
                 return;
             }

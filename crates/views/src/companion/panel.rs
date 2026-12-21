@@ -267,8 +267,11 @@ pub struct Content<'a> {
     pub selected: Option<usize>,
     /// The row being dragged to another place in its collection.
     pub sorted: Option<usize>,
-    /// The collection's tab being dragged to another place, counted after the favorites'.
-    pub sorted_tab: Option<usize>,
+    /// The collection's tab held, or gliding into its place once dropped, counted after the
+    /// favorites'.
+    pub lifted_tab: Option<usize>,
+    /// A collection's tab is being dragged to another place.
+    pub arranging_tabs: bool,
     pub tab_slots: &'a Rc<TabSlots>,
     pub query: &'a str,
     /// The app or the site the clips are narrowed to.
@@ -294,7 +297,8 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         layout,
         selected,
         sorted,
-        sorted_tab,
+        lifted_tab,
+        arranging_tabs,
         tab_slots,
         query,
         source,
@@ -535,7 +539,8 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         collections,
         Tabs {
             scroll: tabs_scroll,
-            sorted: sorted_tab,
+            lifted: lifted_tab,
+            arranging: arranging_tabs,
             slots: tab_slots,
         },
         naming,
@@ -1243,12 +1248,7 @@ impl Render for DraggedClip {
 
 /// A collection's tab dragged to another place among the tabs. The tab itself slides along
 /// them: nothing else follows the cursor.
-#[derive(Clone, Copy)]
-pub struct DraggedTab {
-    pub collection: CollectionId,
-    /// Where the tab was grabbed, from its corner.
-    pub grab: Point<Pixels>,
-}
+pub struct DraggedTab;
 
 impl Render for DraggedTab {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -1391,8 +1391,9 @@ fn closing_tab(closed: &ClosedTab, open: f32, colors: &ui::Colors) -> gpui::AnyE
 /// The row of tabs, as it scrolls and as its tabs are arranged.
 struct Tabs<'a> {
     scroll: &'a ScrollHandle,
-    /// The tab being dragged to another place, counted after the favorites'.
-    sorted: Option<usize>,
+    /// The tab held, or gliding into its place once dropped, counted after the favorites'.
+    lifted: Option<usize>,
+    arranging: bool,
     slots: &'a Rc<TabSlots>,
 }
 
@@ -1409,7 +1410,8 @@ fn chips(
 ) -> impl IntoElement {
     let Tabs {
         scroll: tabs_scroll,
-        sorted,
+        lifted,
+        arranging,
         slots,
     } = tabs;
     let colors = cx.theme().colors;
@@ -1417,7 +1419,7 @@ fn chips(
     let text = colors.text;
     let none = Hsla::transparent_black();
     // Dashed: the tabs a clip or a file can be dropped on.
-    let outline = if cx.has_active_drag() && sorted.is_none() {
+    let outline = if cx.has_active_drag() && !arranging {
         colors.chip_outline
     } else {
         none
@@ -1492,7 +1494,7 @@ fn chips(
                     .child(label_of(colors.text, scale))
             });
             // Held, it takes no hover: its own background, below, stays under the cursor.
-            let held = slot.is_some() && sorted == slot;
+            let held = slot.is_some() && lifted == slot;
             chip(
                 ("tab-collection", id.number()),
                 label,
@@ -1527,13 +1529,16 @@ fn chips(
                 )
             })
             .when_some(slot, |chip, slot| {
-                let dragged = DraggedTab {
-                    collection: id,
-                    grab: Point::default(),
-                };
+                let companion = cx.weak_entity();
                 chip.left(px(rig.tab_sort.get(slot).map_or(0., ui::Spring::value)))
-                    .on_drag(dragged, |dragged, grab, _, cx| {
-                        cx.new(|_| DraggedTab { grab, ..*dragged })
+                    .on_drag(DraggedTab, move |_, grab, _, cx| {
+                        // Picked up as the drag starts: the next frame already arranges it.
+                        companion
+                            .update(cx, |companion, cx| {
+                                companion.sort_tab(id, f32::from(grab.x), cx)
+                            })
+                            .ok();
+                        cx.new(|_| DraggedTab)
                     })
             })
             .map(|chip| {
@@ -1634,12 +1639,6 @@ fn chips(
         .flex()
         .items_end()
         .gap(px(CHIP_GAP))
-        .on_drag_move(
-            cx.listener(|this, event: &DragMoveEvent<DraggedTab>, _, cx| {
-                let dragged = event.drag(cx);
-                this.sort_tab(dragged.collection, f32::from(dragged.grab.x), cx);
-            }),
-        )
         .child(
             div()
                 .relative()

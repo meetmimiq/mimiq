@@ -323,6 +323,8 @@ pub struct Companion {
     wrapped: Option<Show>,
     sorting: Option<Sorting>,
     tab_sorting: Option<TabSorting>,
+    /// The collection's tab dropped, gliding into its place, counted after the favorites'.
+    tab_landing: Option<usize>,
     /// Where the collections' tabs are laid out, measured as they are drawn.
     tab_slots: Rc<TabSlots>,
     /// The clip being dragged in the panel, to drag it on out to another app.
@@ -446,6 +448,7 @@ impl Companion {
             wrapped: None,
             sorting: None,
             tab_sorting: None,
+            tab_landing: None,
             tab_slots: Rc::default(),
             dragged: None,
             dragging_out: false,
@@ -2626,7 +2629,11 @@ impl Render for Companion {
                         layout: &layout(clips, now),
                         selected: self.selection_shown.then_some(self.selected),
                         sorted: self.sorting.map(|sorting| sorting.from),
-                        sorted_tab: self.tab_sorting.map(|sorting| sorting.from),
+                        lifted_tab: self
+                            .tab_sorting
+                            .map(|sorting| sorting.from)
+                            .or(self.tab_landing),
+                        arranging_tabs: self.tab_sorting.is_some(),
                         tab_slots: &self.tab_slots,
                         query: clips.query(),
                         source: clips.source().map(Source::name),

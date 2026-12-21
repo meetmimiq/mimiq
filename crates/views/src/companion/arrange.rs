@@ -13,6 +13,8 @@ use super::{Companion, motion};
 /// How close to the ends of the row the dragged tab scrolls it, and how fast at the very end.
 const SCROLL_EDGE: f32 = 32.;
 const SCROLL_SPEED: f32 = 480.;
+/// How close to its place, in pixels, a dropped tab has landed and goes back among the others.
+const LANDED: f32 = 0.5;
 
 /// Where the tabs are laid out in the window, noted as they are drawn.
 #[derive(Default)]
@@ -126,26 +128,38 @@ impl Companion {
     pub(super) fn arrange_tabs(&mut self, dt: f32, cx: &mut Context<Self>) {
         if !cx.has_active_drag()
             && let Some(sorting) = self.tab_sorting.take()
-            && sorting.to != sorting.from
         {
-            let landing = {
-                let tabs = self.tab_slots.tabs.borrow();
-                (sorting.from.max(sorting.to) < tabs.len())
-                    .then(|| TabSorting::landing(sorting.from, sorting.to, &tabs))
-            };
-            self.clips.update(cx, |clips, cx| {
-                clips.move_collection(sorting.collection, sorting.to, cx)
-            });
-            // The new order puts each tab where it had moved to, the dropped one but: it glides
-            // from where it was let go.
-            for spring in &mut self.rig.tab_sort {
-                spring.jump(0.);
+            // It glides into its place from where it was let go, still over the others.
+            self.tab_landing = Some(sorting.to);
+            if sorting.to != sorting.from {
+                let landing = {
+                    let tabs = self.tab_slots.tabs.borrow();
+                    (sorting.from.max(sorting.to) < tabs.len())
+                        .then(|| TabSorting::landing(sorting.from, sorting.to, &tabs))
+                };
+                self.clips.update(cx, |clips, cx| {
+                    clips.move_collection(sorting.collection, sorting.to, cx)
+                });
+                // The new order puts each tab where it had moved to, the dropped one but.
+                for spring in &mut self.rig.tab_sort {
+                    spring.jump(0.);
+                }
+                if let (Some(landing), Some(spring)) =
+                    (landing, self.rig.tab_sort.get_mut(sorting.to))
+                {
+                    spring.jump(sorting.left - landing);
+                }
+                play(Sound::Swipe);
             }
-            if let (Some(landing), Some(spring)) = (landing, self.rig.tab_sort.get_mut(sorting.to))
-            {
-                spring.jump(sorting.left - landing);
-            }
-            play(Sound::Swipe);
+        }
+        if let Some(landing) = self.tab_landing
+            && self
+                .rig
+                .tab_sort
+                .get(landing)
+                .is_none_or(|spring| spring.value().abs() < LANDED)
+        {
+            self.tab_landing = None;
         }
         let count = self.clips.read(cx).collections().len().saturating_sub(1);
         self.tab_slots.tabs.borrow_mut().truncate(count);

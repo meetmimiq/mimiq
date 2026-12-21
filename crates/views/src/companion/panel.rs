@@ -9,7 +9,7 @@ use gpui::{
     ExternalPaths, Focusable, FontWeight, Hsla, Image, ImageFormat, Img, InteractiveElement,
     IntoElement, MouseButton, MouseDownEvent, ObjectFit, ParentElement, PathBuilder, Pixels, Point,
     Render, ScrollEvent, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    StyledImage, Window, canvas, div, img, linear_color_stop, linear_gradient, point,
+    StyledImage, Window, canvas, deferred, div, img, linear_color_stop, linear_gradient, point,
     prelude::FluentBuilder, px, rgba,
 };
 use state::{Clip, ClipId, Collection, CollectionId, Kind, Source, Tab, Wrapped};
@@ -1241,37 +1241,18 @@ impl Render for DraggedClip {
     }
 }
 
-/// A collection's tab dragged to another place among the tabs, which follows the cursor
-/// along them.
-#[derive(Clone)]
+/// A collection's tab dragged to another place among the tabs. The tab itself slides along
+/// them: nothing else follows the cursor.
+#[derive(Clone, Copy)]
 pub struct DraggedTab {
     pub collection: CollectionId,
-    name: SharedString,
-    active: bool,
-    /// Where the tab was grabbed, from its corner: GPUI draws this from there, under the
-    /// cursor.
+    /// Where the tab was grabbed, from its corner.
     pub grab: Point<Pixels>,
-    /// The top of the tabs, in the window.
-    top: Pixels,
 }
 
 impl Render for DraggedTab {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let none = Hsla::transparent_black();
-        // Held to the row, it only slides along it.
-        let drawn_at = window.mouse_position().y - self.grab.y;
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .mt(self.top - drawn_at)
-            .font_family(theme.font_family)
-            .child(chip(
-                "tab-dragged",
-                self.name.clone(),
-                self.active,
-                none,
-                None,
-                &theme.colors,
-            ))
     }
 }
 
@@ -1546,23 +1527,32 @@ fn chips(
             .when_some(slot, |chip, slot| {
                 let dragged = DraggedTab {
                     collection: id,
-                    name: collection.name.clone().into(),
-                    active: tab == shown,
                     grab: Point::default(),
-                    top: px(0.),
                 };
-                let slots = slots.clone();
                 chip.left(px(rig.tab_sort.get(slot).map_or(0., ui::Spring::value)))
-                    .when(sorted == Some(slot), |chip| chip.opacity(SORTED_OPACITY))
-                    .on_drag(dragged, move |dragged, grab, _, cx| {
-                        cx.new(|_| DraggedTab {
-                            grab,
-                            top: px(slots.top.get()),
-                            ..dragged.clone()
-                        })
+                    .on_drag(dragged, |dragged, grab, _, cx| {
+                        cx.new(|_| DraggedTab { grab, ..*dragged })
                     })
             })
-            .into_any_element()
+            .map(|chip| {
+                if slot.is_some() && sorted == slot {
+                    // Held: opaque over the tabs it passes, and drawn over them, past the
+                    // row's clip too.
+                    let lifted = colors.body.blend(colors.chip_hover);
+                    let lifted = if tab == shown {
+                        lifted.blend(colors.chip_active)
+                    } else {
+                        lifted
+                    };
+                    let held = chip
+                        .bg(lifted)
+                        .text_color(text)
+                        .hover(move |chip| chip.bg(lifted));
+                    deferred(held).with_priority(1).into_any_element()
+                } else {
+                    chip.into_any_element()
+                }
+            })
         };
     let favorites = favorites
         .into_iter()
@@ -1579,10 +1569,7 @@ fn chips(
                 .child(
                     canvas(
                         move |bounds, _, _| {
-                            slots.note(
-                                i,
-                                [bounds.left(), bounds.top(), bounds.size.width].map(f32::from),
-                            )
+                            slots.note(i, [bounds.left(), bounds.size.width].map(f32::from))
                         },
                         |_, _, _, _| {},
                     )

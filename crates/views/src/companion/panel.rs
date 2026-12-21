@@ -1491,10 +1491,12 @@ fn chips(
                     .whitespace_nowrap()
                     .child(label_of(colors.text, scale))
             });
+            // Held, it takes no hover: its own background, below, stays under the cursor.
+            let held = slot.is_some() && sorted == slot;
             chip(
                 ("tab-collection", id.number()),
                 label,
-                tab == shown,
+                tab == shown || held,
                 outline,
                 swollen,
                 &colors,
@@ -1535,7 +1537,7 @@ fn chips(
                     })
             })
             .map(|chip| {
-                if slot.is_some() && sorted == slot {
+                if held {
                     // Held: opaque over the tabs it passes, and drawn over them, past the
                     // row's clip too.
                     let lifted = colors.body.blend(colors.chip_hover);
@@ -1544,11 +1546,9 @@ fn chips(
                     } else {
                         lifted
                     };
-                    let held = chip
-                        .bg(lifted)
-                        .text_color(text)
-                        .hover(move |chip| chip.bg(lifted));
-                    deferred(held).with_priority(1).into_any_element()
+                    deferred(chip.bg(lifted))
+                        .with_priority(1)
+                        .into_any_element()
                 } else {
                     chip.into_any_element()
                 }

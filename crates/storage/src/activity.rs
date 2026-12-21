@@ -15,8 +15,6 @@ pub struct Activity {
     /// When each copy was made (Unix milliseconds), oldest first.
     pub copied_at: Vec<i64>,
     pub pastes: usize,
-    /// Copies left out of the history because their app marked them as private.
-    pub ignored: usize,
     /// How many copies of each kind, the most first.
     pub kinds: Vec<(Kind, usize)>,
     /// How many copies from each app, the most first.
@@ -46,15 +44,6 @@ impl Store {
             "INSERT INTO activity (at, action, kind, app, clip_id)
              SELECT ?2, 'paste', kind, source_app, id FROM clips WHERE id = ?1",
             params![clip.0, at],
-        )?;
-        Ok(())
-    }
-
-    /// Notes that a private copy went by, and nothing else about it.
-    pub fn log_ignored(&self, at: i64) -> rusqlite::Result<()> {
-        self.connection.execute(
-            "INSERT INTO activity (at, action) VALUES (?1, 'ignored')",
-            [at],
         )?;
         Ok(())
     }
@@ -150,7 +139,6 @@ impl Store {
         Ok(Activity {
             copied_at,
             pastes: count("paste")?,
-            ignored: count("ignored")?,
             kinds,
             apps,
             most_used,
@@ -178,12 +166,11 @@ mod tests {
         let again = copy(&store, "another", "Code", 12);
         store.log_paste(again, 13).unwrap();
         store.log_paste(again, 14).unwrap();
-        store.log_ignored(15).unwrap();
         copy(&store, "after", "Notepad", 20);
 
         let activity = store.activity(10, 20).unwrap();
         assert_eq!(activity.copied_at, [10, 11, 12]);
-        assert_eq!((activity.pastes, activity.ignored), (2, 1));
+        assert_eq!(activity.pastes, 2);
         assert_eq!(activity.kinds, [(Kind::Text, 2), (Kind::Link, 1)]);
         assert_eq!(activity.apps, [("Edge".into(), 2), ("Code".into(), 1)]);
         assert_eq!(activity.most_used, Some((again, 3)));
@@ -196,7 +183,6 @@ mod tests {
         for (i, at) in [5, 10, 11].into_iter().enumerate() {
             copy(&store, &format!("clip {i}"), "Notepad", at);
         }
-        store.log_ignored(12).unwrap();
         store.forget_before(100).unwrap();
         assert_eq!(store.copies_since(i64::MIN).unwrap(), 3);
         assert_eq!(store.copies_since(10).unwrap(), 2);

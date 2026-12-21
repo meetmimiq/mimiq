@@ -383,10 +383,6 @@ pub struct Rig {
     pub confetti: Confetti,
     /// From 0 (the clip list) to 1 (the year in review over it).
     pub wrapped: Spring,
-    /// The pieces of the year in review's slide, coming in one after the other.
-    pub pieces: [Reveal; 3],
-    /// From 0 to 1 as that slide's figures count up.
-    pub grow: Spring,
 }
 
 impl Rig {
@@ -468,8 +464,6 @@ impl Rig {
             wardrobe: Wardrobe::new(),
             confetti: Confetti::default(),
             wrapped: spring(0., motion::FAST),
-            pieces: std::array::from_fn(|_| Reveal::hidden()),
-            grow: spring(0., motion::COUNT),
         }
     }
 
@@ -535,7 +529,6 @@ impl Rig {
             &mut self.wardrobe.on,
             &mut self.wardrobe.lit,
             &mut self.wrapped,
-            &mut self.grow,
         ] {
             f(spring);
         }
@@ -548,8 +541,7 @@ impl Rig {
         }
         let reveals = [&mut self.header, &mut self.search, &mut self.footer]
             .into_iter()
-            .chain(self.rows.iter_mut())
-            .chain(&mut self.pieces);
+            .chain(self.rows.iter_mut());
         for reveal in reveals {
             f(&mut reveal.opacity);
             f(&mut reveal.offset);

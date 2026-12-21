@@ -243,7 +243,7 @@ impl Tint {
 }
 
 /// Whether black shows better on `color` than white, by its relative luminance.
-fn is_light(color: Hsla) -> bool {
+pub(super) fn is_light(color: Hsla) -> bool {
     let Rgba { r, g, b, .. } = color.to_rgb();
     let linear = |c: f32| {
         if c <= 0.04045 {

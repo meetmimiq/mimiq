@@ -588,7 +588,6 @@ impl Clips {
         }
         if platform::clipboard_is_private() {
             self.handled(sequence);
-            self.log(self.store.log_ignored(now()));
             cx.emit(ClipsEvent::Ignored);
             return;
         }

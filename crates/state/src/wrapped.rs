@@ -18,8 +18,6 @@ pub struct Wrapped {
     pub year: i16,
     pub copies: usize,
     pub pastes: usize,
-    /// Copies left unseen because their app marked them as private.
-    pub ignored: usize,
     /// The first day something was copied.
     pub first_day: Option<Date>,
     /// How many copies on a day with some, on average.
@@ -27,6 +25,8 @@ pub struct Wrapped {
     pub busiest_day: Option<(Date, usize)>,
     /// How many copies in each hour of the day.
     pub hours: [usize; 24],
+    /// How many copies in each month, January first.
+    pub months: [usize; 12],
     pub kinds: Vec<(Kind, usize)>,
     /// The apps copied from the most.
     pub apps: Vec<WrappedApp>,
@@ -53,6 +53,7 @@ impl Wrapped {
 
     fn new(year: i16, activity: Activity, zone: &TimeZone) -> Self {
         let mut hours = [0; 24];
+        let mut months = [0; 12];
         let mut days = BTreeMap::<Date, usize>::new();
         for at in &activity.copied_at {
             let Ok(at) = Timestamp::from_millisecond(*at) else {
@@ -60,6 +61,7 @@ impl Wrapped {
             };
             let at = at.to_zoned(zone.clone());
             hours[at.hour() as usize] += 1;
+            months[at.month() as usize - 1] += 1;
             *days.entry(at.date()).or_default() += 1;
         }
         let copies = activity.copied_at.len();
@@ -67,13 +69,13 @@ impl Wrapped {
             year,
             copies,
             pastes: activity.pastes,
-            ignored: activity.ignored,
             first_day: days.keys().next().copied(),
             per_day: copies
                 .checked_div(days.len())
                 .map_or(0, |per_day| per_day.max(1)),
             busiest_day: days.into_iter().max_by_key(|(_, copies)| *copies),
             hours,
+            months,
             kinds: activity.kinds,
             apps: activity
                 .apps
@@ -95,6 +97,13 @@ impl Wrapped {
         (0..24)
             .filter(|hour| self.hours[*hour] > 0)
             .max_by_key(|hour| self.hours[*hour])
+    }
+
+    /// The month with the most copies, from 0 for January.
+    pub fn busiest_month(&self) -> Option<usize> {
+        (0..12)
+            .filter(|month| self.months[*month] > 0)
+            .max_by_key(|month| self.months[*month])
     }
 }
 
@@ -163,9 +172,30 @@ mod tests {
     }
 
     #[test]
+    fn counts_the_copies_of_each_month() {
+        let in_month = |month: i8| {
+            date(2026, month, 10)
+                .at(12, 0, 0, 0)
+                .to_zoned(TimeZone::UTC)
+                .unwrap()
+                .timestamp()
+                .as_millisecond()
+        };
+        let activity = Activity {
+            copied_at: vec![in_month(1), in_month(12), in_month(12)],
+            ..Default::default()
+        };
+        let wrapped = Wrapped::new(2026, activity, &TimeZone::UTC);
+        assert_eq!((wrapped.months[0], wrapped.months[11]), (1, 2));
+        assert_eq!(wrapped.months.iter().sum::<usize>(), 3);
+        assert_eq!(wrapped.busiest_month(), Some(11));
+    }
+
+    #[test]
     fn an_empty_year_has_nothing_to_show() {
         let wrapped = Wrapped::new(2026, Activity::default(), &TimeZone::UTC);
         assert_eq!((wrapped.copies, wrapped.per_day), (0, 0));
         assert_eq!((wrapped.rush_hour(), wrapped.busiest_day), (None, None));
+        assert_eq!(wrapped.busiest_month(), None);
     }
 }

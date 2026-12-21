@@ -34,6 +34,7 @@ mod throw;
 mod timeline;
 mod wrapped;
 mod wrapped_card;
+mod wrapped_scene;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -2399,6 +2400,8 @@ impl Render for Companion {
         let pose = self.pose();
         self.track(&pose, dt, window, cx);
         self.timeline.advance(dt, &mut self.rig);
+        let family = cx.theme().font_family;
+        self.advance_wrapped(dt, window, family);
         self.rig.step(dt);
         // The companion breathes, blinks and follows the cursor: it never stops animating, but
         // while it is hidden.

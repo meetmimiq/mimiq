@@ -2,7 +2,7 @@
 
 use gpui::SpringConfig;
 
-const fn spring(stiffness: f32, damping: f32) -> SpringConfig {
+pub(super) const fn spring(stiffness: f32, damping: f32) -> SpringConfig {
     SpringConfig::new(stiffness, damping, 1.)
 }
 
@@ -26,8 +26,6 @@ pub const SHAKE: SpringConfig = spring(900., 14.);
 pub const FALL: SpringConfig = spring(30., 0.);
 /// Falls slower than `FALL`: a drop's tail, lagging behind it.
 pub const DRIP: SpringConfig = spring(15., 0.);
-/// Critically damped: a figure counting up, and its bars growing.
-pub const COUNT: SpringConfig = spring(22., 9.4);
 /// The instant flattening of an impact.
 pub const SPLAT: SpringConfig = spring(2200., 60.);
 /// Dozing off.

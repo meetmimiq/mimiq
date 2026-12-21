@@ -5,8 +5,11 @@ use std::collections::HashMap;
 
 /// How far the eyes reach for each other, times the smaller eye's half-width.
 const BLEND: f32 = 0.35;
-/// The sampling grid's step, in the contours' units.
+/// The sampling grid's finest step, in the contours' units.
 const STEP: f32 = 0.75;
+/// The most steps the grid takes across the smaller eye's half-width, so that big eyes cost no
+/// more than small ones.
+const STEPS_ACROSS: f32 = 12.;
 
 type Point = [f32; 2];
 
@@ -24,7 +27,8 @@ pub fn merge(a: &[Point], b: &[Point]) -> Option<Vec<Vec<Point>>> {
         return None;
     }
 
-    let margin = reach + STEP;
+    let step = STEP.max(half_width / STEPS_ACROSS);
+    let margin = reach + step;
     let origin = [
         box_a.min[0].min(box_b.min[0]) - margin,
         box_a.min[1].min(box_b.min[1]) - margin,
@@ -33,9 +37,9 @@ pub fn merge(a: &[Point], b: &[Point]) -> Option<Vec<Vec<Point>>> {
         box_a.max[0].max(box_b.max[0]) + margin,
         box_a.max[1].max(box_b.max[1]) + margin,
     ];
-    let columns = ((end[0] - origin[0]) / STEP).ceil() as usize + 1;
-    let rows = ((end[1] - origin[1]) / STEP).ceil() as usize + 1;
-    let at = |i: usize, j: usize| [origin[0] + i as f32 * STEP, origin[1] + j as f32 * STEP];
+    let columns = ((end[0] - origin[0]) / step).ceil() as usize + 1;
+    let rows = ((end[1] - origin[1]) / step).ceil() as usize + 1;
+    let at = |i: usize, j: usize| [origin[0] + i as f32 * step, origin[1] + j as f32 * step];
     let field: Vec<f32> = (0..rows)
         .flat_map(|j| (0..columns).map(move |i| (i, j)))
         .map(|(i, j)| {

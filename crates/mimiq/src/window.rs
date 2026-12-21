@@ -1,7 +1,8 @@
 use gpui::{
-    App, AppContext, Bounds, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
-    point, size,
+    App, AppContext, Bounds, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
+    WindowOptions, point, size,
 };
+use state::{Settings, ShortcutPressed};
 use ui::ActiveTheme;
 use views::companion::Companion;
 
@@ -43,8 +44,20 @@ pub fn open_companion(cx: &mut App) {
         cx.new(|cx| Companion::new(window, cx))
     });
     cx.spawn(async move |cx| match window.await {
-        Ok(companion) => tray::run(companion, cx).await,
+        Ok(companion) => {
+            cx.update(|cx| open_with_shortcut(companion, cx));
+            tray::run(companion, cx).await
+        }
         Err(error) => eprintln!("mimiq: could not open the companion: {error:#}"),
+    })
+    .detach();
+}
+
+fn open_with_shortcut(companion: WindowHandle<Companion>, cx: &mut App) {
+    cx.subscribe(&Settings::global(cx), move |_, _: &ShortcutPressed, cx| {
+        let _ = companion.update(cx, |companion, window, cx| {
+            companion.toggle_with_keyboard(window, cx)
+        });
     })
     .detach();
 }

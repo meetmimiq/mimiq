@@ -634,6 +634,14 @@ impl Companion {
         }
     }
 
+    /// Opens the panel, or closes it and gives the keyboard back: from the shortcut.
+    pub fn toggle_with_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.mode {
+            Mode::Open => self.close_and_return(),
+            Mode::Idle => self.open(window, cx),
+        }
+    }
+
     fn close(&mut self) {
         self.close_then(|_| {});
     }

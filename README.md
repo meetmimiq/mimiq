@@ -96,6 +96,7 @@ By default, Mimiq keeps everything. If you'd rather it forget old copies, choose
 
 Click the ⚙️ in the panel, or right-click Mimiq's icon in the system tray and choose **Settings…**
 
+- **Shortcut** that opens Mimiq from any app: <kbd>Win</kbd> + <kbd>V</kbd>, another one, or none
 - **Volume** of the companion's little sounds, or off
 - **Falls asleep after**: 10 seconds to 5 minutes, or never
 - **Keep clips for**: a day to a year, or forever
@@ -104,7 +105,9 @@ Click the ⚙️ in the panel, or right-click Mimiq's icon in the system tray an
 
 ## Keyboard shortcuts
 
-Everything works with the mouse. If your hands are on the keyboard, these help once the panel is open:
+Everything works with the mouse. If your hands are on the keyboard, <kbd>Win</kbd> + <kbd>V</kbd> opens and closes the panel from any app, in place of Windows' own clipboard history. You can choose another shortcut in the settings.
+
+Once the panel is open:
 
 | Keys | What it does |
 | --- | --- |

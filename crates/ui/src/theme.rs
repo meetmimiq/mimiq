@@ -151,7 +151,7 @@ impl Theme {
                 right_gap: px(14.),
                 taskbar_gap: px(12.),
                 row_radius: px(10.),
-                settings_window: size(px(520.), px(700.)),
+                settings_window: size(px(520.), px(768.)),
                 card_radius: px(14.),
                 control_radius: px(8.),
                 title_bar: px(40.),

@@ -7,6 +7,7 @@ use gpui::{
     Render, SharedString, Styled, Task, TitlebarOptions, Window, WindowBackgroundAppearance,
     WindowBounds, WindowControlArea, WindowHandle, WindowKind, WindowOptions, div, prelude::*, px,
 };
+use platform::Shortcut;
 use sound::{Sound, play};
 use state::{Clips, Settings};
 use ui::{ActiveTheme, ButtonStyle, Slider, SliderEvent, button, segmented, switch};
@@ -36,6 +37,7 @@ const SECTION_TITLE_SIZE: f32 = 11.;
 const SECTION_TITLE_GAP: f32 = 8.;
 const ROW_PADDING: [f32; 2] = [16., 14.];
 const ROW_GAP: f32 = 16.;
+const BUTTONS_GAP: f32 = 6.;
 const LABEL_SIZE: f32 = 13.;
 const DESCRIPTION_SIZE: f32 = 11.5;
 /// The clear button asks again, then forgets it was clicked after this long.
@@ -98,7 +100,7 @@ pub fn open(cx: &mut App) {
     };
     let window = cx.open_window(options, move |window, cx| {
         platform::set_window_icon(window, |size| crate::companion::icon(size, cx));
-        cx.new(SettingsWindow::new)
+        cx.new(|cx| SettingsWindow::new(window, cx))
     });
     cx.spawn(async move |cx| match window.await {
         Ok(handle) => cx.update(|cx| cx.set_global(OpenSettings(handle))),
@@ -124,13 +126,20 @@ pub struct SettingsWindow {
 }
 
 impl SettingsWindow {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = Settings::global(cx);
         let clips = Clips::global(cx);
         let volume = settings.read(cx).volume();
         let volume = cx.new(|_| Slider::new(volume, VOLUME_STEP).with_ticks(VOLUME_TICKS));
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         cx.observe(&clips, |_, _, cx| cx.notify()).detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.stop_recording(cx);
+            }
+        })
+        .detach();
+        cx.on_release(|this, cx| this.stop_recording(cx)).detach();
         cx.subscribe(&volume, |this, _, event: &SliderEvent, cx| match *event {
             SliderEvent::Changed(volume) => {
                 this.settings
@@ -147,6 +156,14 @@ impl SettingsWindow {
             volume,
             confirm_clear: None,
         }
+    }
+
+    fn stop_recording(&self, cx: &mut App) {
+        self.settings.update(cx, |settings, cx| {
+            if settings.is_recording_shortcut() {
+                settings.record_shortcut(false, cx);
+            }
+        });
     }
 
     fn clear_history(&mut self, cx: &mut Context<Self>) {
@@ -175,6 +192,7 @@ impl Render for SettingsWindow {
             settings.keep_history_days(),
             settings.launch_at_startup(),
         );
+        let (shortcut, recording) = (settings.shortcut(), settings.is_recording_shortcut());
         let volume = self.volume.read(cx).value();
         let count = self.clips.read(cx).in_history();
         let update = {
@@ -277,19 +295,68 @@ impl Render for SettingsWindow {
             ],
             cx,
         );
+        let shortcut_control = div()
+            .flex()
+            .flex_none()
+            .gap(px(BUTTONS_GAP))
+            .when(recording && shortcut.is_some(), |buttons| {
+                buttons.child(button(
+                    "no-shortcut",
+                    "Turn off",
+                    ButtonStyle::Normal,
+                    cx,
+                    {
+                        let update = update.clone();
+                        move |_, cx| update(cx, &|settings, cx| settings.set_shortcut(None, cx))
+                    },
+                ))
+            })
+            .child(button(
+                "shortcut",
+                match shortcut {
+                    _ if recording => "Press the keys…".to_owned(),
+                    Some(shortcut) => shortcut.to_string(),
+                    None => "Choose".to_owned(),
+                },
+                ButtonStyle::Normal,
+                cx,
+                {
+                    let update = update.clone();
+                    move |_, cx| {
+                        update(cx, &|settings, cx| settings.record_shortcut(!recording, cx))
+                    }
+                },
+            ));
         let general = section(
             "General",
-            [row(
-                "Launch at startup",
-                Some("Start Mimiq when you sign in to Windows.".into()),
-                switch("launch-at-startup", launch, cx, {
-                    let update = update.clone();
-                    move |on, _, cx| {
-                        update(cx, &|settings, cx| settings.set_launch_at_startup(on, cx))
-                    }
-                }),
-                cx,
-            )],
+            [
+                row(
+                    "Shortcut",
+                    Some(
+                        if recording {
+                            "With Win, Alt or Ctrl + Shift."
+                        } else if shortcut == Some(Shortcut::WIN_V) {
+                            "Opens Mimiq in place of Windows' clipboard."
+                        } else {
+                            "Opens Mimiq from any app."
+                        }
+                        .into(),
+                    ),
+                    shortcut_control,
+                    cx,
+                ),
+                row(
+                    "Launch at startup",
+                    Some("Start Mimiq when you sign in to Windows.".into()),
+                    switch("launch-at-startup", launch, cx, {
+                        let update = update.clone();
+                        move |on, _, cx| {
+                            update(cx, &|settings, cx| settings.set_launch_at_startup(on, cx))
+                        }
+                    }),
+                    cx,
+                ),
+            ],
             cx,
         );
 
@@ -303,10 +370,10 @@ impl Render for SettingsWindow {
             .flex()
             .flex_col()
             .gap(px(SECTION_GAP))
-            .child(sound)
+            .child(general)
             .child(companion)
-            .child(history)
-            .child(general);
+            .child(sound)
+            .child(history);
 
         div()
             .size_full()

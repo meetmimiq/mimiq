@@ -1,5 +1,6 @@
 //! OS integration: the companion's overlay window, the foreground app, the clipboard, sending
-//! a paste, dragging a clip out to another app, opening links and files.
+//! a paste, dragging a clip out to another app, opening links and files, the shortcut heard from
+//! any app.
 //! Windows only for now; on other systems every call does nothing.
 
 #[cfg(not(windows))]
@@ -7,25 +8,28 @@ mod fallback;
 #[cfg(windows)]
 mod windows;
 
+mod shortcut;
+
 #[cfg(not(windows))]
 pub use fallback::{
-    AppWindow, Overlay, PasteKey, Tray, add_bitmap_to_clipboard, clipboard_is_private,
-    clipboard_page, clipboard_sequence, clipboard_source, drag_out, file_icon, launches_at_startup,
-    longest_readable_side, open, primary_button_down, read_text, reveal, send_paste,
-    set_launch_at_startup, set_window_icon, write_files_to_clipboard,
+    AppWindow, Overlay, PasteKey, ShortcutKeys, Tray, add_bitmap_to_clipboard,
+    clipboard_is_private, clipboard_page, clipboard_sequence, clipboard_source, drag_out,
+    file_icon, launches_at_startup, longest_readable_side, open, primary_button_down, read_text,
+    reveal, send_paste, set_launch_at_startup, set_window_icon, write_files_to_clipboard,
 };
 
 #[cfg(windows)]
-use crate::windows::app_icon;
-#[cfg(windows)]
 pub use crate::windows::{
-    AppWindow, Overlay, PasteKey, Tray, add_bitmap_to_clipboard, clipboard_is_private,
-    clipboard_page, clipboard_sequence, clipboard_source, drag_out, file_icon, launches_at_startup,
-    longest_readable_side, open, primary_button_down, read_text, reveal, send_paste,
-    set_launch_at_startup, set_window_icon, write_files_to_clipboard,
+    AppWindow, Overlay, PasteKey, ShortcutKeys, Tray, add_bitmap_to_clipboard,
+    clipboard_is_private, clipboard_page, clipboard_sequence, clipboard_source, drag_out,
+    file_icon, launches_at_startup, longest_readable_side, open, primary_button_down, read_text,
+    reveal, send_paste, set_launch_at_startup, set_window_icon, write_files_to_clipboard,
 };
+#[cfg(windows)]
+use crate::windows::{app_icon, key_name};
 #[cfg(not(windows))]
-use fallback::app_icon;
+use fallback::{app_icon, key_name};
+pub use shortcut::{Shortcut, ShortcutEvent};
 
 /// What a clip dragged out to another app gives it.
 #[derive(Clone, PartialEq, Eq, Debug)]

@@ -45,6 +45,7 @@ crates/
   platform/    OS integration: the overlay window (click-through, no activation, moved,
                hidden), the tray and window icons, launch at startup, the foreground app and
                whether it is full screen, the clipboard, sending a paste, dragging a clip out,
+               the shortcut heard from any app (a keyboard hook: Windows keeps Win+V for itself),
                reading the text in an image
                (Win32 in src/windows/, no-ops elsewhere)
 ```

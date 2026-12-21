@@ -117,6 +117,25 @@ impl PasteKey {
     pub fn arm(&self, _armed: bool) {}
 }
 
+pub struct ShortcutKeys;
+
+impl ShortcutKeys {
+    pub fn new() -> Option<(
+        Self,
+        futures::channel::mpsc::UnboundedReceiver<crate::ShortcutEvent>,
+    )> {
+        None
+    }
+
+    pub fn set(&self, _shortcut: Option<crate::Shortcut>) {}
+
+    pub fn record(&self, _recording: bool) {}
+}
+
+pub fn key_name(key: u16) -> String {
+    format!("Key {key}")
+}
+
 pub struct Tray;
 
 impl Tray {

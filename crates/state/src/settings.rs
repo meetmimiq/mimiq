@@ -1,6 +1,8 @@
 //! The user's settings: saved in the database, and applied by whoever observes them.
 
-use gpui::{App, AppContext, Context, Entity, Global};
+use futures::StreamExt;
+use gpui::{App, AppContext, Context, Entity, EventEmitter, Global};
+use platform::{Shortcut, ShortcutEvent, ShortcutKeys};
 use storage::Store;
 
 const VOLUME: &str = "volume";
@@ -9,6 +11,8 @@ const KEEP_HISTORY_DAYS: &str = "keep_history_days";
 const CLIPS_VIEW: &str = "clips_view";
 const GRID: &str = "grid";
 const LIST: &str = "list";
+const SHORTCUT: &str = "shortcut";
+const NO_SHORTCUT: &str = "none";
 const FOREVER: &str = "forever";
 const NEVER: &str = "never";
 
@@ -29,14 +33,27 @@ pub struct Settings {
     keep_history_days: Option<u32>,
     launch_at_startup: bool,
     clips_view: ClipsView,
+    shortcut: Option<Shortcut>,
+    recording_shortcut: bool,
+    /// `None` when Windows did not let the app hear the keyboard.
+    shortcut_keys: Option<ShortcutKeys>,
 }
+
+/// The shortcut was pressed, in any app.
+pub struct ShortcutPressed;
+
+impl EventEmitter<ShortcutPressed> for Settings {}
 
 struct GlobalSettings(Entity<Settings>);
 
 impl Global for GlobalSettings {}
 
 pub(crate) fn init(cx: &mut App) -> Entity<Settings> {
-    let settings = cx.new(|_| Settings::load(crate::open_store()));
+    let settings = cx.new(|cx| {
+        let mut settings = Settings::load(crate::open_store());
+        settings.listen_to_shortcut(cx);
+        settings
+    });
     cx.set_global(GlobalSettings(settings.clone()));
     settings
 }
@@ -69,8 +86,40 @@ impl Settings {
                 Some(value) if value == GRID => ClipsView::Grid,
                 _ => ClipsView::List,
             },
+            shortcut: match read(SHORTCUT) {
+                Some(value) if value == NO_SHORTCUT => None,
+                value => Some(
+                    value
+                        .and_then(|value| Shortcut::read(&value))
+                        .unwrap_or(Shortcut::WIN_V),
+                ),
+            },
+            recording_shortcut: false,
+            shortcut_keys: None,
             store,
         }
+    }
+
+    fn listen_to_shortcut(&mut self, cx: &mut Context<Self>) {
+        let Some((keys, mut events)) = ShortcutKeys::new() else {
+            eprintln!("mimiq: the shortcut could not be listened to");
+            return;
+        };
+        keys.set(self.shortcut);
+        self.shortcut_keys = Some(keys);
+        cx.spawn(async move |this, cx| {
+            while let Some(event) = events.next().await {
+                let heard = this.update(cx, |this, cx| match event {
+                    ShortcutEvent::Pressed => cx.emit(ShortcutPressed),
+                    ShortcutEvent::Recorded(None) => this.record_shortcut(false, cx),
+                    ShortcutEvent::Recorded(shortcut) => this.set_shortcut(shortcut, cx),
+                });
+                if heard.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     /// From 0 (muted) to 1.
@@ -96,6 +145,34 @@ impl Settings {
 
     pub fn clips_view(&self) -> ClipsView {
         self.clips_view
+    }
+
+    /// What opens the panel from any app, if anything does.
+    pub fn shortcut(&self) -> Option<Shortcut> {
+        self.shortcut
+    }
+
+    /// The next shortcut pressed in the app's own window becomes the one to use.
+    pub fn is_recording_shortcut(&self) -> bool {
+        self.recording_shortcut
+    }
+
+    pub fn record_shortcut(&mut self, recording: bool, cx: &mut Context<Self>) {
+        self.recording_shortcut = recording;
+        if let Some(keys) = &self.shortcut_keys {
+            keys.record(recording);
+        }
+        cx.notify();
+    }
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>, cx: &mut Context<Self>) {
+        self.shortcut = shortcut;
+        if let Some(keys) = &self.shortcut_keys {
+            keys.set(shortcut);
+        }
+        self.record_shortcut(false, cx);
+        let value = shortcut.map_or_else(|| NO_SHORTCUT.to_owned(), Shortcut::saved);
+        self.save(SHORTCUT, &value, cx);
     }
 
     pub fn set_volume(&mut self, volume: f32, cx: &mut Context<Self>) {

@@ -21,7 +21,7 @@ Times are in milliseconds from the start of the action. A sound with several bea
 | `open`, `close` | The morph into the panel, and back |
 | `tick` | Another tab, a filter, list or grid, a clip taken out of the paste order. With the wheel over the companion: a note lower for each older clip |
 | `expand`, `collapse` | A clip's details come over the list, and leave. `collapse` also ends the year in review |
-| `peel` | A clip picked up to be dragged |
+| `peel` | A clip or a tab picked up to be dragged |
 | `sort` | A clip or a tab dropped at its new place |
 | **The clips** | |
 | `copy` | The drop splats (≈ 435), and bursts into two eyes 60 later. Down to 0.82× for a heavy clip. Also the sample of the volume setting |

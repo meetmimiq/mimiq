@@ -121,6 +121,7 @@ impl Companion {
         });
         drop(tabs);
         self.close_menu();
+        play(Sound::Peel);
     }
 
     /// Slides the dragged tab with the cursor and parts the others where it would go, scrolls

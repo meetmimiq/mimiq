@@ -235,7 +235,7 @@ impl Render for SettingsWindow {
             [
                 stacked_row(
                     "Keep clips for",
-                    "Since their last copy. Favorites are always kept.",
+                    "Since their last copy. Collections are always kept.",
                     keep_choice,
                     cx,
                 ),
@@ -243,9 +243,9 @@ impl Render for SettingsWindow {
                     "Clear history",
                     Some(
                         if count == 1 {
-                            "1 clip. Favorites stay.".to_owned()
+                            "1 clip. Collections stay.".to_owned()
                         } else {
-                            format!("{count} clips. Favorites stay.")
+                            format!("{count} clips. Collections stay.")
                         }
                         .into(),
                     ),

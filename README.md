@@ -99,7 +99,7 @@ Click the ⚙️ in the panel, or right-click Mimiq's icon in the system tray an
 - **Volume** of the companion's little sounds, or off
 - **Falls asleep after**: 10 seconds to 5 minutes, or never
 - **Keep clips for**: a day to a year, or forever
-- **Clear history**: erases every clip except your favorites and collections
+- **Clear history**: empties the history, your favorites and collections stay
 - **Launch at startup**: start Mimiq when you sign in to Windows
 
 ## Keyboard shortcuts

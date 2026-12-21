@@ -764,6 +764,14 @@ impl Store {
         self.delete_unkept()
     }
 
+    /// Takes every clip out of the history: only those in a collection are left, there.
+    pub fn clear_history(&self) -> rusqlite::Result<()> {
+        let transaction = self.connection.unchecked_transaction()?;
+        transaction.execute("UPDATE clips SET in_history = 0 WHERE in_history = 1", [])?;
+        self.delete_unkept()?;
+        transaction.commit()
+    }
+
     /// Renames a collection. Whether the name was free: two collections never share one,
     /// whatever its case.
     pub fn rename_collection(
@@ -1430,6 +1438,28 @@ mod tests {
 
         store.forget_before(i64::MAX).unwrap();
         assert_eq!(store.image(first.clip.id).unwrap(), None);
+    }
+
+    #[test]
+    fn clearing_empties_the_history_and_keeps_the_collections() {
+        let store = Store::in_memory().unwrap();
+        let work = store.create_collection("Work", 0).unwrap();
+        let loose = store.record("loose", None, 1).unwrap().clip;
+        let favorite = store.record("favorite", None, 2).unwrap().clip;
+        let filed = store.record("filed", None, 3).unwrap().clip;
+        store.set_favorite(favorite.id, true, 4).unwrap();
+        store.add_to_collection(work, filed.id, 5).unwrap();
+
+        store.clear_history().unwrap();
+        assert_eq!(store.count().unwrap(), 0);
+        assert!(store.recent(0..10).unwrap().is_empty());
+        assert!(store.get(loose.id).unwrap().is_none());
+        assert_eq!(store.collection_count(CollectionId::FAVORITES).unwrap(), 1);
+        assert_eq!(store.collection_count(work).unwrap(), 1);
+
+        let again = store.record("filed", None, 6).unwrap().clip;
+        assert_eq!(again.id, filed.id);
+        assert_eq!(store.count().unwrap(), 1);
     }
 
     #[test]

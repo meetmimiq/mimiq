@@ -586,9 +586,9 @@ impl Clips {
         cx.notify();
     }
 
-    /// Deletes every clip but those in a collection.
+    /// Empties the history: the clips in a collection stay there.
     pub fn clear_history(&mut self, cx: &mut Context<Self>) {
-        self.log(self.store.forget_before(i64::MAX));
+        self.log(self.store.clear_history());
         self.reload(cx);
         cx.notify();
     }

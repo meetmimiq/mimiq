@@ -24,6 +24,8 @@ const CAPTION_GLYPH_SIZE: f32 = 10.;
 const MINIMIZE_GLYPH: &str = "\u{E921}";
 const CLOSE_GLYPH: &str = "\u{E8BB}";
 const PADDING: f32 = 24.;
+/// Left above and under the window on a display too short for all of it.
+const WINDOW_MARGIN: f32 = 16.;
 const VALUE_SIZE: f32 = 13.;
 const SLIDER_GAP: f32 = 10.;
 /// The volume moves by 1%, with a tick on the track every 5%.
@@ -69,13 +71,18 @@ pub fn open(cx: &mut App) {
     {
         return;
     }
-    let theme = *cx.theme();
+    let mut window_size = cx.theme().metrics.settings_window;
+    let bounds = match cx.primary_display().map(|display| display.visible_bounds()) {
+        Some(work_area) => {
+            window_size.height = window_size
+                .height
+                .min(work_area.size.height - px(2. * WINDOW_MARGIN));
+            Bounds::centered_at(work_area.center(), window_size)
+        }
+        None => Bounds::centered(None, window_size, cx),
+    };
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            theme.metrics.settings_window,
-            cx,
-        ))),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
         // The window draws its own title bar, the system's would clash with it.
         titlebar: Some(TitlebarOptions {
             title: Some(WINDOW_TITLE.into()),

@@ -73,6 +73,7 @@ pub struct Metrics {
     /// From the companion's window to the taskbar.
     pub taskbar_gap: Pixels,
     pub row_radius: Pixels,
+    /// As tall as its content, on a display with room for it.
     pub settings_window: Size<Pixels>,
     pub card_radius: Pixels,
     pub control_radius: Pixels,
@@ -150,7 +151,7 @@ impl Theme {
                 right_gap: px(14.),
                 taskbar_gap: px(12.),
                 row_radius: px(10.),
-                settings_window: size(px(520.), px(640.)),
+                settings_window: size(px(520.), px(700.)),
                 card_radius: px(14.),
                 control_radius: px(8.),
                 title_bar: px(40.),

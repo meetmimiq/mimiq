@@ -1421,7 +1421,7 @@ impl Companion {
             return;
         };
         if extra == Extra::CopyText {
-            if let Some(text) = clip.image.and_then(|image| image.text) {
+            if let Some(text) = clip.read_text {
                 self.copy_image_text(id, text, cx);
             }
             return;

@@ -126,8 +126,10 @@ impl Excerpt {
     fn new(query: &str, clip: &Clip) -> Self {
         let words = Words::new(query);
         let name = panel::name(clip);
-        let searched = match (clip.kind, &clip.image) {
-            (Kind::Image, Some(image)) => image.text.as_deref().unwrap_or_default(),
+        let read = clip.read_text.as_deref().unwrap_or_default();
+        let searched = match clip.kind {
+            Kind::Image => read,
+            Kind::Files => &format!("{}\n{read}", clip.content),
             _ => &clip.content,
         };
         let best = best_line(&words, searched);
@@ -240,9 +242,9 @@ pub struct Excerpts(RefCell<Cache>);
 #[derive(Default)]
 struct Cache {
     query: String,
-    /// By when the clip was copied too, as a new one may take a deleted one's place, and by
-    /// whether its image's text was read.
-    excerpts: HashMap<(ClipId, i64, bool), Rc<Excerpt>>,
+    /// By when the clip was copied too, as a new one may take a deleted one's place, and by the
+    /// length of the text read in its images, which comes later.
+    excerpts: HashMap<(ClipId, i64, Option<usize>), Rc<Excerpt>>,
 }
 
 impl Excerpts {
@@ -258,10 +260,7 @@ impl Excerpts {
                 ..Default::default()
             };
         }
-        let read = clip
-            .image
-            .as_ref()
-            .is_some_and(|image| image.text.is_some());
+        let read = clip.read_text.as_ref().map(String::len);
         let excerpt = cache
             .excerpts
             .entry((clip.id, clip.copied_at, read))

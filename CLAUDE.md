@@ -33,8 +33,8 @@ crates/
   mimiq/       binary: main, opens the companion's window
   views/       the companion, the clips panel it morphs into, and the settings window
   state/       GPUI entities shared by the views: the clips, kept in step with the clipboard,
-               with their links' favicons fetched from the sites (ureq) and their images' text
-               read in the background, the milestones, and the settings
+               with their links' favicons fetched from the sites (ureq) and the text of their
+               images and image files read in the background, the milestones, and the settings
   storage/     SQLite (no GPUI): schema and migrations, clips, copied images (PNG, thumbnail
                and the text read in them),
                favicons (per host), collections (Favorites is the first), settings, kind detection

@@ -235,15 +235,14 @@ pub enum LinkPreview {
 }
 
 impl Details {
-    /// Takes the image's text from the `shown` clips if it was read since the details opened.
+    /// Takes the text read in the clip's images from the `shown` clips if it was since the
+    /// details opened.
     pub fn follow(&mut self, shown: &[Clip]) {
-        if let Some(image) = &mut self.clip.image
-            && image.text.is_none()
-        {
-            image.text = shown
+        if self.clip.read_text.is_none() {
+            self.clip.read_text = shown
                 .iter()
                 .find(|clip| clip.id == self.clip.id)
-                .and_then(|clip| clip.image.as_ref()?.text.clone());
+                .and_then(|clip| clip.read_text.clone());
         }
     }
 
@@ -648,7 +647,7 @@ fn growing_preview(
 /// What is done with a clip besides copying and pasting it, as its kind allows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Extra {
-    /// The text read in an image.
+    /// The text read in an image, or in a single image file.
     CopyText,
     /// A link in the browser, an image or a file with its app.
     Open,
@@ -691,11 +690,8 @@ fn extras(details: &Details) -> impl Iterator<Item = Extra> + use<> {
         Kind::Files => (there && details.files.len() == 1, there),
         Kind::Text | Kind::Code | Kind::Color => (false, false),
     };
-    let has_text = clip
-        .image
-        .as_ref()
-        .and_then(|image| image.text.as_ref())
-        .is_some_and(|text| !text.is_empty());
+    let has_text =
+        details.files.len() <= 1 && clip.read_text.as_ref().is_some_and(|text| !text.is_empty());
     [
         (Extra::CopyText, has_text),
         (Extra::Open, open),

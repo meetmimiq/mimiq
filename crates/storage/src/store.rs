@@ -5,11 +5,11 @@ use std::sync::Arc;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use crate::{Kind, Picture, are_image_files, search};
+use crate::{Kind, Picture, are_image_files, is_image_file, search};
 
 /// Run in order, once each: `user_version` counts those that ran. Append only, never edit or
 /// reorder one.
-const MIGRATIONS: [&str; 18] = [
+const MIGRATIONS: [&str; 19] = [
     "
     CREATE TABLE clips (
         id INTEGER PRIMARY KEY,
@@ -160,6 +160,12 @@ const MIGRATIONS: [&str; 18] = [
     "
     ALTER TABLE images DROP COLUMN thumbnail_version;
 ",
+    // The text read in the image files copied, and the copy it was read for: copied again,
+    // they may have changed. NULL: not read yet.
+    "
+    ALTER TABLE clips ADD COLUMN files_text TEXT;
+    ALTER TABLE clips ADD COLUMN files_read_at INTEGER;
+",
 ];
 
 /// Clips with their image's thumbnail, if they hold one, and their source app's icon.
@@ -167,7 +173,7 @@ macro_rules! select_clips {
     ($($rest:literal)?) => {
         concat!(
             "SELECT clips.*, images.thumbnail, images.width, images.height,
-                 images.text AS image_text,
+                 COALESCE(images.text, clips.files_text) AS read_text,
                  EXISTS (
                      SELECT 1 FROM collection_clips AS favorites
                      WHERE favorites.clip_id = clips.id AND favorites.collection_id = 1
@@ -221,6 +227,9 @@ pub struct Clip {
     /// In the Favorites collection.
     pub favorite: bool,
     pub image: Option<ClipImage>,
+    /// The text in its image, or in the image files copied: empty when there is none, `None`
+    /// until it is read.
+    pub read_text: Option<String>,
     /// A link's site icon, as PNG, once it was fetched.
     pub favicon: Option<Arc<[u8]>>,
     /// What its content looks like, small and as PNG, once it was drawn: the first image among
@@ -264,8 +273,6 @@ pub struct ClipImage {
     pub thumbnail: Arc<[u8]>,
     pub width: u32,
     pub height: u32,
-    /// The text in it: empty when it has none, `None` until it is read.
-    pub text: Option<String>,
 }
 
 impl Clip {
@@ -283,10 +290,10 @@ impl Clip {
                     thumbnail: thumbnail.into(),
                     width: row.get("width")?,
                     height: row.get("height")?,
-                    text: row.get("image_text")?,
                 }),
                 None => None,
             },
+            read_text: row.get("read_text")?,
             favicon: None,
             preview: None,
             file_icon: None,
@@ -303,6 +310,15 @@ pub struct SavedLinkPage {
     pub image: Option<Vec<u8>>,
     /// When it was last looked at, in Unix milliseconds.
     pub checked_at: i64,
+}
+
+/// A clip's image files whose text is still to be read.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct UnreadFiles {
+    pub id: ClipId,
+    /// The copy they are read for: copied again meanwhile, they are read again.
+    pub copied_at: i64,
+    pub images: Vec<PathBuf>,
 }
 
 /// What recording a copy did.
@@ -506,6 +522,40 @@ impl Store {
         Ok(())
     }
 
+    /// The latest image files whose text was not read since they were copied.
+    pub fn unread_files(&self) -> rusqlite::Result<Option<UnreadFiles>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id, copied_at, content FROM clips
+             WHERE kind = 'files' AND files_read_at IS NOT copied_at ORDER BY copied_at DESC",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let images: Vec<_> = Kind::paths(&row.get::<_, String>(2)?)
+                .filter(|path| is_image_file(path))
+                .map(PathBuf::from)
+                .collect();
+            if !images.is_empty() {
+                return Ok(Some(UnreadFiles {
+                    id: ClipId(row.get(0)?),
+                    copied_at: row.get(1)?,
+                    images,
+                }));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Saves the text read in image files, empty when they have none. `None` if no file could
+    /// be read: what was read in them before is kept.
+    pub fn set_files_text(&self, files: &UnreadFiles, text: Option<&str>) -> rusqlite::Result<()> {
+        self.connection.execute(
+            "UPDATE clips SET files_text = COALESCE(?3, files_text), files_read_at = ?2
+             WHERE id = ?1",
+            params![files.id.0, files.copied_at, text],
+        )?;
+        Ok(())
+    }
+
     fn insert(
         &self,
         kind: Kind,
@@ -552,7 +602,8 @@ impl Store {
     /// The history's clips copied from `source` and of this `kind`, when there are, whose text,
     /// source app or source site hold every word of `query`, whatever their case and accents,
     /// newest first: only these `rows` of them. Images match on the word "image" and on the text
-    /// read in them. Image files are of both kinds, images and files.
+    /// read in them, image files on their path and that text. Image files are of both kinds,
+    /// images and files.
     pub fn search(
         &self,
         query: &str,
@@ -568,7 +619,11 @@ impl Store {
                     OR (?6 = 'image' AND clips.kind = 'files' AND are_image_files(content)))
                 AND has_words(
                     ?1,
-                    CASE kind WHEN 'image' THEN 'image ' || COALESCE(images.text, '') ELSE content END,
+                    CASE kind
+                        WHEN 'image' THEN 'image ' || COALESCE(images.text, '')
+                        WHEN 'files' THEN content || char(10) || COALESCE(files_text, '')
+                        ELSE content
+                    END,
                     source_app,
                     site_of(source_page)
                 )
@@ -673,7 +728,11 @@ impl Store {
                     OR (?7 = 'image' AND clips.kind = 'files' AND are_image_files(content)))
                 AND has_words(
                     ?2,
-                    CASE kind WHEN 'image' THEN 'image ' || COALESCE(images.text, '') ELSE content END,
+                    CASE kind
+                        WHEN 'image' THEN 'image ' || COALESCE(images.text, '')
+                        WHEN 'files' THEN content || char(10) || COALESCE(files_text, '')
+                        ELSE content
+                    END,
                     source_app,
                     site_of(source_page)
                 )
@@ -1066,6 +1125,50 @@ mod tests {
         store.record_image(&picture("new"), None, 3).unwrap();
         assert_eq!(store.unread_image().unwrap(), None);
         assert_eq!(found("creme"), [new]);
+    }
+
+    #[test]
+    fn image_files_are_found_by_the_text_read_in_them() {
+        let store = Store::in_memory().unwrap();
+        let copy = |paths: &[&str], at| {
+            let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
+            store.record_files(&paths, None, at).unwrap().clip.id
+        };
+        let photo = copy(&["C:\\IMG_1.jpg"], 1);
+        let mixed = copy(&["C:\\notes.txt", "C:\\scan.png"], 2);
+        copy(&["C:\\notes.txt"], 3);
+        let unread = |id, copied_at, image: &str| {
+            Some(UnreadFiles {
+                id,
+                copied_at,
+                images: vec![image.into()],
+            })
+        };
+        let next = store.unread_files().unwrap();
+        assert_eq!(next, unread(mixed, 2, "C:\\scan.png"));
+        store
+            .set_files_text(&next.unwrap(), Some("Café crème"))
+            .unwrap();
+        let next = store.unread_files().unwrap();
+        assert_eq!(next, unread(photo, 1, "C:\\IMG_1.jpg"));
+        store.set_files_text(&next.unwrap(), None).unwrap();
+        assert_eq!(store.unread_files().unwrap(), None);
+
+        let found = |query| -> Vec<_> {
+            let clips = store.search(query, None, None, 0..10).unwrap();
+            clips.iter().map(|clip| clip.id).collect()
+        };
+        assert_eq!(found("cafe notes"), [mixed]);
+        assert_eq!(found("img_1"), [photo]);
+
+        // Copied again, they are read again. Gone since, what was read in them is kept.
+        copy(&["C:\\notes.txt", "C:\\scan.png"], 4);
+        let next = store.unread_files().unwrap();
+        assert_eq!(next, unread(mixed, 4, "C:\\scan.png"));
+        assert_eq!(found("creme"), [mixed]);
+        store.set_files_text(&next.unwrap(), None).unwrap();
+        assert_eq!(found("creme"), [mixed]);
+        assert_eq!(store.unread_files().unwrap(), None);
     }
 
     #[test]

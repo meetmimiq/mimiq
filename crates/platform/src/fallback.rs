@@ -161,6 +161,10 @@ pub fn set_launch_at_startup(_launch: bool) -> bool {
 
 pub fn set_window_icon(_window: &Window, _pixels: impl Fn(u32) -> Vec<u8>) {}
 
+pub fn is_on_disk(path: &std::path::Path) -> bool {
+    path.exists()
+}
+
 pub fn longest_readable_side() -> Option<u32> {
     None
 }

@@ -14,16 +14,18 @@ mod shortcut;
 pub use fallback::{
     AppWindow, Overlay, PasteKey, ShortcutKeys, Tray, add_bitmap_to_clipboard,
     clipboard_is_private, clipboard_page, clipboard_sequence, clipboard_source, drag_out,
-    file_icon, launches_at_startup, longest_readable_side, open, primary_button_down, read_text,
-    reveal, send_paste, set_launch_at_startup, set_window_icon, write_files_to_clipboard,
+    file_icon, is_on_disk, launches_at_startup, longest_readable_side, open, primary_button_down,
+    read_text, reveal, send_paste, set_launch_at_startup, set_window_icon,
+    write_files_to_clipboard,
 };
 
 #[cfg(windows)]
 pub use crate::windows::{
     AppWindow, Overlay, PasteKey, ShortcutKeys, Tray, add_bitmap_to_clipboard,
     clipboard_is_private, clipboard_page, clipboard_sequence, clipboard_source, drag_out,
-    file_icon, launches_at_startup, longest_readable_side, open, primary_button_down, read_text,
-    reveal, send_paste, set_launch_at_startup, set_window_icon, write_files_to_clipboard,
+    file_icon, is_on_disk, launches_at_startup, longest_readable_side, open, primary_button_down,
+    read_text, reveal, send_paste, set_launch_at_startup, set_window_icon,
+    write_files_to_clipboard,
 };
 #[cfg(windows)]
 use crate::windows::{app_icon, key_name};

@@ -1,12 +1,25 @@
 use std::ffi::OsStr;
+use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 
+use windows::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     ILCreateFromPathW, ILFindLastID, ILFree, SHOpenFolderAndSelectItems, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, SW_SHOWNORMAL};
 use windows::core::{HSTRING, w};
+
+/// Whether a file is there with its content: one that OneDrive keeps in the cloud is downloaded
+/// as soon as it is read.
+pub fn is_on_disk(path: &Path) -> bool {
+    let elsewhere = FILE_ATTRIBUTE_OFFLINE
+        | FILE_ATTRIBUTE_RECALL_ON_OPEN
+        | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+    std::fs::metadata(path).is_ok_and(|file| file.file_attributes() & elsewhere.0 == 0)
+}
 
 /// Opens a web address in the browser, or a file with its app: whether it opened.
 pub fn open(target: &OsStr) -> bool {
@@ -70,5 +83,27 @@ impl Drop for Pidl<'_> {
         if !self.id.is_null() {
             unsafe { ILFree(Some(self.id)) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, SetFileAttributesW};
+
+    use super::*;
+
+    #[test]
+    fn a_file_kept_in_the_cloud_is_not_on_the_disk() {
+        let file = std::env::temp_dir().join(format!("mimiq-cloud-{}.png", std::process::id()));
+        std::fs::write(&file, "content").unwrap();
+        let mark = |attributes| unsafe {
+            SetFileAttributesW(&HSTRING::from(file.as_os_str()), attributes).unwrap();
+        };
+        assert!(is_on_disk(&file));
+        mark(FILE_ATTRIBUTE_OFFLINE);
+        assert!(!is_on_disk(&file));
+        mark(FILE_ATTRIBUTE_NORMAL);
+        std::fs::remove_file(&file).unwrap();
+        assert!(!is_on_disk(&file));
     }
 }

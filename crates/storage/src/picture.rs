@@ -29,6 +29,8 @@ const JPEG_QUALITY: u8 = 85;
 const MAX_FILE_PIXELS: u64 = 150_000_000;
 /// A drawing's largest side in its thumbnail: it keeps a margin from the tile's edges.
 const DRAWING: u32 = 192;
+/// An SVG file is drawn at its own size for its text to be read, but no larger than this.
+const SVG_PAGE: u32 = 4_000;
 /// Longer SVG code, in bytes, stays code.
 const MAX_SVG_CODE: usize = 1_000_000;
 
@@ -124,6 +126,11 @@ pub fn file_thumbnail(path: &Path) -> Option<Vec<u8>> {
     if is_svg(path) {
         return svg_thumbnail(&std::fs::read_to_string(path).ok()?);
     }
+    thumbnail(&open(path)?.into_rgba8())
+}
+
+/// An image file, the right way up.
+fn open(path: &Path) -> Option<DynamicImage> {
     let mut decoder = ImageReader::open(path)
         .ok()?
         .with_guessed_format()
@@ -140,7 +147,7 @@ pub fn file_thumbnail(path: &Path) -> Option<Vec<u8>> {
     if let Some(orientation) = orientation {
         image.apply_orientation(orientation);
     }
-    thumbnail(&image.into_rgba8())
+    Some(image)
 }
 
 /// The image a page shows when it is shared (`og:image`): JPEG, or PNG where it is
@@ -241,17 +248,21 @@ pub fn svg_thumbnail(code: &str) -> Option<Vec<u8>> {
 
 /// SVG code drawn at its thumbnail's size, unless nothing shows.
 fn drawing(code: &str) -> Option<RgbaImage> {
-    let mut options = svg_options();
-    if code.contains("<text") {
-        options.fontdb_mut().load_system_fonts();
-    }
-    let tree = usvg::Tree::from_str(&with_namespaces(code.trim()), &options).ok()?;
+    let tree = svg_tree(code)?;
     let size = tree.size();
     let drawing = draw(&tree, DRAWING as f32 / size.width().max(size.height()))?;
     drawing
         .pixels()
         .any(|pixel| pixel[3] > 0)
         .then(|| lighten(drawing))
+}
+
+fn svg_tree(code: &str) -> Option<usvg::Tree> {
+    let mut options = svg_options();
+    if code.contains("<text") {
+        options.fontdb_mut().load_system_fonts();
+    }
+    usvg::Tree::from_str(&with_namespaces(code.trim()), &options).ok()
 }
 
 /// The namespaces an SVG needs on its own, which it goes without inside a web page.
@@ -349,21 +360,39 @@ pub fn pixels(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 /// A PNG's size and gray levels, row by row from the top, shrunk to `longest` on its longest
 /// side. What is see-through shows as on a white page.
 pub fn gray_pixels(png: &[u8], longest: u32) -> Option<(u32, u32, Vec<u8>)> {
-    let mut rgba = image::load_from_memory_with_format(png, ImageFormat::Png)
-        .ok()?
-        .into_rgba8();
-    for pixel in rgba.pixels_mut().filter(|pixel| pixel[3] < u8::MAX) {
-        let [r, g, b, a] = pixel.0.map(u32::from);
-        let on_white = |level: u32| ((level * a + 255 * (255 - a)) / 255) as u8;
-        pixel.0 = [on_white(r), on_white(g), on_white(b), u8::MAX];
+    let image = image::load_from_memory_with_format(png, ImageFormat::Png).ok()?;
+    Some(gray(image, longest))
+}
+
+/// An image file's, as [`gray_pixels`] gives a PNG's.
+pub fn file_gray_pixels(path: &Path, longest: u32) -> Option<(u32, u32, Vec<u8>)> {
+    let image = if is_svg(path) {
+        let tree = svg_tree(&std::fs::read_to_string(path).ok()?)?;
+        let size = tree.size();
+        let scale = SVG_PAGE as f32 / size.width().max(size.height());
+        draw(&tree, scale.min(1.))?.into()
+    } else {
+        open(path)?
+    };
+    Some(gray(image, longest))
+}
+
+fn gray(mut image: DynamicImage, longest: u32) -> (u32, u32, Vec<u8>) {
+    if image.color().has_alpha() {
+        let mut rgba = image.into_rgba8();
+        for pixel in rgba.pixels_mut().filter(|pixel| pixel[3] < u8::MAX) {
+            let [r, g, b, a] = pixel.0.map(u32::from);
+            let on_white = |level: u32| ((level * a + 255 * (255 - a)) / 255) as u8;
+            pixel.0 = [on_white(r), on_white(g), on_white(b), u8::MAX];
+        }
+        image = rgba.into();
     }
-    let mut image = DynamicImage::ImageRgba8(rgba);
     if image.width().max(image.height()) > longest {
         image = image.resize(longest, longest, FilterType::Triangle);
     }
     let gray = image.into_luma8();
     let (width, height) = gray.dimensions();
-    Some((width, height, gray.into_raw()))
+    (width, height, gray.into_raw())
 }
 
 fn jpeg(rgba: RgbaImage) -> Option<Vec<u8>> {

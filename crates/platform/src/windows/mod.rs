@@ -26,7 +26,7 @@ pub use ocr::{longest_readable_side, read_text};
 pub use overlay::Overlay;
 pub use paste::send_paste;
 pub use paste_key::PasteKey;
-pub use shell::{open, reveal};
+pub use shell::{is_on_disk, open, reveal};
 pub use shortcut_keys::{ShortcutKeys, key_name};
 pub use startup::{launches_at_startup, set_launch_at_startup};
 pub use tray::Tray;

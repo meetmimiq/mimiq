@@ -55,7 +55,7 @@ impl Companion {
         self.say_copied(id, i);
     }
 
-    /// Copies the text read in an image clip: a copy of its own, made in Mimiq.
+    /// Copies the text read in a clip's image: a copy of its own, made in Mimiq.
     pub(super) fn copy_image_text(&mut self, id: ClipId, text: String, cx: &mut Context<Self>) {
         self.clips.update(cx, |clips, cx| clips.copy_text(text, cx));
         self.say_copied(id, 0);

@@ -314,6 +314,7 @@ impl Clips {
         if added {
             self.reload(cx);
             cx.notify();
+            self.read_image_texts(cx);
         }
         added
     }
@@ -647,6 +648,7 @@ impl Clips {
                 .store
                 .record_files(files.paths(), source.as_deref(), now());
             self.recorded(recorded, page, cx);
+            self.read_image_texts(cx);
         } else if let Some(text) = item.text().filter(|text| !text.trim().is_empty()) {
             let recorded = self.store.record(&text, source.as_deref(), now());
             self.recorded(recorded, page, cx);

@@ -53,6 +53,14 @@ impl Spring {
         self.velocity = 0.;
     }
 
+    /// Stops the value at `max`, still bound for its target.
+    pub fn limit(&mut self, max: f32) {
+        if self.value > max {
+            self.value = max;
+            self.velocity = self.velocity.min(0.);
+        }
+    }
+
     pub fn kick(&mut self, velocity: f32) {
         self.velocity += velocity;
     }

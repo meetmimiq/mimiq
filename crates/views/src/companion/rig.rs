@@ -410,6 +410,8 @@ pub struct Rig {
     /// How far the text of a clip's details is scrolled down in its box, in pixels.
     pub text_scroll: Spring,
     pub text_scrollbar: Spring,
+    /// From 0 (folded) to 1 (unfolded): the text read in the image of a clip's details.
+    pub read_text: Spring,
     pub plus_one: PlusOne,
     pub swell: Swell,
     /// From 0 (the + button) to 1 (the field where a new collection's name is typed).
@@ -477,6 +479,7 @@ impl Rig {
             details_scroll: spring(0., motion::GLIDE),
             text_scroll: spring(0., motion::GLIDE),
             text_scrollbar: spring(0., motion::QUICK),
+            read_text: spring(0., motion::SLIDE),
             swell: Swell {
                 tab: None,
                 grow: spring(0., motion::POP),
@@ -573,6 +576,7 @@ impl Rig {
             &mut self.details_scroll,
             &mut self.text_scroll,
             &mut self.text_scrollbar,
+            &mut self.read_text,
             &mut self.swell.grow,
             &mut self.plus_one.y,
             &mut self.plus_one.scale,

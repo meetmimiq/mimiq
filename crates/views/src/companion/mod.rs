@@ -53,7 +53,6 @@ use platform::{AppWindow, Overlay};
 use sound::{Sound, play, play_with};
 use state::{
     ClipId, Clips, ClipsEvent, ClipsView, CollectionId, Kind, Milestone, Settings, Source, Tab,
-    are_image_files,
 };
 use ui::{ActiveTheme, IconName, TextInput, TextInputEvent};
 
@@ -1376,35 +1375,103 @@ impl Companion {
             })
             .detach();
         }
-        let details = Details::new(clip, png, from, excerpt);
-        if let Some(path) = details
-            .only_file()
-            .filter(|_| are_image_files(&details.clip.content))
-        {
-            let read = self.clips.read(cx).large_image(path.to_owned(), cx);
-            cx.spawn(async move |this, cx| {
-                let Some(image) = read.await else {
-                    return;
-                };
-                let _ = this.update(cx, |this, _| {
-                    if let Some(details) = &mut this.details
-                        && details.clip.id == id
-                    {
-                        details.set_file_image(image);
-                    }
-                });
-            })
-            .detach();
+        let mut details = Details::new(clip, png, from, excerpt);
+        let clips = self.clips.read(cx);
+        details.take_file_texts(clips);
+        let found_row = details.found_row(clips.query());
+        let mut files: Vec<_> = details.files.iter().map(|file| file.path.clone()).collect();
+        // The one shown large first.
+        if let Some(row) = found_row {
+            files[..=row].rotate_right(1);
         }
-        let files: Vec<_> = details.files.iter().map(|file| file.path.clone()).collect();
         self.clips
             .update(cx, |clips, cx| clips.read_files(files, cx));
+        // Unfolded at once where the search found something in it.
+        let found = details.found_text().is_some();
+        self.rig.read_text.jump(if found { 1. } else { 0. });
+        let mut scrolled = [0., 0.];
+        if let Some(row) = found_row {
+            details.open_row(row, cx);
+            let view = details::scroll(Some(&details), self.rig.geometry.panel[1], cx).view;
+            scrolled = details.scrolled_to_row(row, view, scrolled, cx);
+        }
+        self.rig.text_scroll.jump(scrolled[0]);
+        self.rig.details_scroll.jump(scrolled[1]);
+        let alone = details.files.len() == 1;
         self.details = Some(details);
-        self.rig.details_scroll.jump(0.);
-        self.rig.text_scroll.jump(0.);
+        if let Some(i) = if alone { Some(0) } else { found_row } {
+            self.read_file_image(i, cx);
+        }
         self.rig.hover.clear();
         self.rig.page.to(1.);
         self.turn_page(self.look_at_row(from), Sound::Expand);
+    }
+
+    /// Reads the image of one of the details' files, larger than its thumbnail.
+    fn read_file_image(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(details) = &self.details else {
+            return;
+        };
+        let Some(path) = details.unread_image(i) else {
+            return;
+        };
+        let id = details.clip.id;
+        let read = self.clips.read(cx).large_image(path.to_owned(), cx);
+        cx.spawn(async move |this, cx| {
+            let Some(image) = read.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, _| {
+                if let Some(details) = &mut this.details
+                    && details.clip.id == id
+                {
+                    details.set_file_image(i, image);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Opens the row of one of the details' files onto its image, in sight, or folds it back.
+    pub(super) fn toggle_file(&mut self, i: usize, cx: &mut Context<Self>) {
+        let view = self.scroll_geometry(Scrolled::Details, cx).view;
+        let scrolled = [&self.rig.text_scroll, &self.rig.details_scroll].map(ui::Spring::target);
+        let Some(details) = &mut self.details else {
+            return;
+        };
+        if details.toggle_row(i, cx) {
+            let [list, page] = details.scrolled_to_row(i, view, scrolled, cx);
+            self.rig.text_scroll.to(list);
+            self.rig.details_scroll.to(page);
+            self.read_file_image(i, cx);
+        }
+    }
+
+    /// Unfolds the text read in the details' image, or folds it back.
+    pub(super) fn toggle_read_text(&mut self) {
+        let unfolded = &mut self.rig.read_text;
+        if unfolded.target() > 0. {
+            unfolded.to_with(0., motion::QUICK);
+        } else {
+            unfolded.to_with(1., motion::SLIDE);
+        }
+    }
+
+    /// Keeps the details scrolled within their content as something unfolds in it or folds back.
+    fn follow_folding(&mut self, cx: &App) {
+        let details = self.details.as_ref();
+        let Some(left) = details.and_then(|details| details.left_to_unfold(&self.rig.read_text))
+        else {
+            return;
+        };
+        let now = self.scroll_geometry(Scrolled::Details, cx);
+        let unfolded = panel::Scroll {
+            content: now.content + left,
+            ..now
+        };
+        let scrolled = &mut self.rig.details_scroll;
+        scrolled.to(scrolled.target().min(unfolded.max()));
+        scrolled.limit(now.max());
     }
 
     pub(super) fn close_details(&mut self) {
@@ -1441,12 +1508,13 @@ impl Companion {
             return;
         };
         if extra == Extra::CopyText {
-            if let Some(text) = clip.read_text {
+            let text = self.details.as_ref().and_then(Details::read_text);
+            if let Some(text) = text.map(str::to_owned) {
                 self.copy_image_text(id, text, cx);
             }
             return;
         }
-        let paths = || Kind::paths(&clip.content);
+        let picked = self.details.as_ref().and_then(Details::picked_file);
         let shell = match (extra, clip.kind) {
             (Extra::Open, Kind::Link) => Some(Shell::Open(Kind::address(&clip.content).into())),
             (Extra::Open, Kind::Image) => self
@@ -1454,12 +1522,12 @@ impl Companion {
                 .read(cx)
                 .image_file(&clip)
                 .map(|path| Shell::Open(path.into())),
-            (Extra::Open, Kind::Files) => paths().next().map(|path| Shell::Open(path.into())),
-            (Extra::ShowInFolder, _) => Some(Shell::Show(paths().map(PathBuf::from).collect())),
-            (Extra::OpenPage, _) => clip
-                .source_page
-                .clone()
-                .map(|page| Shell::Open(page.into())),
+            (Extra::Open, Kind::Files) => picked.map(|path| Shell::Open(path.into())),
+            (Extra::ShowInFolder, _) => Some(Shell::Show(match picked {
+                Some(path) => vec![path.to_owned()],
+                None => Kind::paths(&clip.content).map(PathBuf::from).collect(),
+            })),
+            (Extra::OpenPage, _) => clip.source_page.map(|page| Shell::Open(page.into())),
             _ => None,
         };
         let Some(shell) = shell else {
@@ -2516,6 +2584,10 @@ impl Render for Companion {
         let family = cx.theme().font_family;
         self.advance_wrapped(dt, window, family);
         self.rig.step(dt);
+        if let Some(details) = &mut self.details {
+            details.step(dt);
+        }
+        self.follow_folding(cx);
         // The companion breathes, blinks and follows the cursor: it never stops animating, but
         // while it is hidden.
         if self.away != Away::Gone {
@@ -2565,7 +2637,7 @@ impl Render for Companion {
         let colors = theme.colors;
         let clips = self.clips.read(cx);
         if let Some(details) = &mut self.details {
-            details.follow(clips.shown());
+            details.follow(clips);
         }
         let now = unix_millis();
         self.rows_shown = clips.shown().iter().map(|clip| clip.id).collect();

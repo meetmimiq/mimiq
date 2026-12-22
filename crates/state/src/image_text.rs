@@ -51,10 +51,11 @@ impl Clips {
                         })
                     }
                     Unread::Files(files) => {
-                        let text = read_files(&files.images, longest, cx).await;
+                        let texts = read_files(&files.images, longest, cx).await;
                         this.update(cx, |this, cx| {
-                            let saved = this.store.set_files_text(&files, text.as_deref());
-                            this.text_saved(saved, text.is_some_and(|text| !text.is_empty()), cx)
+                            let saved = this.store.set_file_texts(&files, &texts);
+                            let has_text = texts.iter().any(|(_, text)| !text.is_empty());
+                            this.text_saved(saved, has_text, cx)
                         })
                     }
                 };
@@ -108,10 +109,14 @@ fn read_image(png: &[u8], longest: u32) -> Option<String> {
     Some(text.trim().to_owned())
 }
 
-/// The texts of the image files one under the other. `None` if none could be read.
-async fn read_files(images: &[PathBuf], longest: u32, cx: &AsyncApp) -> Option<String> {
+/// The texts of the image files that could be read, each with the file's place.
+async fn read_files(
+    images: &[(usize, PathBuf)],
+    longest: u32,
+    cx: &AsyncApp,
+) -> Vec<(usize, String)> {
     let mut texts = Vec::new();
-    for path in images.iter().take(FILES_READ) {
+    for (place, path) in images.iter().take(FILES_READ) {
         let path = path.clone();
         if !texts.is_empty() {
             cx.background_executor().timer(PAUSE).await;
@@ -120,13 +125,9 @@ async fn read_files(images: &[PathBuf], longest: u32, cx: &AsyncApp) -> Option<S
             .background_executor()
             .spawn(async move { read_file(&path, longest) })
             .await;
-        texts.extend(text);
+        texts.extend(text.map(|text| (*place, text)));
     }
-    if texts.is_empty() {
-        return None;
-    }
-    texts.retain(|text| !text.is_empty());
-    Some(texts.join("\n"))
+    texts
 }
 
 fn read_file(path: &Path, longest: u32) -> Option<String> {

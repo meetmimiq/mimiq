@@ -27,7 +27,7 @@ use platform::{DragOut, SourceApp};
 pub use settings::{ClipsView, Settings, ShortcutPressed};
 pub use storage::{
     Clip, ClipId, ClipImage, Collection, CollectionId, Color, Kind, LargeImage, Source, Words,
-    are_image_files, draw_svg,
+    are_image_files, draw_svg, is_image_file,
 };
 use storage::{Picture, Recorded, Store};
 pub use wrapped::{Wrapped, WrappedApp};
@@ -496,6 +496,14 @@ impl Clips {
         self.store.image(id).unwrap_or_else(|error| {
             eprintln!("mimiq: the image could not be read ({error})");
             None
+        })
+    }
+
+    /// The texts read in a clip's image files, each with the file's place among them.
+    pub fn file_texts(&self, id: ClipId) -> Vec<(usize, String)> {
+        self.store.file_texts(id).unwrap_or_else(|error| {
+            eprintln!("mimiq: the files' texts could not be read ({error})");
+            Vec::new()
         })
     }
 

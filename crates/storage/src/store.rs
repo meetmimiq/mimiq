@@ -9,7 +9,7 @@ use crate::{Kind, Picture, are_image_files, is_image_file, search};
 
 /// Run in order, once each: `user_version` counts those that ran. Append only, never edit or
 /// reorder one.
-const MIGRATIONS: [&str; 19] = [
+const MIGRATIONS: [&str; 20] = [
     "
     CREATE TABLE clips (
         id INTEGER PRIMARY KEY,
@@ -166,6 +166,22 @@ const MIGRATIONS: [&str; 19] = [
     ALTER TABLE clips ADD COLUMN files_text TEXT;
     ALTER TABLE clips ADD COLUMN files_read_at INTEGER;
 ",
+    // The text read in each image file, by its place among the clip's files. Copied together,
+    // their texts were saved as one: they are read again to be told apart.
+    "
+    CREATE TABLE file_texts (
+        clip_id INTEGER NOT NULL REFERENCES clips (id) ON DELETE CASCADE,
+        place INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        PRIMARY KEY (clip_id, place)
+    ) WITHOUT ROWID;
+    INSERT INTO file_texts
+        SELECT id, 0, files_text FROM clips
+        WHERE files_text != '' AND instr(content, char(10)) = 0;
+    UPDATE clips SET files_read_at = NULL
+        WHERE files_read_at IS NOT NULL AND instr(content, char(10)) > 0;
+    ALTER TABLE clips DROP COLUMN files_text;
+",
 ];
 
 /// Clips with their image's thumbnail, if they hold one, and their source app's icon.
@@ -173,7 +189,10 @@ macro_rules! select_clips {
     ($($rest:literal)?) => {
         concat!(
             "SELECT clips.*, images.thumbnail, images.width, images.height,
-                 COALESCE(images.text, clips.files_text) AS read_text,
+                 COALESCE(images.text, (
+                     SELECT group_concat(text, char(10) ORDER BY place) FROM file_texts
+                     WHERE file_texts.clip_id = clips.id
+                 )) AS read_text,
                  EXISTS (
                      SELECT 1 FROM collection_clips AS favorites
                      WHERE favorites.clip_id = clips.id AND favorites.collection_id = 1
@@ -318,7 +337,8 @@ pub struct UnreadFiles {
     pub id: ClipId,
     /// The copy they are read for: copied again meanwhile, they are read again.
     pub copied_at: i64,
-    pub images: Vec<PathBuf>,
+    /// Each with its place among the clip's files.
+    pub images: Vec<(usize, PathBuf)>,
 }
 
 /// What recording a copy did.
@@ -531,8 +551,9 @@ impl Store {
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
             let images: Vec<_> = Kind::paths(&row.get::<_, String>(2)?)
-                .filter(|path| is_image_file(path))
-                .map(PathBuf::from)
+                .enumerate()
+                .filter(|(_, path)| is_image_file(path))
+                .map(|(place, path)| (place, path.to_owned()))
                 .collect();
             if !images.is_empty() {
                 return Ok(Some(UnreadFiles {
@@ -545,15 +566,46 @@ impl Store {
         Ok(None)
     }
 
-    /// Saves the text read in image files, empty when they have none. `None` if no file could
-    /// be read: what was read in them before is kept.
-    pub fn set_files_text(&self, files: &UnreadFiles, text: Option<&str>) -> rusqlite::Result<()> {
-        self.connection.execute(
-            "UPDATE clips SET files_text = COALESCE(?3, files_text), files_read_at = ?2
-             WHERE id = ?1",
-            params![files.id.0, files.copied_at, text],
+    /// Saves the texts read in image files, each with the file's place, empty when it has none.
+    /// What was read before in a file that could not be this time is kept.
+    pub fn set_file_texts(
+        &self,
+        files: &UnreadFiles,
+        texts: &[(usize, String)],
+    ) -> rusqlite::Result<()> {
+        let id = files.id.0;
+        let transaction = self.connection.unchecked_transaction()?;
+        let kept = transaction.execute(
+            "UPDATE clips SET files_read_at = ?2 WHERE id = ?1",
+            params![id, files.copied_at],
         )?;
-        Ok(())
+        // The clip may have been deleted meanwhile.
+        for (place, text) in texts.iter().filter(|_| kept > 0) {
+            let place = *place as i64;
+            transaction.execute(
+                "DELETE FROM file_texts WHERE clip_id = ?1 AND place = ?2",
+                params![id, place],
+            )?;
+            if !text.is_empty() {
+                transaction.execute(
+                    "INSERT INTO file_texts (clip_id, place, text) VALUES (?1, ?2, ?3)",
+                    params![id, place, text],
+                )?;
+            }
+        }
+        transaction.commit()
+    }
+
+    /// The texts read in a clip's image files, each with the file's place among them: only of
+    /// those that have some.
+    pub fn file_texts(&self, id: ClipId) -> rusqlite::Result<Vec<(usize, String)>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT place, text FROM file_texts WHERE clip_id = ?1 ORDER BY place",
+        )?;
+        let texts = statement.query_map([id.0], |row| {
+            Ok((row.get::<_, i64>(0)? as usize, row.get(1)?))
+        })?;
+        texts.collect()
     }
 
     fn insert(
@@ -620,8 +672,8 @@ impl Store {
                 AND has_words(
                     ?1,
                     CASE kind
-                        WHEN 'image' THEN 'image ' || COALESCE(images.text, '')
-                        WHEN 'files' THEN content || char(10) || COALESCE(files_text, '')
+                        WHEN 'image' THEN 'image ' || COALESCE(read_text, '')
+                        WHEN 'files' THEN content || char(10) || COALESCE(read_text, '')
                         ELSE content
                     END,
                     source_app,
@@ -729,8 +781,8 @@ impl Store {
                 AND has_words(
                     ?2,
                     CASE kind
-                        WHEN 'image' THEN 'image ' || COALESCE(images.text, '')
-                        WHEN 'files' THEN content || char(10) || COALESCE(files_text, '')
+                        WHEN 'image' THEN 'image ' || COALESCE(read_text, '')
+                        WHEN 'files' THEN content || char(10) || COALESCE(read_text, '')
                         ELSE content
                     END,
                     source_app,
@@ -1137,21 +1189,21 @@ mod tests {
         let photo = copy(&["C:\\IMG_1.jpg"], 1);
         let mixed = copy(&["C:\\notes.txt", "C:\\scan.png"], 2);
         copy(&["C:\\notes.txt"], 3);
-        let unread = |id, copied_at, image: &str| {
+        let unread = |id, copied_at, place, image: &str| {
             Some(UnreadFiles {
                 id,
                 copied_at,
-                images: vec![image.into()],
+                images: vec![(place, image.into())],
             })
         };
         let next = store.unread_files().unwrap();
-        assert_eq!(next, unread(mixed, 2, "C:\\scan.png"));
+        assert_eq!(next, unread(mixed, 2, 1, "C:\\scan.png"));
         store
-            .set_files_text(&next.unwrap(), Some("Café crème"))
+            .set_file_texts(&next.unwrap(), &[(1, "Café crème".to_owned())])
             .unwrap();
         let next = store.unread_files().unwrap();
-        assert_eq!(next, unread(photo, 1, "C:\\IMG_1.jpg"));
-        store.set_files_text(&next.unwrap(), None).unwrap();
+        assert_eq!(next, unread(photo, 1, 0, "C:\\IMG_1.jpg"));
+        store.set_file_texts(&next.unwrap(), &[]).unwrap();
         assert_eq!(store.unread_files().unwrap(), None);
 
         let found = |query| -> Vec<_> {
@@ -1164,10 +1216,68 @@ mod tests {
         // Copied again, they are read again. Gone since, what was read in them is kept.
         copy(&["C:\\notes.txt", "C:\\scan.png"], 4);
         let next = store.unread_files().unwrap();
-        assert_eq!(next, unread(mixed, 4, "C:\\scan.png"));
+        assert_eq!(next, unread(mixed, 4, 1, "C:\\scan.png"));
         assert_eq!(found("creme"), [mixed]);
-        store.set_files_text(&next.unwrap(), None).unwrap();
+        store.set_file_texts(&next.unwrap(), &[]).unwrap();
         assert_eq!(found("creme"), [mixed]);
+        assert_eq!(store.unread_files().unwrap(), None);
+    }
+
+    #[test]
+    fn the_texts_of_files_copied_together_are_told_apart() {
+        let store = Store::in_memory().unwrap();
+        let paths = ["C:\\a.png", "C:\\b.txt", "C:\\c.png"].map(PathBuf::from);
+        let id = store.record_files(&paths, None, 1).unwrap().clip.id;
+        let files = store.unread_files().unwrap().unwrap();
+        let read = |texts: &[(usize, &str)]| {
+            let texts: Vec<_> = texts
+                .iter()
+                .map(|(at, text)| (*at, (*text).into()))
+                .collect();
+            store.set_file_texts(&files, &texts).unwrap();
+            let texts = store.file_texts(id).unwrap();
+            (texts, store.get(id).unwrap().unwrap().read_text)
+        };
+        let [a, c] = [(0, "Menu".to_owned()), (2, "Facture".to_owned())];
+        let (texts, all) = read(&[(2, "Facture"), (0, "Menu")]);
+        assert_eq!(texts, [a, c.clone()]);
+        assert_eq!(all.as_deref(), Some("Menu\nFacture"));
+        // Read again, one has no text any more and the other is gone.
+        assert_eq!(read(&[(0, "")]), (vec![c], Some("Facture".to_owned())));
+        // With the clip, its texts go too.
+        store.remove_from_history(id).unwrap();
+        store
+            .set_file_texts(&files, &[(0, "Menu".to_owned())])
+            .unwrap();
+        assert_eq!(store.file_texts(id).unwrap(), []);
+    }
+
+    #[test]
+    fn texts_read_in_files_copied_together_are_read_again() {
+        let connection = Connection::open_in_memory().unwrap();
+        // One of them calls it, without any clip yet.
+        connection
+            .create_scalar_function("kind_of", 1, FunctionFlags::SQLITE_UTF8, |_| Ok("text"))
+            .unwrap();
+        for migration in &MIGRATIONS[..19] {
+            connection.execute_batch(migration).unwrap();
+        }
+        connection
+            .execute_batch(
+                "INSERT INTO clips (id, kind, content, copied_at, files_text, files_read_at)
+                 VALUES
+                     (1, 'files', 'C:\\a.png', 1, 'Menu', 1),
+                     (2, 'files', 'C:\\b.png' || char(10) || 'C:\\c.png', 2, 'Facture', 2),
+                     (3, 'files', 'C:\\d.png', 3, '', 3);",
+            )
+            .unwrap();
+        connection.pragma_update(None, "user_version", 19).unwrap();
+        let store = Store::setup(connection).unwrap();
+        let text = |id| store.get(ClipId(id)).unwrap().unwrap().read_text;
+        assert_eq!([1, 2, 3].map(text), [Some("Menu".to_owned()), None, None]);
+        let unread = store.unread_files().unwrap().unwrap();
+        assert_eq!(unread.id, ClipId(2));
+        store.set_file_texts(&unread, &[]).unwrap();
         assert_eq!(store.unread_files().unwrap(), None);
     }
 

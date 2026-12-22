@@ -36,7 +36,7 @@ pub struct Marked {
 }
 
 impl Marked {
-    fn new(words: &Words, text: impl Into<SharedString>) -> Self {
+    pub fn new(words: &Words, text: impl Into<SharedString>) -> Self {
         let text = text.into();
         Self {
             found: words.find(&text),
@@ -120,6 +120,8 @@ pub struct Excerpt {
     pub app: Option<Marked>,
     /// The site it was copied from, when a word is nowhere else.
     pub source_site: Option<Marked>,
+    /// All the text read in its image, when a word is in it.
+    pub read_text: Option<Marked>,
 }
 
 impl Excerpt {
@@ -165,6 +167,7 @@ impl Excerpt {
                 Marked::new(&words, caption)
             },
             site: link.map(|(site, _)| Marked::new(&words, site.to_owned())),
+            read_text: Some(Marked::new(&words, read.to_owned())).filter(Marked::is_found),
             app: clip
                 .source_app
                 .as_ref()

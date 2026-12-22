@@ -6,9 +6,9 @@ pub struct Colors {
     /// The body's 1 px border runs a 135° gradient between these two.
     pub body_border_from: Hsla,
     pub body_border_to: Hsla,
+    /// Lights up the compact body towards its edge.
+    pub body_halo: Hsla,
     pub eye: Hsla,
-    /// On the companion asleep in winter.
-    pub snow: Hsla,
     pub text: Hsla,
     pub text_muted: Hsla,
     pub text_faint: Hsla,
@@ -103,8 +103,8 @@ impl Theme {
                 body: rgb(0x0a0a0a).into(),
                 body_border_from: white(0.32),
                 body_border_to: white(0.07),
+                body_halo: hsla(240. / 360., 0.56, 0.86, 0.34),
                 eye: white(1.),
-                snow: rgb(0xeaf2fb).into(),
                 text: rgb(0xececef).into(),
                 text_muted: rgb(0x71717a).into(),
                 text_faint: rgb(0x6f6f78).into(),

@@ -1,17 +1,18 @@
 //! Every animated value of the companion, each one its own spring. Actions change targets and
 //! kick velocities, so any action can interrupt another without a jump.
 
-use gpui::SharedString;
+use std::f32::consts::TAU;
+
+use gpui::{Pixels, Point, SharedString};
 use state::{Clip, ClipId};
 use ui::{Metrics, Spring};
 
 use super::celebrate::Confetti;
 use super::eye::Eye;
 use super::mimic::Tint;
-use super::motion;
 use super::outfit::Wardrobe;
-use super::snow::Snow;
 use super::stack::Pile;
+use super::{lerp, motion};
 
 // The eyes in the 200-unit design of the compact companion.
 pub(super) const DESIGN: f32 = 200.;
@@ -45,6 +46,10 @@ const BUD: f32 = 0.55;
 const BUD_FOR: f32 = 0.13;
 const HATCH_KICK: f32 = 2.;
 const HATCH_BLUR: f32 = 3.;
+/// How far the compact body turns to look aside, then up or down, in radians.
+const TURN: [f32; 2] = [0.55, 0.4];
+/// How far its eyes move instead in 2D, in sides of it.
+const FLAT_LOOK: [f32; 2] = [0.075, 0.07];
 /// How far a clip taken out drops as it crumples.
 const LEAVE_DROP: f32 = 6.;
 
@@ -388,7 +393,14 @@ pub struct Rig {
     pub eye_scale: Spring,
     /// From 0 to 1 as a bar comes out between the eyes, the two ends of a link.
     pub link_bar: Spring,
+    /// How far the eyes slide in the panel, in pixels, to look around.
     pub look: [Spring; 2],
+    /// The compact body's yaw and pitch, in radians, as it turns to look.
+    pub turn: [Spring; 2],
+    /// How far round it turned on itself besides, in radians.
+    pub spin: Spring,
+    /// From 0 (3D) to 1 (2D).
+    pub flat: Spring,
     /// Where the eyes look while an action directs them, from -1 to 1 on each axis.
     pub look_override: Option<[f32; 2]>,
     pub header: Reveal,
@@ -437,7 +449,6 @@ pub struct Rig {
     pub bubble: Bubble,
     pub pile: Pile,
     pub tint: Tint,
-    pub snow: Snow,
     pub wardrobe: Wardrobe,
     pub confetti: Confetti,
     /// From 0 (the clip list) to 1 (the year in review over it).
@@ -465,6 +476,9 @@ impl Rig {
             eye_scale: spring(1., motion::POP),
             link_bar: spring(0., motion::POP),
             look: [spring(0., motion::LOOK), spring(0., motion::LOOK)],
+            turn: [spring(0., motion::LOOK), spring(0., motion::LOOK)],
+            spin: spring(0., motion::TWIRL),
+            flat: spring(0., motion::SLOW),
             look_override: None,
             header: Reveal::hidden(),
             search: Reveal::hidden(),
@@ -526,7 +540,6 @@ impl Rig {
             },
             pile: Pile::new(),
             tint: Tint::new(),
-            snow: Snow::new(),
             wardrobe: Wardrobe::new(),
             confetti: Confetti::default(),
             wrapped: spring(0., motion::QUICK),
@@ -539,10 +552,36 @@ impl Rig {
         ((self.body.height.value() - compact) / (self.geometry.panel[1] - compact)).clamp(0., 1.)
     }
 
+    /// Which way `cursor` is from its eyes, from -1 to 1 on each axis, all the way from `range`
+    /// pixels. `anchor` is its bottom-right corner.
+    pub fn gaze(&self, [ax, ay]: [f32; 2], cursor: Point<Pixels>, range: f32) -> [f32; 2] {
+        let [left, right] = &self.eyes;
+        let dx = f32::from(cursor.x) - ax - (left.x.value() + right.x.value()) / 2.;
+        let dy = f32::from(cursor.y) - ay - (left.y.value() + right.y.value()) / 2.;
+        let distance = dx.hypot(dy).max(1.);
+        let reach = (distance / range).min(1.);
+        [dx / distance * reach, dy / distance * reach]
+    }
+
+    /// Looks that way: the compact body turns its head, the panel's eyes move `in_panel` pixels.
+    pub fn look_toward(&mut self, toward: [f32; 2], in_panel: [f32; 2]) {
+        let panelness = self.panelness();
+        for axis in [0, 1] {
+            self.turn[axis].to(toward[axis] * TURN[axis]);
+            let compact = FLAT_LOOK[axis] * self.geometry.companion * self.flat.value();
+            self.look[axis].to(toward[axis] * lerp(compact, in_panel[axis], panelness));
+        }
+    }
+
+    /// Turns all the way round, back to facing us.
+    pub fn twirl(&mut self) {
+        self.spin.jump(self.spin.value() - TAU);
+        self.spin.to_with(0., motion::TWIRL);
+    }
+
     pub fn step(&mut self, dt: f32) {
         self.bubble.step(dt);
         self.tint.step(dt);
-        self.snow.step(dt);
         self.wardrobe.step(dt);
         self.confetti.step(dt);
         self.plus_one.step(dt);
@@ -566,6 +605,8 @@ impl Rig {
             &mut body.scale_x,
             &mut body.scale_y,
             &mut self.eye_scale,
+            &mut self.spin,
+            &mut self.flat,
             &mut self.link_bar,
             &mut self.scroll,
             &mut self.scrollbar,
@@ -594,14 +635,14 @@ impl Rig {
             &mut self.bubble.scale,
             &mut self.bubble.opacity,
             &mut self.tint.amount,
-            &mut self.snow.falling,
-            &mut self.wardrobe.on,
+            &mut self.wardrobe.shades,
             &mut self.wardrobe.lit,
             &mut self.wrapped,
         ] {
             f(spring);
         }
         self.look.iter_mut().for_each(&mut *f);
+        self.turn.iter_mut().for_each(&mut *f);
         self.sort.iter_mut().flatten().for_each(&mut *f);
         self.tab_sort.iter_mut().for_each(&mut *f);
         self.shift.iter_mut().for_each(&mut *f);
@@ -622,6 +663,20 @@ impl Rig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn twirls_once_and_ends_facing_us() {
+        let mut rig = Rig::compact(Geometry::new(&ui::Theme::dark().metrics), 0);
+        rig.twirl();
+        assert!((rig.spin.value().cos() - 1.).abs() < 1e-3);
+        let mut away = 1_f32;
+        for _ in 0..180 {
+            rig.step(1. / 60.);
+            away = away.min(rig.spin.value().cos());
+        }
+        assert!(away < -0.9);
+        assert!(rig.spin.value().abs() < 0.01);
+    }
 
     #[test]
     fn a_new_tab_buds_then_opens_on_the_second_note() {

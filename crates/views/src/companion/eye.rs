@@ -4,6 +4,9 @@ use ui::Spring;
 use super::eye_shapes::{Contour, EyeShape, POINTS};
 use super::motion;
 
+/// The share of a shape past which an eye looks like it.
+const LIKENESS: f32 = 0.9;
+
 /// One eye. Positions are relative to the body's bottom-right corner; the shape is a weighted
 /// average of `EyeShape` contours, one spring per weight.
 pub struct Eye {
@@ -68,6 +71,29 @@ impl Eye {
         } else {
             shape
         }
+    }
+
+    /// Whether it is round, or what it takes for it, as `rest`.
+    pub fn rests_as(&self, rest: EyeShape) -> bool {
+        self.rest == rest
+    }
+
+    /// Whether it is, or is turning into, a sign.
+    pub fn is_sign(&self) -> bool {
+        EyeShape::ALL
+            .into_iter()
+            .zip(&self.weights)
+            .any(|(shape, weight)| shape.is_sign() && weight.target() > 0.)
+    }
+
+    /// Whether it has all but turned into `shape`.
+    pub fn looks_like(&self, shape: EyeShape) -> bool {
+        let total: f32 = self
+            .weights
+            .iter()
+            .map(|weight| weight.value().max(0.))
+            .sum();
+        self.weights[shape as usize].value() > LIKENESS * total
     }
 
     /// Takes the shape at once, without morphing.
@@ -149,6 +175,13 @@ mod tests {
         };
         eye.set_rest(EyeShape::Triangle);
         assert_eq!(shape(&eye), Some(EyeShape::Triangle));
+        assert!(!eye.looks_like(EyeShape::Triangle));
+        eye.for_each_spring(&mut |spring| {
+            for _ in 0..60 {
+                spring.step(1. / 60.);
+            }
+        });
+        assert!(eye.looks_like(EyeShape::Triangle));
         eye.set_shape(EyeShape::Arch, motion::MORPH);
         eye.set_rest(EyeShape::Circle);
         assert_eq!(shape(&eye), Some(EyeShape::Arch));

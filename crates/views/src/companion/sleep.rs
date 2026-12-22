@@ -5,7 +5,7 @@ use sound::{Sound, play};
 
 use super::eye_shapes::EyeShape;
 use super::outfit::Outfit;
-use super::{Companion, Mode, motion, snow};
+use super::{Companion, Mode, motion};
 
 /// The cursor wakes it when it moves this close to the eyes, once it has slept a while.
 const WAKE_WITHIN: f32 = 130.;
@@ -21,10 +21,6 @@ const EYES_SHUT_AT: f32 = 1550.;
 const SLUMP: f32 = 1.5;
 /// The eyes turning into sunglasses widen.
 const LENS_WIDENS: f32 = 1.1;
-// Waking under the snow: it shakes itself like a wet dog.
-const SHAKES_FROM: f32 = 1.;
-const SNOW_SHAKE: f32 = 190.;
-const SNOW_SHAKEN_AT: f32 = 450.;
 /// The right eye opens first, on the first note of `wake`, and the left one on the second.
 const LEFT_EYE_AT: f32 = 80.;
 const WAKE_BLINKS_AT: [f32; 2] = [300., 500.];
@@ -104,9 +100,6 @@ impl Companion {
             }
             rig.body.y.to_with(SLUMP, motion::SLOW);
         });
-        if snow::in_season() {
-            self.timeline.cue(EYES_SHUT_AT, |rig| rig.snow.start());
-        }
     }
 
     /// Wakes without a fuss, for an action that starts right away.
@@ -115,10 +108,6 @@ impl Companion {
             // Whatever is left of dozing off.
             self.timeline.interrupt();
             self.rig.sleep.to(0.);
-            let geometry = self.rig.geometry;
-            self.rig
-                .snow
-                .shake_off(geometry.companion, geometry.companion_radius);
             self.active_at = self.timeline.now();
             self.neutral();
         }
@@ -126,7 +115,6 @@ impl Companion {
 
     /// Wakes with a start, one eye then the other, and a couple of blinks.
     fn wake_up(&mut self) {
-        let snowy = self.rig.snow.depth() > SHAKES_FROM;
         self.wake();
         play(Sound::Wake);
         let rig = &mut self.rig;
@@ -141,12 +129,6 @@ impl Companion {
         }
         self.timeline
             .after(LEFT_EYE_AT, |rig| rig.eyes[0].pop_open());
-        if snowy {
-            rig.body.x.to_with(0., motion::SHAKE);
-            rig.body.x.kick(SNOW_SHAKE);
-            self.timeline
-                .after(SNOW_SHAKEN_AT, |rig| rig.body.x.to_with(0., motion::BODY));
-        }
         for at in WAKE_BLINKS_AT {
             self.blink(0, at);
             self.blink(1, at + 10.);

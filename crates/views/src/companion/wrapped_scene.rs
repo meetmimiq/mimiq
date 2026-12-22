@@ -11,17 +11,16 @@ use state::{Kind, Wrapped};
 use ui::Spring;
 
 use super::eye_shapes::EyeShape;
-use super::lerp;
 use super::mimic::{Paint, is_light};
 use super::motion::{self, spring};
 use super::panel::BORDER;
 use super::pet::HEARTBEATS;
 use super::rig::Rig;
-use super::snow::noise;
 use super::wrapped::{
     MONTHS, at_night, between_label, grouped, hex_label, hour_label, intro, kind_label,
     per_day_label, times_label,
 };
+use super::{lerp, noise};
 
 /// The stage's physics step, the springs' own, in ms.
 const STEP: f32 = 1000. / 240.;

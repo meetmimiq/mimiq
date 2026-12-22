@@ -1,19 +1,24 @@
-//! The companion's pose for one frame: the body's size plus a transform (offset, rotation,
-//! squash and stretch around its bottom centre) that the eyes share, turned into paths.
-
-use std::f32::consts::{FRAC_PI_2, PI};
+//! The companion's pose for one frame: its volume plus a transform (offset, rotation, squash and
+//! stretch around its bottom centre) that the eyes share, turned into paths.
 
 use gpui::{Bounds, Path, PathBuilder, Pixels, Point, point, px, size};
 
-use super::rig::Rig;
+use super::rig::{DESIGN, Rig};
 use super::shape::Shape;
+use super::solid::Solid;
 
-const CORNER_SEGMENTS: usize = 10;
 const MIN_SIZE: f32 = 6.;
 const MIN_RADIUS: f32 = 2.;
 // Breathing, a slow stretch of the compact body that fades out as it opens, deeper asleep.
 const BREATH_DEPTH: f32 = 0.014;
 const SLEEP_BREATH_DEPTH: f32 = 0.035;
+/// How far into the panel the body is flat, facing us and without its halo, as it always is in 2D:
+/// before the content comes.
+const FLAT_BY: f32 = 0.7;
+// The halo inside the body's edge, painted as bodies one within the other.
+const HALO_WIDTH: f32 = 30. / DESIGN;
+/// At least: one a pixel when it is drawn large.
+const HALO_STEPS: usize = 14;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pose {
@@ -22,6 +27,10 @@ pub struct Pose {
     width: f32,
     height: f32,
     radius: f32,
+    solid: Solid,
+    halo_width: f32,
+    /// From 0 to 1.
+    halo: f32,
     offset: [f32; 2],
     scale: [f32; 2],
     sin_cos: (f32, f32),
@@ -33,19 +42,31 @@ impl Pose {
         let body = &rig.body;
         let width = body.width.value().max(MIN_SIZE);
         let height = body.height.value().max(MIN_SIZE);
+        let radius = body
+            .radius
+            .value()
+            .min(width / 2.)
+            .min(height / 2.)
+            .max(MIN_RADIUS);
+        let side = rig.geometry.companion;
+        let panelness = rig.panelness();
+        let flatness = (panelness / FLAT_BY).max(rig.flat.value()).clamp(0., 1.);
         let sleep = rig.sleep.value();
-        let depth =
-            (BREATH_DEPTH + (SLEEP_BREATH_DEPTH - BREATH_DEPTH) * sleep) * (1. - rig.panelness());
+        let depth = (BREATH_DEPTH + (SLEEP_BREATH_DEPTH - BREATH_DEPTH) * sleep) * (1. - panelness);
         Self {
             anchor,
             width,
             height,
-            radius: body
-                .radius
-                .value()
-                .min(width / 2.)
-                .min(height / 2.)
-                .max(MIN_RADIUS),
+            radius,
+            solid: Solid::new(
+                [width, height],
+                radius,
+                [rig.turn[0].value() + rig.spin.value(), rig.turn[1].value()],
+                flatness,
+                side,
+            ),
+            halo_width: (HALO_WIDTH * side).min(radius),
+            halo: 1. - flatness,
             offset: [body.x.value(), body.y.value()],
             scale: [
                 body.scale_x.value() * (1. - depth * 0.5 * breath),
@@ -86,40 +107,49 @@ impl Pose {
         }
     }
 
-    /// The body's outline, `inset` inside its edge.
-    pub fn body(&self, inset: f32) -> Option<Path> {
-        let left = self.anchor[0] - self.width + inset;
-        let top = self.anchor[1] - self.height + inset;
-        let right = self.anchor[0] - inset;
-        let bottom = self.anchor[1] - inset;
-        let r = (self.radius - inset).max(0.);
-        let corners = [
-            ([left + r, top + r], PI),
-            ([right - r, top + r], -FRAC_PI_2),
-            ([right - r, bottom - r], 0.),
-            ([left + r, bottom - r], FRAC_PI_2),
-        ];
-        let points: Vec<_> = corners
+    /// The transformed path of an outline given relative to the body's centre, if any is left.
+    fn path(&self, outline: Vec<[f32; 2]>) -> Option<Path> {
+        if outline.len() < 3 {
+            return None;
+        }
+        let [ox, oy] = self.origin();
+        let points: Vec<_> = outline
             .into_iter()
-            .flat_map(|([cx, cy], from)| {
-                (0..=CORNER_SEGMENTS).map(move |i| {
-                    let t = from + FRAC_PI_2 * i as f32 / CORNER_SEGMENTS as f32;
-                    [cx + r * t.cos(), cy + r * t.sin()]
-                })
-            })
-            .map(|p| self.apply(p))
+            .map(|[x, y]| self.apply([ox + x, oy - self.height / 2. + y]))
             .collect();
         polygon(&points)
     }
 
-    /// The outline of something on the body, an eye or snow, given relative to the body's
-    /// bottom-right corner.
-    pub fn outline(&self, contour: &[[f32; 2]]) -> Option<Path> {
-        let points: Vec<_> = contour
-            .iter()
-            .map(|[x, y]| self.apply([self.anchor[0] + x, self.anchor[1] + y]))
-            .collect();
-        polygon(&points)
+    fn centred(&self, [x, y]: [f32; 2]) -> [f32; 2] {
+        [x + self.width / 2., y + self.height / 2.]
+    }
+
+    /// The body's outline, `inset` inside its edge.
+    pub fn body(&self, inset: f32) -> Option<Path> {
+        self.path(self.solid.silhouette(inset))
+    }
+
+    /// What fills the body, `inset` inside its edge, from the back to the front, and how strong
+    /// the halo is on each.
+    pub fn fills(&self, inset: f32) -> Vec<(Path, f32)> {
+        let steps = HALO_STEPS.max(self.halo_width.ceil() as usize);
+        let shown = if self.halo > 0. { steps } else { 0 };
+        (0..=shown)
+            .filter_map(|step| {
+                let inwards = step as f32 / steps as f32;
+                let path = self.body(inset + (self.halo_width - inset).max(0.) * inwards)?;
+                Some((path, self.halo * (1. - inwards).powi(2)))
+            })
+            .collect()
+    }
+
+    /// The outline of something on the front of the body, as its eyes, given relative to the
+    /// body's bottom-right corner. There is none once it faces away.
+    pub fn on_front(&self, contour: &[[f32; 2]]) -> Option<Path> {
+        self.path(
+            self.solid
+                .on_front(contour.iter().map(|&p| self.centred(p))),
+        )
     }
 }
 
@@ -144,6 +174,27 @@ mod tests {
             shape.bounds.size,
             size(metrics.companion, metrics.companion)
         );
+    }
+
+    #[test]
+    fn in_2d_it_neither_turns_nor_lights_up() {
+        let mut rig = Rig::compact(Geometry::new(&ui::Theme::dark().metrics), 0);
+        let facing = Pose::new(&rig, [328., 440.], 0.);
+        rig.turn[0].jump(0.5);
+        let turned = Pose::new(&rig, [328., 440.], 0.);
+        rig.flat.jump(1.);
+        let flat = Pose::new(&rig, [328., 440.], 0.);
+        assert_eq!(
+            [turned, flat].map(|pose| pose.fills(1.).len()),
+            [HALO_STEPS + 1, 1]
+        );
+        let far = |a: Pose, b: Pose| {
+            let (a, b) = (a.solid.silhouette(0.), b.solid.silhouette(0.));
+            a.iter()
+                .zip(&b)
+                .any(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]) > 0.01)
+        };
+        assert!(far(facing, turned) && !far(facing, flat));
     }
 
     #[test]

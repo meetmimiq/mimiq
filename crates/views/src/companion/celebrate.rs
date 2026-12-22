@@ -1,5 +1,5 @@
 //! Milestones: at a round number of copies, on the anniversary of the first one, or at midnight
-//! on New Year's Eve, the companion jumps for joy under its own confetti.
+//! on New Year's Eve, the companion jumps for joy, turning right round, under its own confetti.
 
 use std::f32::consts::TAU;
 
@@ -10,9 +10,9 @@ use state::Milestone;
 
 use super::eye_shapes::EyeShape;
 use super::mimic::{self, BLUE, GREEN, ORANGE, PINK, PURPLE, RED, YELLOW};
-use super::snow::noise;
+use super::rig::Rig;
 use super::wrapped::grouped;
-use super::{Companion, Mode, lerp, motion};
+use super::{Companion, Mode, lerp, motion, noise};
 
 // It crouches, then hops twice, a burst of confetti on each hop.
 const CROUCH: [f32; 2] = [1.12, 0.82];
@@ -154,6 +154,7 @@ impl Companion {
                 rig.confetti.burst(side);
             });
         }
+        self.timeline.cue(HOPS[0].0, Rig::twirl);
         let text = said(milestone);
         self.timeline
             .cue(HOPS[0].0, move |rig| rig.bubble.show(text, BUBBLE_FOR));

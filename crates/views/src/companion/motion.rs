@@ -24,6 +24,8 @@ pub const POP: SpringConfig = spring(600., 20.);
 /// hundredths past their size.
 pub const HATCH: SpringConfig = spring(600., 28.);
 pub const SPIN: SpringConfig = spring(220., 19.);
+/// Turning round, a little past where it stops.
+pub const TWIRL: SpringConfig = spring(120., 15.);
 pub const SHAKE: SpringConfig = spring(900., 14.);
 /// Undamped and soft, aimed past where it lands: a fall that keeps speeding up.
 pub const FALL: SpringConfig = spring(30., 0.);

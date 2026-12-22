@@ -11,6 +11,10 @@ const KEEP_HISTORY_DAYS: &str = "keep_history_days";
 const CLIPS_VIEW: &str = "clips_view";
 const GRID: &str = "grid";
 const LIST: &str = "list";
+const STYLE: &str = "style";
+const SOLID: &str = "3d";
+const FLAT: &str = "2d";
+const OUTFIT: &str = "outfit";
 const SHORTCUT: &str = "shortcut";
 const NO_SHORTCUT: &str = "none";
 const FOREVER: &str = "forever";
@@ -26,6 +30,48 @@ pub enum ClipsView {
     Grid,
 }
 
+/// How the companion is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    /// A block that turns its head to look around.
+    #[default]
+    Solid,
+    /// A plain rounded square, only its eyes moving.
+    Flat,
+}
+
+/// What the companion wears.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wear {
+    /// What the day calls for, if anything.
+    #[default]
+    Automatic,
+    Nothing,
+    Pumpkin,
+    Sunglasses,
+}
+
+impl Wear {
+    const SAVED: [(Self, &str); 4] = [
+        (Self::Automatic, "automatic"),
+        (Self::Nothing, "nothing"),
+        (Self::Pumpkin, "pumpkin"),
+        (Self::Sunglasses, "sunglasses"),
+    ];
+
+    fn read(saved: &str) -> Option<Self> {
+        let (wear, _) = Self::SAVED.into_iter().find(|(_, name)| *name == saved)?;
+        Some(wear)
+    }
+
+    fn saved(self) -> &'static str {
+        Self::SAVED
+            .into_iter()
+            .find(|(wear, _)| *wear == self)
+            .map_or("", |(_, name)| name)
+    }
+}
+
 pub struct Settings {
     store: Store,
     volume: f32,
@@ -33,6 +79,8 @@ pub struct Settings {
     keep_history_days: Option<u32>,
     launch_at_startup: bool,
     clips_view: ClipsView,
+    style: Style,
+    wear: Wear,
     shortcut: Option<Shortcut>,
     recording_shortcut: bool,
     /// `None` when Windows did not let the app hear the keyboard.
@@ -86,6 +134,13 @@ impl Settings {
                 Some(value) if value == GRID => ClipsView::Grid,
                 _ => ClipsView::List,
             },
+            style: match read(STYLE) {
+                Some(value) if value == FLAT => Style::Flat,
+                _ => Style::Solid,
+            },
+            wear: read(OUTFIT)
+                .and_then(|value| Wear::read(&value))
+                .unwrap_or_default(),
             shortcut: match read(SHORTCUT) {
                 Some(value) if value == NO_SHORTCUT => None,
                 value => Some(
@@ -145,6 +200,14 @@ impl Settings {
 
     pub fn clips_view(&self) -> ClipsView {
         self.clips_view
+    }
+
+    pub fn style(&self) -> Style {
+        self.style
+    }
+
+    pub fn wear(&self) -> Wear {
+        self.wear
     }
 
     /// What opens the panel from any app, if anything does.
@@ -209,10 +272,37 @@ impl Settings {
         self.save(CLIPS_VIEW, value, cx);
     }
 
+    pub fn set_style(&mut self, style: Style, cx: &mut Context<Self>) {
+        self.style = style;
+        let value = match style {
+            Style::Solid => SOLID,
+            Style::Flat => FLAT,
+        };
+        self.save(STYLE, value, cx);
+    }
+
+    pub fn set_wear(&mut self, wear: Wear, cx: &mut Context<Self>) {
+        self.wear = wear;
+        self.save(OUTFIT, wear.saved(), cx);
+    }
+
     fn save(&self, key: &str, value: &str, cx: &mut Context<Self>) {
         if let Err(error) = self.store.set_setting(key, value) {
             eprintln!("mimiq: the {key} setting was not saved ({error})");
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_back_every_outfit() {
+        for (wear, _) in Wear::SAVED {
+            assert_eq!(Wear::read(wear.saved()), Some(wear));
+        }
+        assert_eq!(Wear::read("party-hat"), None);
     }
 }

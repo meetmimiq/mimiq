@@ -13,6 +13,7 @@ mod drop_in;
 mod excerpt;
 mod eye;
 mod eye_shapes;
+mod figure;
 mod filter;
 mod goo;
 mod icon;
@@ -30,7 +31,7 @@ mod pose;
 mod rig;
 mod shape;
 mod sleep;
-mod snow;
+mod solid;
 mod stack;
 mod throw;
 mod timeline;
@@ -45,14 +46,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{
     App, Context, DragMoveEvent, Entity, ExternalPaths, FocusHandle, Focusable, KeyDownEvent,
-    MouseButton, MouseDownEvent, Path, Pixels, Point, ScrollHandle, SharedString, Subscription,
-    Window, canvas, div, linear_color_stop, linear_gradient, point, prelude::*, px,
+    MouseButton, MouseDownEvent, Pixels, Point, ScrollHandle, SharedString, Subscription, Window,
+    canvas, div, point, prelude::*, px,
 };
 use jiff::civil::Date;
 use platform::{AppWindow, Overlay};
 use sound::{Sound, play, play_with};
 use state::{
-    ClipId, Clips, ClipsEvent, ClipsView, CollectionId, Kind, Milestone, Settings, Source, Tab,
+    ClipId, Clips, ClipsEvent, ClipsView, CollectionId, Kind, Milestone, Settings, Source, Style,
+    Tab, Wear,
 };
 use ui::{ActiveTheme, IconName, TextInput, TextInputEvent};
 
@@ -62,25 +64,25 @@ use browse::Browsing;
 use details::{Details, Extra};
 use excerpt::Excerpts;
 use eye_shapes::EyeShape;
+use figure::Figure;
 pub use icon::icon;
 use idle::Idle;
 use layout::Layout;
 use menu::{Action, Item, Menu, Target};
 use mimic::{Mimic, Paint};
-use outfit::{Outfit, Part, Stuff, inset};
+use outfit::Outfit;
 use panel::{ANIMATED_ROWS, ROW_PITCH, Scrolled};
 use pet::Petting;
 use pose::{Pose, polygon};
 use rig::{ClosedTab, Geometry, Rig};
 use throw::Flight;
-use timeline::Timeline;
+use timeline::{BLINK_HOLD_MS, BLINK_SHUT, Timeline};
 use wrapped::Show;
 
 // A long frame (a hitch, a breakpoint) is cut, so nothing leaps.
 const MAX_FRAME: f32 = 0.05;
 const BREATH_PERIOD: f32 = 3.2;
 const SLEEP_BREATH_PERIOD: f32 = 4.4;
-const BORDER_ANGLE: f32 = 135.;
 // Lets the previous app take the foreground before it gets Ctrl+V.
 const PASTE_DELAY: Duration = Duration::from_millis(40);
 /// How long a button or a line that copied something says so, in the details as in the year
@@ -93,8 +95,6 @@ const FOLLOW_FOR: f32 = 2.5;
 const FOLLOW_RANGE: f32 = 240.;
 const HOVER_LIFT: f32 = -2.;
 const HOVER_EYES: f32 = 1.08;
-const BLINK_SHUT: f32 = 0.05;
-const BLINK_HOLD_MS: f32 = 85.;
 // Opening: the eyes leave one after the other, the header and search arrive in turn, then
 // the clips arrive together the same way.
 const OPEN_EYE_DELAYS: [f32; 2] = [75., 40.];
@@ -229,8 +229,6 @@ const OPENED_RISE_KICK: f32 = -60.;
 const OPENED_EYE_KICK: f32 = 3.;
 const OPENED_SMILE_AT: f32 = 380.;
 const OPENED_ENDS_AT: f32 = 900.;
-/// A flake of snow is drawn as a polygon.
-const FLAKE_SIDES: usize = 10;
 /// How many clips are read past the last one the list shows.
 const READ_AHEAD: usize = 30;
 /// The panel's content has faded out.
@@ -360,8 +358,11 @@ pub struct Companion {
     /// When it last had something to do: it dozes off a while after.
     active_at: f32,
     asleep_since: Option<f32>,
-    /// What the day calls for, that day, and when the calendar was last looked at.
+    /// The outfit chosen in the settings, and the one to wear today.
+    wear: Wear,
     outfit: Option<Outfit>,
+    /// What the day calls for, that day, and when the calendar was last looked at.
+    outfit_of_day: Option<Outfit>,
     dressed_for: Option<Date>,
     calendar_seen_at: f32,
     /// Passed, and not celebrated yet.
@@ -396,6 +397,16 @@ impl Companion {
         let settings = Settings::global(cx);
         cx.observe(&settings, |this, settings, cx| {
             this.sleep_after = sleep_after(&settings, cx);
+            let flat = flat(&settings, cx);
+            if flat != this.rig.flat.target() {
+                this.rig.flat.to(flat);
+                this.wake();
+            }
+            let wear = settings.read(cx).wear();
+            if wear != this.wear {
+                this.wear = wear;
+                this.wake();
+            }
             let view = settings.read(cx).clips_view();
             if view != this.view {
                 this.view = view;
@@ -473,7 +484,9 @@ impl Companion {
             breath: 0.,
             active_at: 0.,
             asleep_since: None,
+            wear: settings.read(cx).wear(),
             outfit: None,
+            outfit_of_day: None,
             dressed_for: None,
             calendar_seen_at: f32::NEG_INFINITY,
             milestone: None,
@@ -484,6 +497,7 @@ impl Companion {
             paste_key: None,
             cancel_paste_order_at: Default::default(),
         };
+        companion.rig.flat.jump(flat(&settings, cx));
         companion.listen_to_paste_key(cx);
         companion.enter();
         companion
@@ -519,6 +533,7 @@ impl Companion {
         }
         rig.link_bar.to_with(0., motion::QUICK);
         rig.look_override = None;
+        rig.spin.to_with(0., motion::QUICK);
         let body = &mut rig.body;
         body.rotation.to_with(0., motion::BODY);
         body.x.to_with(0., motion::BODY);
@@ -2235,12 +2250,7 @@ impl Companion {
     }
 
     fn blink(&mut self, eye: usize, delay: f32) {
-        self.timeline.after(delay, move |rig| {
-            rig.eyes[eye].blink.to_with(BLINK_SHUT, motion::BLINK)
-        });
-        self.timeline.after(delay + BLINK_HOLD_MS, move |rig| {
-            rig.eyes[eye].blink.to_with(1., motion::BLINK)
-        });
+        self.timeline.blink(eye, delay);
     }
 
     /// Cursor, hover, press, blinks and gaze: what changes without an action.
@@ -2339,7 +2349,7 @@ impl Companion {
         self.linger_browsing(now);
         self.pet(cursor, now);
         self.doze(now);
-        self.dress(now, cx);
+        self.dress(now);
         self.celebrate_when_free();
 
         if let Some(double) = self.idle.blink(now)
@@ -2356,34 +2366,36 @@ impl Companion {
             }
         }
 
-        let rig = &self.rig;
-        let [lx, ly] = if let Some(look) = rig.look_override {
+        let alone = self.mode == Mode::Idle
+            && now - self.cursor_moved_at > FOLLOW_FOR
+            && self.rig.look_override.is_none()
+            && self.flight.is_none()
+            && self.browsing.is_none()
+            && !self.timeline.busy()
+            && !self.hover
+            && !self.pressed
+            && !self.carrying_files
+            && !self.asleep();
+        let behind = self.idle.look_behind(now, alone);
+        if behind != 0. {
+            self.rig.spin.to_with(behind, motion::TWIRL);
+        } else {
+            self.rig.spin.to(0.);
+        }
+
+        let toward = if let Some(look) = self.rig.look_override {
             look
         } else if let Some(cursor) = cursor.filter(|_| now - self.cursor_moved_at < FOLLOW_FOR) {
-            let [ax, ay] = self.anchor();
-            let centre = [
-                ax + (rig.eyes[0].x.value() + rig.eyes[1].x.value()) / 2.,
-                ay + (rig.eyes[0].y.value() + rig.eyes[1].y.value()) / 2.,
-            ];
-            let (dx, dy) = (
-                f32::from(cursor.x) - centre[0],
-                f32::from(cursor.y) - centre[1],
-            );
-            let distance = dx.hypot(dy).max(1.);
-            let reach = (distance / FOLLOW_RANGE).min(1.);
-            [dx / distance * reach, dy / distance * reach]
+            self.rig.gaze(self.anchor(), cursor, FOLLOW_RANGE)
         } else {
             self.idle.saccade(now)
         };
-        let panelness = self.rig.panelness();
-        let compact = self.rig.geometry.companion;
         let in_panel = if self.wrapped_open() {
             [wrapped::STAGE_LOOK; 2]
         } else {
             [2.4, 2.2]
         };
-        self.rig.look[0].to(lx * lerp(0.075 * compact, in_panel[0], panelness));
-        self.rig.look[1].to(ly * lerp(0.07 * compact, in_panel[1], panelness));
+        self.rig.look_toward(toward, in_panel);
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -2509,8 +2521,20 @@ fn sleep_after(settings: &Entity<Settings>, cx: &App) -> Option<f32> {
         .map(|seconds| seconds as f32)
 }
 
+/// 1 when the companion is in 2D, 0 in 3D.
+fn flat(settings: &Entity<Settings>, cx: &App) -> f32 {
+    f32::from(settings.read(cx).style() == Style::Flat)
+}
+
 fn lerp(from: f32, to: f32, t: f32) -> f32 {
     from + (to - from) * t
+}
+
+/// A number from 0 to 1 that looks random, always the same for `i` and `salt`.
+fn noise(i: usize, salt: usize) -> f32 {
+    ((i as f32 * 12.9898 + salt as f32 * 78.233).sin() * 43_758.547)
+        .fract()
+        .abs()
 }
 
 /// A word bubble, with the clip it tells of pictured after the text.
@@ -2558,16 +2582,6 @@ fn place_bubble(bubble: gpui::Div, at: [f32; 2], scale: f32, pixels: f32) -> gpu
                 .layer_scale(scale.max(SETTLED))
                 .layer_scale_origin(point(1., 1.))
         })
-}
-
-fn disc(centre: [f32; 2], radius: f32) -> Option<Path> {
-    let points: Vec<_> = (0..FLAKE_SIDES)
-        .map(|i| {
-            let (sin, cos) = (i as f32 / FLAKE_SIDES as f32 * std::f32::consts::TAU).sin_cos();
-            point(px(centre[0] + cos * radius), px(centre[1] + sin * radius))
-        })
-        .collect();
-    polygon(&points)
 }
 
 impl Render for Companion {
@@ -2651,109 +2665,27 @@ impl Render for Companion {
         for offset in &mut offsets {
             offset[1] -= rise;
         }
-        let eye_scale = self.rig.eye_scale.value();
-        let contours = [0, 1].map(|i| self.rig.eyes[i].contour(offsets[i], eye_scale));
-        let wardrobe = &self.rig.wardrobe;
-        let [body_color, eye_color] = self.rig.tint.colors(
-            [colors.body, wardrobe.eyes(colors.eye)],
-            self.rig.panelness(),
-        );
-        let side = self.rig.geometry.companion;
-        let behind = wardrobe.behind(side);
-        let over = wardrobe.over(
-            [0, 1].map(|i| {
-                let eye = &self.rig.eyes[i];
-                [eye.x.value() + offsets[i][0], eye.y.value() + offsets[i][1]]
-            }),
-            self.rig.eyes[0].radius.value() * eye_scale,
-        );
-        let worn = wardrobe.shown();
-        let link_bar = link::bar(&self.rig, offsets);
-
+        let figure = Rc::new(Figure::new(
+            &self.rig,
+            pose,
+            offsets,
+            colors.body_halo,
+            &colors,
+        ));
+        let eyes = canvas(|_, _, _| (), {
+            let figure = figure.clone();
+            move |_, _, window, _| figure.paint_eyes(window)
+        })
+        .absolute()
+        .size_full();
         let body = canvas(
             |_, _, _| (),
-            move |_, _, window, _| {
-                let border = linear_gradient(
-                    BORDER_ANGLE,
-                    linear_color_stop(colors.body_border_from, 0.),
-                    linear_color_stop(colors.body_border_to, 1.),
-                );
-                // Every border, then every fill: what is worn and the body share one outline.
-                for part in behind.iter().filter(|part| part.stuff == Stuff::Body) {
-                    if let Some(path) = pose.outline(&part.outline) {
-                        window.paint_path(path, border);
-                    }
-                }
-                if let Some(outline) = pose.body(0.) {
-                    window.paint_path(outline, border);
-                }
-                for Part { outline, stuff } in &behind {
-                    let (path, color) = match stuff {
-                        Stuff::Eyes => (pose.outline(outline), eye_color),
-                        Stuff::Body => (pose.outline(&inset(outline, panel::BORDER)), body_color),
-                    };
-                    if let Some(path) = path {
-                        window.paint_path(path, color);
-                    }
-                }
-                if let Some(fill) = pose.body(panel::BORDER) {
-                    window.paint_path(fill, body_color);
-                }
-            },
+            move |_, _, window, _| figure.paint_body(window),
         )
         .absolute()
         .size_full();
 
-        let eyes = canvas(
-            |_, _, _| (),
-            move |_, _, window, _| {
-                let merged = goo::merge(&contours[0], &contours[1]);
-                let outlines: Vec<&[[f32; 2]]> = match &merged {
-                    Some(outlines) => outlines.iter().map(Vec::as_slice).collect(),
-                    None => contours.iter().map(|c| c.as_slice()).collect(),
-                };
-                for outline in outlines.into_iter().chain(link_bar.as_deref()) {
-                    if let Some(path) = pose.outline(outline) {
-                        window.paint_path(path, eye_color);
-                    }
-                }
-                for Part { outline, stuff } in &over {
-                    let color = match stuff {
-                        Stuff::Eyes => eye_color,
-                        Stuff::Body => body_color,
-                    };
-                    if let Some(path) = pose.outline(outline) {
-                        window.paint_path(path, color.opacity(worn));
-                    }
-                }
-            },
-        )
-        .absolute()
-        .size_full();
-
-        let corner = self.rig.geometry.companion_radius;
-        let cap = self.rig.snow.cap(side, corner);
-        let dots = self.rig.snow.dots(side, corner);
         let anchor = self.anchor();
-        let snow = (cap.is_some() || !dots.is_empty()).then(|| {
-            canvas(
-                |_, _, _| (),
-                move |_, _, window, _| {
-                    if let Some(path) = cap.and_then(|cap| pose.outline(&cap)) {
-                        window.paint_path(path, colors.snow);
-                    }
-                    for dot in dots {
-                        let centre = [anchor[0] + dot.at[0], anchor[1] + dot.at[1]];
-                        if let Some(path) = disc(centre, dot.radius) {
-                            window.paint_path(path, colors.snow.opacity(dot.opacity));
-                        }
-                    }
-                },
-            )
-            .absolute()
-            .size_full()
-        });
-
         let pieces = self.rig.confetti.pieces();
         let confetti = (!pieces.is_empty()).then(|| {
             canvas(
@@ -2840,11 +2772,7 @@ impl Render for Companion {
         // before the panel takes shape.
         let above_head = [
             margin[0],
-            margin[1]
-                + self.rig.body.height.value()
-                + self.rig.wardrobe.height(side)
-                + BUBBLE_ABOVE
-                - self.rig.body.y.value(),
+            margin[1] + self.rig.body.height.value() + BUBBLE_ABOVE - self.rig.body.y.value(),
         ];
         let compact = (1. - self.rig.panelness() / BUBBLES_GONE_AT).clamp(0., 1.);
         let pixels = window.scale_factor();
@@ -2874,7 +2802,6 @@ impl Render for Companion {
             .child(body)
             .child(surface)
             .child(eyes)
-            .children(snow)
             .children(confetti)
             .children(pile)
             .children(bubble)

@@ -23,7 +23,7 @@ pub enum Milestone {
 
 impl Clips {
     /// How many years ago to the day the first copy was made, if it was.
-    pub fn anniversary(&self) -> Option<i16> {
+    fn anniversary(&self) -> Option<i16> {
         let first = self.store.first_copy_at().unwrap_or_else(|error| {
             eprintln!("mimiq: the first copy could not be found ({error})");
             None

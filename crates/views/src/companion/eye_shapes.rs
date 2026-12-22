@@ -34,6 +34,13 @@ pub enum EyeShape {
     /// The left end of a link, open towards the right one.
     LinkLeft,
     LinkRight,
+    /// The left lobe of a ∞, which the right eye's completes.
+    LoopLeft,
+    LoopRight,
+    Question,
+    Exclamation,
+    /// A ×.
+    Cross,
 }
 
 static CONTOURS: LazyLock<[Contour; EyeShape::ALL.len()]> = LazyLock::new(|| {
@@ -50,7 +57,7 @@ static CONTOURS: LazyLock<[Contour; EyeShape::ALL.len()]> = LazyLock::new(|| {
 });
 
 impl EyeShape {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 18] = [
         Self::Circle,
         Self::Arch,
         Self::Closed,
@@ -64,18 +71,23 @@ impl EyeShape {
         Self::Lens,
         Self::LinkLeft,
         Self::LinkRight,
+        Self::LoopLeft,
+        Self::LoopRight,
+        Self::Question,
+        Self::Exclamation,
+        Self::Cross,
     ];
+
+    /// Has a hole or a dot apart: no other shape morphs into it nicely.
+    pub fn is_sign(self) -> bool {
+        matches!(
+            self,
+            Self::LoopLeft | Self::LoopRight | Self::Question | Self::Exclamation | Self::Cross
+        )
+    }
 
     pub fn contour(self) -> &'static Contour {
         &CONTOURS[self as usize]
-    }
-
-    /// The outline around `centre`, its radius given.
-    pub fn at(self, [x, y]: [f32; 2], radius: f32) -> Vec<[f32; 2]> {
-        self.contour()
-            .iter()
-            .map(|[dx, dy]| [x + dx * radius, y + dy * radius])
-            .collect()
     }
 
     /// Some outlines reach past the unit circle: brought back to an eye's size.
@@ -88,7 +100,12 @@ impl EyeShape {
             | Self::Heart
             | Self::Lens
             | Self::LinkLeft
-            | Self::LinkRight => 1.,
+            | Self::LinkRight
+            | Self::LoopLeft
+            | Self::LoopRight
+            | Self::Question
+            | Self::Exclamation
+            | Self::Cross => 1.,
             Self::Arch | Self::Star => 0.8,
             Self::Closed => 0.85,
             Self::Square => 0.86,
@@ -111,6 +128,14 @@ impl EyeShape {
             Self::Lens => ring(480, lens),
             Self::LinkLeft => half_link().into_iter().map(|[x, y]| [-x, -y]).collect(),
             Self::LinkRight => half_link(),
+            Self::LoopLeft => half_loop().into_iter().map(|[x, y]| [-x, -y]).collect(),
+            Self::LoopRight => half_loop(),
+            Self::Question => question(),
+            Self::Exclamation => {
+                const LINE: [[f32; 2]; 2] = [[0., -0.82], [0., 0.2]];
+                dotted(stroke(&LINE, 0.22), [0., 0.74], 0.22)
+            }
+            Self::Cross => cross(),
         }
     }
 }
@@ -173,7 +198,7 @@ fn star() -> Vec<[f32; 2]> {
 }
 
 /// A polygon whose corners are rounded off, each `rounding(i)` along its two sides.
-pub fn rounded(vertices: &[[f32; 2]], rounding: impl Fn(usize) -> f32) -> Vec<[f32; 2]> {
+fn rounded(vertices: &[[f32; 2]], rounding: impl Fn(usize) -> f32) -> Vec<[f32; 2]> {
     let count = vertices.len();
     let mut points = Vec::new();
     for (i, &corner) in vertices.iter().enumerate() {
@@ -301,6 +326,111 @@ pub fn stroke(line: &[[f32; 2]], half_width: f32) -> Vec<[f32; 2]> {
         .collect()
 }
 
+/// The right lobe of a ∞, whose middle is at -1. Its hole opens on that side by a slit of no width.
+fn half_loop() -> Vec<[f32; 2]> {
+    const HALF_WIDTH: f32 = 0.22;
+    const REACH: [f32; 2] = [1.78, 2.1];
+    const STEPS: usize = 160;
+    // A lemniscate, from its middle, over the top and back.
+    let line = |t: f32| {
+        let (sin, cos) = t.sin_cos();
+        let near = cos / (1. + sin * sin);
+        [REACH[0] * near, REACH[1] * near * sin]
+    };
+    let beside = |by: f32| {
+        (1..STEPS).map(move |i| {
+            let t = PI * (i as f32 / STEPS as f32 - 0.5);
+            let ([x, y], from, to) = (line(t), line(t - 0.001), line(t + 0.001));
+            let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+            let length = dx.hypot(dy);
+            ([x + dy / length * by, y - dx / length * by], t)
+        })
+    };
+    let mut outside: Vec<_> = beside(HALF_WIDTH)
+        .filter(|([x, _], _)| *x > 0.)
+        .map(|(p, _)| p)
+        .collect();
+    let mut hole: Vec<_> = beside(-HALF_WIDTH)
+        .filter(|([_, y], t)| y * t > 0.)
+        .map(|(p, _)| p)
+        .collect();
+    // Right against the other lobe, and shut.
+    for (line, axis) in [(&mut outside, 0), (&mut hole, 1)] {
+        let last = line.len() - 1;
+        line[0][axis] = 0.;
+        line[last][axis] = 0.;
+    }
+    hole.reverse();
+    let middle = [0., 0.];
+    let around = POINTS / 2;
+    thin(&outside, around)
+        .chain([middle])
+        .chain(thin(&hole, POINTS - around - 2))
+        .chain([middle])
+        .map(|[x, y]| [x - 1., y])
+        .collect()
+}
+
+/// `count` of the points, evenly picked, both ends among them.
+fn thin(points: &[[f32; 2]], count: usize) -> impl Iterator<Item = [f32; 2]> {
+    (0..count).map(move |i| points[i * (points.len() - 1) / (count - 1)])
+}
+
+fn question() -> Vec<[f32; 2]> {
+    const CENTRE_Y: f32 = -0.44;
+    const RADIUS: f32 = 0.42;
+    const FROM: f32 = PI + 0.1;
+    const TO: f32 = TAU + 0.9;
+    const STEPS: usize = 40;
+    const TAIL_STEPS: usize = 12;
+    const TAIL_Y: f32 = 0.24;
+    let on_hook = |t: f32| [RADIUS * t.cos(), CENTRE_Y + RADIUS * t.sin()];
+    let hook = (0..STEPS).map(|i| on_hook(FROM + (TO - FROM) * i as f32 / STEPS as f32));
+    // It leaves the hook straight on, and ends straight down.
+    let [x, y] = on_hook(TO);
+    let bend_y = y + x / TO.tan();
+    let tail = (0..=TAIL_STEPS).map(|i| {
+        let t = i as f32 / TAIL_STEPS as f32;
+        let u = 1. - t;
+        [u * u * x, u * u * y + 2. * u * t * bend_y + t * t * TAIL_Y]
+    });
+    let line: Vec<_> = hook.chain(tail).collect();
+    dotted(stroke(&line, 0.2), [0., 0.74], 0.21)
+}
+
+/// An outline with a dot under it, joined to it by a line of no width.
+fn dotted(mut outline: Vec<[f32; 2]>, [x, y]: [f32; 2], radius: f32) -> Vec<[f32; 2]> {
+    const DOT_STEPS: usize = 36;
+    let lowest = (0..outline.len())
+        .max_by(|&a, &b| outline[a][1].total_cmp(&outline[b][1]))
+        .unwrap_or_default();
+    outline.rotate_left(lowest);
+    outline.push(outline[0]);
+    let dot = (0..=DOT_STEPS).map(|i| {
+        let (sin, cos) = (TAU * (i as f32 / DOT_STEPS as f32 - 0.25)).sin_cos();
+        [x + radius * cos, y + radius * sin]
+    });
+    thin(&outline, POINTS - DOT_STEPS - 1).chain(dot).collect()
+}
+
+fn cross() -> Vec<[f32; 2]> {
+    const REACH: f32 = 0.95;
+    const HALF_WIDTH: f32 = 0.2;
+    let vertices: Vec<_> = (0..4)
+        .flat_map(|arm| {
+            let (sin, cos) = (PI * (arm as f32 / 2. - 0.25)).sin_cos();
+            let at =
+                |along: f32, aside: f32| [along * cos - aside * sin, along * sin + aside * cos];
+            [
+                at(REACH, -HALF_WIDTH),
+                at(REACH, HALF_WIDTH),
+                at(HALF_WIDTH, HALF_WIDTH),
+            ]
+        })
+        .collect();
+    rounded(&vertices, |i| if i % 3 == 2 { 0.04 } else { 0.17 })
+}
+
 /// Two round lobes tapering to a round tip, with a soft notch.
 fn heart() -> Vec<[f32; 2]> {
     const LOBE: [f32; 2] = [0.48, -0.3];
@@ -333,6 +463,10 @@ fn heart() -> Vec<[f32; 2]> {
 /// Resamples a closed outline by arc length into `POINTS` points, clockwise on screen (y down),
 /// from its top centre.
 fn resample(mut points: Vec<[f32; 2]>) -> Contour {
+    // Already sampled, to keep its corners.
+    if let Ok(contour) = points.as_slice().try_into() {
+        return contour;
+    }
     let count = points.len();
     let area: f32 = (0..count)
         .map(|i| {
@@ -395,7 +529,9 @@ mod tests {
             let contour = shape.contour();
             assert!(contour.iter().flatten().all(|v| v.is_finite()), "{shape:?}");
             assert!(signed_area(contour) > 0., "{shape:?} is not clockwise");
-            assert!(contour[0][0].abs() < 0.2, "{shape:?} starts off centre");
+            // Signs don't morph.
+            let on_centre = shape.is_sign() || contour[0][0].abs() < 0.2;
+            assert!(on_centre, "{shape:?} starts off centre");
         }
     }
 
@@ -420,6 +556,16 @@ mod tests {
         assert!(x < -0.6 && y.abs() < 0.05);
         let [x, y] = point(EyeShape::AngleRight, 1.);
         assert!(x > 0.6 && y.abs() < 0.05);
+    }
+
+    #[test]
+    fn the_loops_meet_in_the_middle() {
+        let furthest = |shape: EyeShape, side: f32| {
+            let along = shape.contour().iter().map(|p| p[0] * side);
+            along.fold(f32::NEG_INFINITY, f32::max)
+        };
+        assert!((furthest(EyeShape::LoopLeft, 1.) - 1.).abs() < 0.05);
+        assert!((furthest(EyeShape::LoopRight, -1.) - 1.).abs() < 0.05);
     }
 
     #[test]

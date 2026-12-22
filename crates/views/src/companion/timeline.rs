@@ -1,7 +1,12 @@
 //! Steps of an action that run later, on the companion's own clock. A new action interrupts
 //! the steps of the previous one; blinks and other ambient steps are never interrupted.
 
+use super::eye_shapes::EyeShape;
+use super::motion;
 use super::rig::Rig;
+
+pub const BLINK_SHUT: f32 = 0.05;
+pub const BLINK_HOLD_MS: f32 = 85.;
 
 type Run = Box<dyn FnOnce(&mut Rig, &mut Timeline)>;
 type Ready = Box<dyn Fn(&Rig) -> bool>;
@@ -56,6 +61,18 @@ impl Timeline {
     /// An ambient step, `ms` from now, that no action interrupts.
     pub fn after(&mut self, ms: f32, run: impl FnOnce(&mut Rig) + 'static) {
         self.push(ms, ms, None, false, Box::new(|rig, _| run(rig)));
+    }
+
+    pub fn blink(&mut self, eye: usize, delay: f32) {
+        self.after(delay, move |rig| {
+            // Behind sunglasses, nobody sees it.
+            if !rig.eyes[eye].rests_as(EyeShape::Lens) {
+                rig.eyes[eye].blink.to_with(BLINK_SHUT, motion::BLINK);
+            }
+        });
+        self.after(delay + BLINK_HOLD_MS, move |rig| {
+            rig.eyes[eye].blink.to_with(1., motion::BLINK)
+        });
     }
 
     pub fn advance(&mut self, dt: f32, rig: &mut Rig) {

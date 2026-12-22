@@ -21,6 +21,8 @@ pub struct Colors {
     pub search: Hsla,
     pub search_border: Hsla,
     pub text_selection: Hsla,
+    /// Behind the words searched, in the clips found.
+    pub found: Hsla,
     pub divider: Hsla,
     pub pill: Hsla,
     pub pill_text: Hsla,
@@ -114,6 +116,7 @@ impl Theme {
                 search: white(0.045),
                 search_border: white(0.06),
                 text_selection: white(0.18),
+                found: white(0.2),
                 divider: white(0.06),
                 pill: white(0.06),
                 pill_text: rgb(0x8b8b93).into(),

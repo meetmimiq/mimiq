@@ -1,13 +1,22 @@
 //! Searching the clips: a clip matches when it holds every word typed, in any order, whatever
 //! their case and accents.
 
+use std::ops::Range;
+
 /// Lowercase and without accents: "Été" reads as "ete", "Œuvre" as "oeuvre".
 pub(crate) fn fold(text: &str) -> String {
     if text.is_ascii() {
         return text.to_ascii_lowercase();
     }
     let mut folded = String::with_capacity(text.len());
-    for c in text.chars().flat_map(char::to_lowercase) {
+    for c in text.chars() {
+        fold_into(&mut folded, c);
+    }
+    folded
+}
+
+fn fold_into(folded: &mut String, c: char) {
+    for c in c.to_lowercase() {
         match unaccented(c) {
             Some(letters) => folded.push_str(letters),
             // An accent written apart from its letter.
@@ -15,7 +24,59 @@ pub(crate) fn fold(text: &str) -> String {
             None => folded.push(c),
         }
     }
-    folded
+}
+
+/// The words typed in the search, to show where a clip holds them.
+pub struct Words(Vec<String>);
+
+impl Words {
+    pub fn new(query: &str) -> Self {
+        Self(fold(query).split_whitespace().map(str::to_owned).collect())
+    }
+
+    /// How many of them `text` holds.
+    pub fn count(&self, text: &str) -> usize {
+        let text = fold(text);
+        self.0.iter().filter(|word| text.contains(*word)).count()
+    }
+
+    /// Those that none of the `texts` holds.
+    pub fn missing(self, texts: &[&str]) -> Self {
+        let texts: Vec<String> = texts.iter().map(|text| fold(text)).collect();
+        let held = |word: &String| texts.iter().any(|text| text.contains(word));
+        Self(self.0.into_iter().filter(|word| !held(word)).collect())
+    }
+
+    /// Where they are in `text`, in order, without overlaps.
+    pub fn find(&self, text: &str) -> Vec<Range<usize>> {
+        let mut folded = String::with_capacity(text.len());
+        // Where the character behind each folded byte starts in `text`.
+        let mut starts = Vec::with_capacity(text.len());
+        for (at, c) in text.char_indices() {
+            fold_into(&mut folded, c);
+            starts.resize(folded.len(), at);
+        }
+        let mut found: Vec<Range<usize>> = self
+            .0
+            .iter()
+            .flat_map(|word| folded.match_indices(word.as_str()))
+            .map(|(at, word)| {
+                let after = at + word.len();
+                let last = starts[after - 1];
+                let end = starts[after..].iter().find(|&&start| start > last);
+                starts[at]..end.copied().unwrap_or(text.len())
+            })
+            .collect();
+        found.sort_by_key(|range| range.start);
+        found.dedup_by(|next, range| {
+            let overlap = next.start <= range.end;
+            if overlap {
+                range.end = range.end.max(next.end);
+            }
+            overlap
+        });
+        found
+    }
 }
 
 /// Whether each of the `words`, already folded, is in one of the `texts`.
@@ -84,6 +145,40 @@ mod tests {
         assert!(found("  hello   world ", "hello world"));
         assert!(!found("hello moon", "Hello World"));
         assert!(found("", "anything"));
+    }
+
+    fn held<'a>(query: &str, text: &'a str) -> Vec<&'a str> {
+        let found = Words::new(query).find(text);
+        found.into_iter().map(|range| &text[range]).collect()
+    }
+
+    #[test]
+    fn words_are_found_as_they_are_written() {
+        assert_eq!(held("ete", "Bel Été, été"), ["Été", "été"]);
+        assert_eq!(held("oeuvre", "Une Œuvre d'art"), ["Œuvre"]);
+        assert_eq!(held("strasse", "Straße 5"), ["Straße"]);
+        // A letter written with two is found whole.
+        assert_eq!(held("o", "Œuf"), ["Œ"]);
+        // Its accent apart, the last letter is found with it.
+        assert_eq!(held("ete", "l'e\u{301}te\u{301} !"), ["e\u{301}te\u{301}"]);
+        assert_eq!(held("moon", "Hello World"), [""; 0]);
+        assert_eq!(held("  ", "Hello World"), [""; 0]);
+    }
+
+    #[test]
+    fn words_found_come_in_order_and_joined() {
+        assert_eq!(held("world hello", "Hello World"), ["Hello", "World"]);
+        assert_eq!(held("facture tur re", "La facture"), ["facture"]);
+        assert_eq!(held("ab bc", "xabcx"), ["abc"]);
+    }
+
+    #[test]
+    fn words_are_counted_and_the_missing_ones_told() {
+        let words = || Words::new("facture edge moon");
+        assert_eq!(words().count("La Facture"), 1);
+        let missing = words().missing(&["La Facture", "Edge"]);
+        assert_eq!(missing.find("moon").len(), 1);
+        assert!(missing.find("facture edge").is_empty());
     }
 
     #[test]

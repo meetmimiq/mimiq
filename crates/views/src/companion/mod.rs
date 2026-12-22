@@ -10,6 +10,7 @@ mod details;
 mod drag;
 mod drag_out;
 mod drop_in;
+mod excerpt;
 mod eye;
 mod eye_shapes;
 mod filter;
@@ -59,6 +60,7 @@ use arrange::{TabSlots, TabSorting};
 use away::Away;
 use browse::Browsing;
 use details::{Details, Extra};
+use excerpt::Excerpts;
 use eye_shapes::EyeShape;
 pub use icon::icon;
 use idle::Idle;
@@ -287,6 +289,7 @@ pub struct Companion {
     clips: Entity<Clips>,
     /// The clips in the panel's rows at the last frame, to slide them when the list changes.
     rows_shown: Vec<ClipId>,
+    excerpts: Excerpts,
     overlay: Overlay,
     focus: FocusHandle,
     mode: Mode,
@@ -424,6 +427,7 @@ impl Companion {
         let mut companion = Self {
             clips,
             rows_shown: Vec::new(),
+            excerpts: Excerpts::default(),
             overlay: Overlay::attach(window),
             focus: cx.focus_handle(),
             mode: Mode::Idle,
@@ -1350,6 +1354,7 @@ impl Companion {
             return;
         };
         let clip = clips.shown()[i].clone();
+        let excerpt = self.excerpts.of(clips.query(), &clip);
         let from = panel::spot(&self.rig, &self.layout(cx), i, self.column_pitch());
         let png = (clip.kind == Kind::Image)
             .then(|| clips.image(id))
@@ -1370,7 +1375,7 @@ impl Companion {
             })
             .detach();
         }
-        let details = Details::new(clip, png, from);
+        let details = Details::new(clip, png, from, excerpt);
         let files: Vec<_> = details.files.iter().map(|file| file.path.clone()).collect();
         self.clips
             .update(cx, |clips, cx| clips.read_files(files, cx));
@@ -2722,6 +2727,7 @@ impl Render for Companion {
                         arranging_tabs: self.tab_sorting.is_some(),
                         tab_slots: &self.tab_slots,
                         query: clips.query(),
+                        excerpts: &self.excerpts,
                         source: clips.source().map(Source::name),
                         source_icon: clips.source_icon(),
                         kind: clips.kind(),

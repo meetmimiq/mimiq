@@ -18,6 +18,7 @@ use ui::{ActiveTheme, IconName, TextInput, icon};
 
 use super::arrange::TabSlots;
 use super::details::{self, Details, Origin};
+use super::excerpt::{Excerpt, Excerpts};
 use super::filter;
 use super::layout::{Layout, SECTION_PITCH};
 use super::menu::{self, Menu, Target};
@@ -355,6 +356,7 @@ pub struct Content<'a> {
     pub arranging_tabs: bool,
     pub tab_slots: &'a Rc<TabSlots>,
     pub query: &'a str,
+    pub excerpts: &'a Excerpts,
     /// The app or the site the clips are narrowed to.
     pub source: Option<&'a str>,
     pub source_icon: Option<Arc<[u8]>>,
@@ -382,6 +384,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         arranging_tabs,
         tab_slots,
         query,
+        excerpts,
         source,
         source_icon,
         kind,
@@ -418,13 +421,21 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
             let filter = source.is_none().then_some((i, cx));
             let order = rig.pile.position(id);
             let shown = rig.hover.shown(id);
+            let excerpt = excerpts.of(query, clip);
+            let item = Item {
+                clip,
+                excerpt: excerpt.as_deref(),
+                now,
+                star: !in_favorites,
+                order,
+            };
             let item = if grid {
-                card(clip, now, !in_favorites, order, true, &theme, filter)
+                card(item, true, &theme, filter)
                     .child(card_remove_button(i, id, shown, &theme, cx))
                     .left(px(left))
                     .w(px(card_width))
             } else {
-                row(clip, now, !in_favorites, order, true, &theme, filter)
+                row(item, true, &theme, filter)
                     .child(remove_button(i, id, shown, &theme, cx))
                     .left_0()
                     .right_0()
@@ -475,14 +486,22 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
     let leaving = rig.leaving.clip.as_ref().map(|(clip, [left, top])| {
         let leaving = &rig.leaving;
         let squeeze = leaving.squeeze.value();
+        let excerpt = excerpts.of(query, clip);
+        let item = Item {
+            clip,
+            excerpt: excerpt.as_deref(),
+            now,
+            star: !in_favorites,
+            order: None,
+        };
         let item = if grid {
             let inset = squeeze * CARD_LEAVE_INSET;
-            card(clip, now, !in_favorites, None, true, &theme, None)
+            card(item, true, &theme, None)
                 .left(px(left + inset))
                 .w(px(card_width - 2. * inset))
         } else {
             let inset = squeeze * LEAVE_INSET;
-            row(clip, now, !in_favorites, None, true, &theme, None)
+            row(item, true, &theme, None)
                 .left(px(inset))
                 .right(px(inset))
         };
@@ -745,27 +764,17 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
             .position(|clip| clip.id == details.clip.id)
             .map_or(details.from, |i| spot(rig, layout, i, column_pitch));
         let from = origin(layout.view, at, rig.geometry.panel);
-        let order = rig.pile.position(details.clip.id);
+        let item = Item {
+            clip: &details.clip,
+            excerpt: details.excerpt.as_deref(),
+            now,
+            star: !in_favorites,
+            order: rig.pile.position(details.clip.id),
+        };
         let row = if grid {
-            card(
-                &details.clip,
-                now,
-                !in_favorites,
-                order,
-                false,
-                &theme,
-                None,
-            )
+            card(item, false, &theme, None)
         } else {
-            row(
-                &details.clip,
-                now,
-                !in_favorites,
-                order,
-                false,
-                &theme,
-                None,
-            )
+            row(item, false, &theme, None)
         };
         (details, row, from)
     });
@@ -1028,15 +1037,24 @@ pub(super) fn clip_tile(clip: &Clip, colors: &ui::Colors) -> Div {
         .children(thumbnail)
 }
 
-/// A clip's row, laid out, without its place in the list nor what it does. With `star`, a
-/// favorite's tile wears one in its corner, unless the clip has its place `order` in the paste
-/// order, worn there instead. With `filter`, row `i` of the list, a click on its source app
-/// shows only the clips from there. Without `tile`, its tile's place is left empty.
-fn row(
-    clip: &Clip,
+/// A clip as its row or its card shows it.
+#[derive(Clone, Copy)]
+struct Item<'a> {
+    clip: &'a Clip,
+    /// What the search found in it.
+    excerpt: Option<&'a Excerpt>,
     now: i64,
+    /// Whether a favorite's tile wears a star in its corner.
     star: bool,
+    /// Its place in the paste order, worn instead of the star.
     order: Option<usize>,
+}
+
+/// A clip's row, laid out, without its place in the list nor what it does. With `filter`, row
+/// `i` of the list, a click on its source app shows only the clips from there. Without `tile`,
+/// its tile's place is left empty.
+fn row(
+    item: Item,
     tile: bool,
     theme: &ui::Theme,
     filter: Option<(usize, &Context<Companion>)>,
@@ -1054,8 +1072,8 @@ fn row(
                 .relative()
                 .flex_none()
                 .size(px(TILE))
-                .when(tile, |slot| slot.child(clip_tile(clip, &colors)))
-                .children(badges(clip, star, order, &colors).map(|badge| {
+                .when(tile, |slot| slot.child(clip_tile(item.clip, &colors)))
+                .children(badges(item, &colors).map(|badge| {
                     badge
                         .absolute()
                         .top(px(-BADGE_OVERHANG))
@@ -1071,20 +1089,20 @@ fn row(
                         .text_size(px(ROW_TEXT_SIZE))
                         .text_color(colors.text)
                         .truncate()
-                        .child(name(clip)),
+                        .child(match item.excerpt {
+                            Some(excerpt) => excerpt.line.render(&colors).into_any_element(),
+                            None => name(item.clip).into_any_element(),
+                        }),
                 )
-                .child(provenance(clip, now, &colors, filter)),
+                .child(provenance(item, &colors, filter)),
         )
 }
 
 /// A clip's card in the grid, laid out, without its place in the list nor what it does: its
-/// content shown large, over where it comes from. `star`, `order` and `filter` as a row's.
-/// Without `preview`, its preview's place is left empty.
+/// content shown large, over where it comes from. `filter` as a row's. Without `preview`, its
+/// preview's place is left empty.
 fn card(
-    clip: &Clip,
-    now: i64,
-    star: bool,
-    order: Option<usize>,
+    item: Item,
     preview: bool,
     theme: &ui::Theme,
     filter: Option<(usize, &Context<Companion>)>,
@@ -1102,8 +1120,8 @@ fn card(
                 .relative()
                 .flex_none()
                 .h(px(CARD_PREVIEW_HEIGHT))
-                .when(preview, |slot| slot.child(card_preview(clip, theme)))
-                .children(badges(clip, star, order, &colors).map(|badge| {
+                .when(preview, |slot| slot.child(card_preview(item, theme)))
+                .children(badges(item, &colors).map(|badge| {
                     badge
                         .absolute()
                         .top(px(-BADGE_OVERHANG))
@@ -1111,7 +1129,7 @@ fn card(
                 })),
         )
         .child(
-            provenance(clip, now, &colors, filter)
+            provenance(item, &colors, filter)
                 .flex_none()
                 .h(px(CARD_LINE_HEIGHT)),
         )
@@ -1119,8 +1137,9 @@ fn card(
 
 /// A card's preview: the image, the color, the text, or the link's or the file's icon over its
 /// name.
-fn card_preview(clip: &Clip, theme: &ui::Theme) -> Div {
+fn card_preview(item: Item, theme: &ui::Theme) -> Div {
     let colors = theme.colors;
+    let clip = item.clip;
     let color: Option<Hsla> = Kind::color(&clip.content)
         .filter(|_| clip.kind == Kind::Color && card_picture(clip).is_none())
         .map(|hex| rgba(hex).into());
@@ -1135,7 +1154,7 @@ fn card_preview(clip: &Clip, theme: &ui::Theme) -> Div {
         .when_some(color, |frame, color| {
             swatch(frame, color, TILE_RADIUS - BORDER, &colors)
         })
-        .child(card_content(clip, theme))
+        .child(card_content(clip, item.excerpt, theme))
 }
 
 fn card_picture(clip: &Clip) -> Option<&[u8]> {
@@ -1147,31 +1166,20 @@ fn card_picture(clip: &Clip) -> Option<&[u8]> {
 
 /// What a card's preview shows over its tile, or its color: the image, the color's notation, the
 /// text, or the link's or the file's icon over its name. The details grow out of it.
-pub(super) fn card_content(clip: &Clip, theme: &ui::Theme) -> Div {
+pub(super) fn card_content(clip: &Clip, excerpt: Option<&Excerpt>, theme: &ui::Theme) -> Div {
     let colors = theme.colors;
     let content = div().absolute().inset_0().text_color(colors.text);
     if let Some(png) = card_picture(clip) {
-        return content.child(thumbnail(png, TILE_RADIUS - BORDER).size_full());
+        return content
+            .child(thumbnail(png, TILE_RADIUS - BORDER).size_full())
+            .children(excerpt.and_then(|excerpt| found_label(excerpt, &colors)));
     }
+    let caption = |text: &str| match excerpt {
+        Some(excerpt) => excerpt.caption.render(&colors).into_any_element(),
+        None => text.to_owned().into_any_element(),
+    };
     match clip.kind {
-        Kind::Color => content.child(
-            div()
-                .absolute()
-                .bottom(px(CARD_CORNER_INSET))
-                .left(px(CARD_CORNER_INSET))
-                .right(px(CARD_CORNER_INSET))
-                .flex()
-                .child(
-                    div()
-                        .min_w_0()
-                        .px(px(CARD_LABEL_PADDING))
-                        .rounded_full()
-                        .bg(colors.body)
-                        .text_size(px(SMALL_TEXT_SIZE))
-                        .truncate()
-                        .child(clip.content.trim().to_owned()),
-                ),
-        ),
+        Kind::Color => content.child(card_label(caption(clip.content.trim()), &colors)),
         Kind::Text | Kind::Code => content
             .p(px(CARD_TEXT_PADDING))
             .text_size(px(SMALL_TEXT_SIZE))
@@ -1182,7 +1190,10 @@ pub(super) fn card_content(clip: &Clip, theme: &ui::Theme) -> Div {
                 div()
                     .line_clamp(CARD_TEXT_LINES)
                     .text_ellipsis()
-                    .child(card_text(&clip.content)),
+                    .child(match excerpt {
+                        Some(excerpt) => excerpt.text.render(&colors).into_any_element(),
+                        None => card_text(&clip.content).into_any_element(),
+                    }),
             ),
         Kind::Link | Kind::Files | Kind::Image => content
             .px(px(CARD_TEXT_PADDING))
@@ -1209,21 +1220,54 @@ pub(super) fn card_content(clip: &Clip, theme: &ui::Theme) -> Div {
                     .text_color(colors.text_muted)
                     .map(|names| {
                         let name = name(clip);
-                        let line =
-                            |text: &str| div().max_w_full().truncate().child(text.to_owned());
+                        let line = |text: AnyElement| div().max_w_full().truncate().child(text);
                         match name.split_once('/').filter(|_| clip.kind == Kind::Link) {
-                            Some((site, page)) => names
-                                .child(line(site).text_color(colors.text))
-                                .child(line(page)),
-                            None => names.child(line(&name)),
+                            Some((site, page)) => {
+                                let site = match excerpt.and_then(|excerpt| excerpt.site.as_ref()) {
+                                    Some(site) => site.render(&colors).into_any_element(),
+                                    None => site.to_owned().into_any_element(),
+                                };
+                                names
+                                    .child(line(site).text_color(colors.text))
+                                    .child(line(caption(page)))
+                            }
+                            None => names.child(line(caption(&name))),
                         }
                     }),
             ),
     }
 }
 
+/// A line over the bottom of a card's preview.
+fn card_label(text: impl IntoElement, colors: &ui::Colors) -> Div {
+    div()
+        .absolute()
+        .bottom(px(CARD_CORNER_INSET))
+        .left(px(CARD_CORNER_INSET))
+        .right(px(CARD_CORNER_INSET))
+        .flex()
+        .child(
+            div()
+                .min_w_0()
+                .px(px(CARD_LABEL_PADDING))
+                .rounded_full()
+                .bg(colors.body)
+                .text_size(px(SMALL_TEXT_SIZE))
+                .truncate()
+                .child(text),
+        )
+}
+
+/// What the search found in a clip whose card is a picture.
+pub(super) fn found_label(excerpt: &Excerpt, colors: &ui::Colors) -> Option<Div> {
+    let caption = &excerpt.caption;
+    caption
+        .is_found()
+        .then(|| card_label(caption.render(colors), colors))
+}
+
 /// The start of a text, its blank lines left out: a card only has room for a few.
-fn card_text(content: &str) -> String {
+pub(super) fn card_text(content: &str) -> String {
     let content = content.trim_start_matches(['\n', '\r']);
     let start = content
         .char_indices()
@@ -1236,10 +1280,10 @@ fn card_text(content: &str) -> String {
         .join("\n")
 }
 
-/// What a favorite's tile wears, or a clip with its place `order` in the paste order: a star, or
-/// that place, to be put on its corner.
-fn badges(clip: &Clip, star: bool, order: Option<usize>, colors: &ui::Colors) -> Option<Div> {
-    if let Some(order) = order {
+/// What a favorite's tile wears, or a clip's in the paste order: a star, or its place there, to
+/// be put on its corner.
+fn badges(item: Item, colors: &ui::Colors) -> Option<Div> {
+    if let Some(order) = item.order {
         return Some(
             badge()
                 .min_w(px(BADGE))
@@ -1252,7 +1296,7 @@ fn badges(clip: &Clip, star: bool, order: Option<usize>, colors: &ui::Colors) ->
                 .child((order + 1).to_string()),
         );
     }
-    (star && clip.favorite).then(|| {
+    (item.star && item.clip.favorite).then(|| {
         badge()
             .w(px(BADGE))
             .rounded_full()
@@ -1261,35 +1305,50 @@ fn badges(clip: &Clip, star: bool, order: Option<usize>, colors: &ui::Colors) ->
     })
 }
 
-/// Where a clip comes from, its app after its icon, and when it was copied. With `filter`, row
-/// `i` of the list, a click on its app shows only the clips from there.
+/// Where a clip comes from, its app after its icon, and when it was copied. The site stands for
+/// the app when it is why the search found the clip. With `filter`, row `i` of the list, a click
+/// on it shows only the clips from there.
 fn provenance(
-    clip: &Clip,
-    now: i64,
+    item: Item,
     colors: &ui::Colors,
     filter: Option<(usize, &Context<Companion>)>,
 ) -> Div {
     let colors = *colors;
-    let app_icon = clip.app_icon.as_ref().map(|png| {
+    let clip = item.clip;
+    let site = item
+        .excerpt
+        .and_then(|excerpt| excerpt.source_site.as_ref());
+    let app = item.excerpt.and_then(|excerpt| excerpt.app.as_ref());
+    let source = match site {
+        Some(site) => Some(Source::Site(site.text.to_string())),
+        None => clip.source_app.clone().map(Source::App),
+    };
+    let source_icon = match site {
+        Some(_) => clip.page_icon.as_ref(),
+        None => clip.app_icon.as_ref(),
+    };
+    let source_icon = source_icon.map(|png| {
         img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
             .flex_none()
             .size(px(APP_ICON))
             .object_fit(ObjectFit::Contain)
     });
-    // The source app, with its icon, and when it was copied.
-    let source = clip.source_app.as_ref().map(|app| {
-        let source = div()
+    let source = source.map(|source| {
+        let name = match site.or(app) {
+            Some(found) => found.render(&colors).into_any_element(),
+            None => source.name().to_owned().into_any_element(),
+        };
+        let shown = div()
             .min_w_0()
             .flex()
             .items_center()
             .gap(px(DETAILS_GAP))
-            .children(app_icon)
-            .child(div().min_w_0().truncate().child(app.clone()));
+            .children(source_icon)
+            .child(div().min_w_0().truncate().child(name));
         let Some((i, cx)) = filter else {
-            return source.into_any_element();
+            return shown.into_any_element();
         };
-        let app = app.clone();
-        source
+        shown
             .id(("source", i))
             .cursor_pointer()
             .hover(|source| source.text_color(colors.text).underline())
@@ -1297,13 +1356,13 @@ fn provenance(
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.filter_by_source(Source::App(app.clone()), cx);
+                this.filter_by_source(source.clone(), cx);
             }))
             .into_any_element()
     });
     let copied = div()
         .flex_none()
-        .child(ago(clip.copied_at, now))
+        .child(ago(clip.copied_at, item.now))
         .into_any_element();
     let details = source
         .into_iter()

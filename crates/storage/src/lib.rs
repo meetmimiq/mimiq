@@ -16,6 +16,7 @@ pub use picture::{
     is_image_file, is_svg_code, pixels, svg_thumbnail,
 };
 pub use rusqlite::Error;
+pub use search::Words;
 pub use store::{
     Clip, ClipId, ClipImage, Collection, CollectionId, Recorded, SavedLinkPage, Source, Store,
 };

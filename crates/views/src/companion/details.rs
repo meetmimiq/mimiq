@@ -17,6 +17,7 @@ use jiff::tz::TimeZone;
 use state::{Clip, Clips, Color, Kind, LinkPage, Source};
 use ui::{ActiveTheme, IconName, icon};
 
+use super::excerpt::Excerpt;
 use super::panel::Scrolled;
 use super::panel::{
     self, BORDER, COG, FOOTER_HEIGHT, HEADER_INSET, ROW_TEXT_SIZE, SMALL_TEXT_SIZE,
@@ -97,6 +98,8 @@ pub struct Details {
     /// The row's place in the list, or the card's, when it was opened: it shrinks back there if
     /// the clip is no longer shown.
     pub from: [f32; 2],
+    /// What the search found in it, as its row or its card shows it.
+    pub excerpt: Option<Rc<Excerpt>>,
     /// Going back to the list: it stays until the list is back in place.
     pub closing: bool,
     /// The color's notation last copied, by its place among them, or the image's text, and when:
@@ -150,7 +153,12 @@ pub fn text_scroll(details: Option<&Details>, scrolled: f32, cx: &App) -> panel:
 }
 
 impl Details {
-    pub fn new(clip: Clip, png: Option<Vec<u8>>, from: [f32; 2]) -> Self {
+    pub fn new(
+        clip: Clip,
+        png: Option<Vec<u8>>,
+        from: [f32; 2],
+        excerpt: Option<Rc<Excerpt>>,
+    ) -> Self {
         Self {
             image: png.map(|png| {
                 let size = png.len();
@@ -169,6 +177,7 @@ impl Details {
             clip,
             measured: Rc::default(),
             from,
+            excerpt,
             closing: false,
             copied: None,
         }
@@ -569,7 +578,7 @@ fn growing_preview(
         .w(px(origin.tile[2] - 2. * BORDER))
         .h(px(origin.tile[3] - 2. * BORDER))
         .opacity(fading(grown))
-        .child(panel::card_content(clip, theme));
+        .child(panel::card_content(clip, details.excerpt.as_deref(), theme));
     let growing_text = div()
         .absolute()
         .top(px(top - shown_top - text_scrolled))
@@ -596,6 +605,14 @@ fn growing_preview(
                         .object_fit(ObjectFit::Contain)
                         .rounded(px(inner))
                         .opacity(grown),
+                )
+                .children(
+                    details
+                        .excerpt
+                        .as_ref()
+                        .filter(|_| origin.card)
+                        .and_then(|excerpt| panel::found_label(excerpt, &colors))
+                        .map(|label| label.opacity(fading(grown))),
                 )
         }),
         Kind::Color => frame

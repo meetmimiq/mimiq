@@ -10,6 +10,7 @@ const SEEN_FROM: f32 = 4.5;
 const SILHOUETTE_POINTS: usize = 96;
 /// How much what goes past the edge still faces us, in corner radii: only turning hides it.
 const EDGE_FACES: f32 = 0.15;
+const GLOW_POINTS: usize = 24;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Solid {
@@ -107,6 +108,45 @@ impl Solid {
         cut(&points)
     }
 
+    /// `N` points `inset` inside its silhouette, evenly spread when it faces us. As it turns, each
+    /// stays the same way from its centre: counted along the silhouette, they would jump.
+    pub fn around<const N: usize>(&self, inset: f32) -> [[f32; 2]; N] {
+        let ways: [[f32; 2]; N] = std::array::from_fn(|i| {
+            let [x, y] = self.along_edge(inset, (i as f32 + 0.5) / N as f32);
+            let away = x.hypot(y).max(f32::EPSILON);
+            [x / away, y / away]
+        });
+        let room = room(&self.silhouette(inset), [0., 0.], ways);
+        std::array::from_fn(|i| ways[i].map(|way| way * room[i]))
+    }
+
+    /// A point of the front `inset` inside its edge, `share` of the way round it from its top left.
+    fn along_edge(&self, inset: f32, share: f32) -> [f32; 2] {
+        const SIDES: [[f32; 2]; 4] = [[1., 0.], [0., 1.], [-1., 0.], [0., -1.]];
+        let [width, height, _] = self.core;
+        let radius = (self.radius - inset).max(0.);
+        let corner = TAU / 4. * radius;
+        let mut left = share.rem_euclid(1.) * (4. * (width + height) + 4. * corner);
+        for [dx, dy] in SIDES {
+            // The way out, across this side.
+            let [nx, ny] = [dy, -dx];
+            let along = dx.abs() * width + dy.abs() * height;
+            let out = nx.abs() * width + ny.abs() * height;
+            if left <= 2. * along {
+                let (along, out) = (left - along, out + radius);
+                return [dx * along + nx * out, dy * along + ny * out];
+            }
+            left -= 2. * along;
+            if left <= corner {
+                let (sin, cos) = (left / radius.max(f32::EPSILON)).sin_cos();
+                let (along, out) = (along + radius * sin, out + radius * cos);
+                return [dx * along + nx * out, dy * along + ny * out];
+            }
+            left -= corner;
+        }
+        [-width, -height - radius]
+    }
+
     /// Where a point of the front is seen, and how much the body faces us there.
     fn lay(&self, [x, y]: [f32; 2]) -> ([f32; 2], f32) {
         let past = |v: f32, core: f32| v.signum() * (v.abs() - core).max(0.);
@@ -118,6 +158,59 @@ impl Solid {
         let normal = self.turn([dx, dy, dz.max(EDGE_FACES * self.radius)]);
         (self.project(at), self.faces_us(at, normal))
     }
+}
+
+/// Circles of light one within the other around `at`, `radii` wide, kept inside `edge`, a
+/// silhouette around it.
+pub fn glow(
+    [x, y]: [f32; 2],
+    radii: impl Iterator<Item = f32>,
+    edge: &[[f32; 2]],
+) -> impl Iterator<Item = Vec<[f32; 2]>> {
+    let room = room(edge, [x, y], ways());
+    radii.map(move |radius| {
+        room.into_iter()
+            .zip(ways())
+            .map(|(room, [cos, sin])| {
+                let reach = radius.min(room);
+                [x + reach * cos, y + reach * sin]
+            })
+            .collect()
+    })
+}
+
+fn ways() -> [[f32; 2]; GLOW_POINTS] {
+    std::array::from_fn(|i| {
+        let (sin, cos) = (i as f32 / GLOW_POINTS as f32 * TAU).sin_cos();
+        [cos, sin]
+    })
+}
+
+/// How far a convex `edge`, its points going round clockwise, is from a point inside it, each of
+/// `ways`.
+fn room<const N: usize>(edge: &[[f32; 2]], [x, y]: [f32; 2], ways: [[f32; 2]; N]) -> [f32; N] {
+    let cross = |a: [f32; 2], b: [f32; 2]| a[0] * b[1] - a[1] * b[0];
+    let corner = |i: usize| {
+        let [ex, ey] = edge[i % edge.len()];
+        [ex - x, ey - y]
+    };
+    let mut i = 0;
+    ways.map(|way| {
+        for _ in 0..edge.len() {
+            if cross(corner(i), way) >= 0. && cross(way, corner(i + 1)) >= 0. {
+                break;
+            }
+            i += 1;
+        }
+        let (from, to) = (corner(i), corner(i + 1));
+        let side = [to[0] - from[0], to[1] - from[1]];
+        let slant = cross(way, side);
+        if slant.abs() < f32::EPSILON {
+            from[0].hypot(from[1])
+        } else {
+            (cross(from, side) / slant).max(0.)
+        }
+    })
 }
 
 /// What is left of an outline where the number that goes with each point is over 0.
@@ -146,6 +239,58 @@ mod tests {
 
     fn compact(turn: [f32; 2]) -> Solid {
         Solid::new([48., 48.], 12.5, turn, 0., 48.)
+    }
+
+    fn apart([ax, ay]: [f32; 2], [bx, by]: [f32; 2]) -> f32 {
+        (ax - bx).hypot(ay - by)
+    }
+
+    #[test]
+    fn its_edge_is_gone_round_evenly() {
+        let solid = compact([0., 0.]);
+        let round: Vec<_> = (0..=200)
+            .map(|i| solid.along_edge(3., i as f32 / 200.))
+            .collect();
+        let length = 4. * 2. * 11.5 + TAU * 9.5;
+        for step in round.windows(2) {
+            assert!((apart(step[0], step[1]) - length / 200.).abs() < 0.02);
+        }
+        assert!(round.iter().all(|[x, y]| x.abs().max(y.abs()) < 21.01));
+    }
+
+    #[test]
+    fn what_is_around_it_never_jumps_as_it_turns() {
+        let around = |turn: f32| compact([turn, -turn / 2.]).around::<16>(3.);
+        for (i, at) in around(0.).into_iter().enumerate() {
+            let even = compact([0., 0.]).along_edge(3., (i as f32 + 0.5) / 16.);
+            assert!(apart(at, even) < 0.05);
+        }
+        for step in -70..70 {
+            let turn = step as f32 / 100.;
+            for (from, to) in around(turn).into_iter().zip(around(turn + 0.01)) {
+                assert!(apart(from, to) < 0.2, "{turn} {from:?} {to:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn light_stays_on_the_body() {
+        for turn in [[0., 0.], [0.5, 0.3], [-0.4, 0.2]] {
+            let solid = compact(turn);
+            let edge = solid.silhouette(1.);
+            for (i, at) in solid.around::<16>(3.).into_iter().enumerate() {
+                let circles: Vec<_> = glow(at, [9., 4.].into_iter(), &edge).collect();
+                assert_eq!(circles.len(), 2);
+                for [x, y] in circles.into_iter().flatten() {
+                    let inside = edge.iter().enumerate().all(|(i, from)| {
+                        let to = edge[(i + 1) % edge.len()];
+                        let side = [to[0] - from[0], to[1] - from[1]];
+                        side[0] * (y - from[1]) - side[1] * (x - from[0]) > -0.01
+                    });
+                    assert!(inside, "{turn:?} {i} {x} {y}");
+                }
+            }
+        }
     }
 
     fn extent(points: &[[f32; 2]], axis: usize) -> [f32; 2] {

@@ -33,7 +33,8 @@ It sits quietly above your taskbar, and it pays attention to what you copy:
 - Copy a **password** from your password manager, and it looks away: it never keeps it.
 
 It also keeps count: at 100, 1,000 or 10,000 copies, it throws confetti, and at midnight on New Year's Eve too.
-And it dresses up on some days: pumpkin eyes on Halloween and sunglasses to nap in summer.
+And it dresses up on some days: pumpkin eyes on Halloween, sunglasses to nap in summer
+and red and white fairy lights from December 1st to Christmas.
 Or pick the outfit it always wears in the settings, and whether Mimiq is in 3D or in 2D.
 
 When nothing happens for a while, it falls asleep. When you play a game or watch a video full screen,
@@ -98,7 +99,7 @@ Click the ⚙️ in the panel, or right-click Mimiq's icon in the system tray an
 Each setting is a poster, and Mimiq acts out what you choose:
 
 - **Style**: Mimiq in 3D or in 2D
-- **Outfit**: dressed for the day, a pumpkin, sunglasses, or nothing
+- **Outfit**: dressed for the day, a pumpkin, sunglasses, fairy lights, or nothing
 - **Sleep**: how long before it dozes off, 10 seconds to 5 minutes, or never
 - **Voice**: the volume of its little sounds, or none
 - **Shortcut** that opens Mimiq from any app: <kbd>Win</kbd> + <kbd>V</kbd>, another one, or none

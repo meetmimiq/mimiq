@@ -207,6 +207,7 @@ impl Stage {
 
     /// Clicked.
     pub fn poke(&mut self) {
+        self.rig.wardrobe.christmas.cheer();
         self.hop(HOP);
     }
 
@@ -222,6 +223,7 @@ impl Stage {
     pub fn wear(&mut self, wear: Wear) {
         self.settle();
         self.outfit = Outfit::to_wear(wear, Outfit::of(Zoned::now().date()));
+        self.rig.wardrobe.christmas.cheer();
     }
 
     /// Shows how it falls asleep, then wakes. If it never does, its eyes are wide open.

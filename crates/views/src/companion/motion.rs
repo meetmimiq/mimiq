@@ -33,5 +33,7 @@ pub const FALL: SpringConfig = spring(30., 0.);
 pub const DRIP: SpringConfig = spring(15., 0.);
 /// The instant flattening of an impact.
 pub const SPLAT: SpringConfig = spring(2200., 60.);
+/// Lights that race, and slow down.
+pub const RACE: SpringConfig = spring(8., 5.);
 /// Dozing off.
 pub const SLOW: SpringConfig = spring(60., 14.);

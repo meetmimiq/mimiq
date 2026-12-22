@@ -967,6 +967,17 @@ def shades():
     return take
 
 
+@sound(-29, wet=0.25)
+def twinkle():
+    """Fairy lights come on one after the other, all the way round it, 55 ms apart."""
+    take = Take(1.2)
+    take.add(0, tap(1100, 3400, 0.004), 0.4)
+    for i, note in enumerate(["D6", "F#6", "A5", "B5", "D6", "A6", "F#6", "D7"]):
+        side = 0.6 * np.sin(i / 8 * 2 * np.pi)
+        take.add(0.03 + i * 0.055, drop(note, 0.09, scoop=0.7, bright=0.5), 0.3 - 0.015 * i, side)
+    return take
+
+
 @sound(-29)
 def la():
     """ "La": its voice as the volume is dragged, higher as it gets louder."""

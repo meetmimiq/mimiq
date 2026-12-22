@@ -5,6 +5,7 @@ mod arrange;
 mod away;
 mod browse;
 mod celebrate;
+mod christmas;
 mod copy;
 mod details;
 mod drag;
@@ -2196,6 +2197,7 @@ impl Companion {
             return;
         }
         play(Sound::Press);
+        self.rig.wardrobe.christmas.cheer();
         let body = &mut self.rig.body;
         body.scale_x.to_with(1.07, motion::GULP);
         body.scale_y.to_with(0.9, motion::GULP);

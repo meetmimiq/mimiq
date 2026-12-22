@@ -3,10 +3,12 @@
 use gpui::{Hsla, Path, Window, linear_color_stop, linear_gradient};
 use ui::Colors;
 
+use super::christmas::Lamp;
 use super::eye::Eye;
 use super::eye_shapes::Contour;
 use super::outfit::{Part, Stuff};
 use super::pose::Pose;
+use super::rig::DESIGN;
 use super::rig::Rig;
 use super::{goo, link, panel};
 
@@ -26,6 +28,8 @@ pub struct Figure {
     /// What makes sunglasses of the eyes, and how much of it shows.
     over: Vec<Part>,
     shades: f32,
+    /// The fairy lights, under the eyes.
+    lights: Vec<Lamp>,
     /// Close to each other, the eyes flow into one.
     flowing: bool,
 }
@@ -38,6 +42,9 @@ impl Figure {
             [colors.body, rig.wardrobe.eyes(colors.eye)],
             rig.panelness(),
         );
+        let christmas = &rig.wardrobe.christmas;
+        let unit = rig.geometry.companion / DESIGN;
+        let sleep = rig.sleep.value().clamp(0., 1.);
         let left = &rig.eyes[0];
         let radius = left.radius.value() * scale;
         let lens = [
@@ -49,6 +56,7 @@ impl Figure {
             [eye.x.value() + offsets[i][0], eye.y.value() + offsets[i][1]]
         });
         Self {
+            lights: christmas.lights(&pose, body, unit, sleep),
             pose,
             body,
             border: [colors.body_border_from, colors.body_border_to],
@@ -74,6 +82,14 @@ impl Figure {
         }
         for (fill, halo) in self.pose.fills(panel::BORDER) {
             window.paint_path(fill, self.body.blend(self.halo.opacity(halo)));
+        }
+        for (light, color) in self.pose.glows(&self.lights, panel::BORDER) {
+            window.paint_path(light, color);
+        }
+        for lamp in &self.lights {
+            if let Some(path) = self.pose.lamp(lamp) {
+                window.paint_path(path, lamp.color);
+            }
         }
     }
 

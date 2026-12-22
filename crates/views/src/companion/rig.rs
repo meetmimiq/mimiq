@@ -637,6 +637,8 @@ impl Rig {
             &mut self.tint.amount,
             &mut self.wardrobe.shades,
             &mut self.wardrobe.lit,
+            &mut self.wardrobe.christmas.lights,
+            &mut self.wardrobe.christmas.race,
             &mut self.wrapped,
         ] {
             f(spring);

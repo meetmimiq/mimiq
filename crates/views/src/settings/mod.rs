@@ -278,6 +278,7 @@ impl SettingsWindow {
             Poster::Outfit => play(match settings.wear() {
                 Wear::Pumpkin => Sound::Boo,
                 Wear::Sunglasses => Sound::Shades,
+                Wear::Lights => Sound::Twinkle,
                 Wear::Automatic | Wear::Nothing => Sound::Pop,
             }),
             // Else it yawns, then wakes.
@@ -455,7 +456,7 @@ impl SettingsWindow {
         match self.poster {
             Poster::Style => "In 3D it turns its head, in 2D only its eyes move.",
             Poster::Outfit if settings.wear() == Wear::Automatic => {
-                "Dresses up for Halloween and summer naps."
+                "Dresses up for Halloween, Christmas and summer naps."
             }
             Poster::Outfit => "Until you choose another.",
             Poster::Sleep => "How long before it falls asleep, left alone.",

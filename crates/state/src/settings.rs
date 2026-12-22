@@ -49,14 +49,16 @@ pub enum Wear {
     Nothing,
     Pumpkin,
     Sunglasses,
+    Lights,
 }
 
 impl Wear {
-    const SAVED: [(Self, &str); 4] = [
+    const SAVED: [(Self, &str); 5] = [
         (Self::Automatic, "automatic"),
         (Self::Nothing, "nothing"),
         (Self::Pumpkin, "pumpkin"),
         (Self::Sunglasses, "sunglasses"),
+        (Self::Lights, "lights"),
     ];
 
     fn read(saved: &str) -> Option<Self> {

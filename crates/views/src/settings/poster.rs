@@ -9,11 +9,12 @@ use crate::companion::mimic::{BLUE, GREEN, ORANGE, PINK, PURPLE, RED, YELLOW, co
 type Choice<T> = (T, &'static str, &'static str);
 
 const STYLES: [Choice<Style>; 2] = [(Style::Flat, "2D", "2D"), (Style::Solid, "3D", "3D")];
-const OUTFITS: [Choice<Wear>; 4] = [
+const OUTFITS: [Choice<Wear>; 5] = [
     (Wear::Automatic, "Automatic", "Auto"),
     (Wear::Nothing, "None", "Bare"),
     (Wear::Pumpkin, "Pumpkin", "Boo!"),
     (Wear::Sunglasses, "Sunglasses", "Cool"),
+    (Wear::Lights, "Lights", "Merry"),
 ];
 const SLEEP_DELAYS: [Choice<Option<u32>>; 5] = [
     (Some(10), "10 s", "10s"),

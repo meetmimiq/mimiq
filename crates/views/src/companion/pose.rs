@@ -1,11 +1,14 @@
 //! The companion's pose for one frame: its volume plus a transform (offset, rotation, squash and
 //! stretch around its bottom centre) that the eyes share, turned into paths.
 
-use gpui::{Bounds, Path, PathBuilder, Pixels, Point, point, px, size};
+use std::f32::consts::TAU;
 
+use gpui::{Bounds, Hsla, Path, PathBuilder, Pixels, Point, point, px, size};
+
+use super::christmas::Lamp;
 use super::rig::{DESIGN, Rig};
 use super::shape::Shape;
-use super::solid::Solid;
+use super::solid::{self, Solid};
 
 const MIN_SIZE: f32 = 6.;
 const MIN_RADIUS: f32 = 2.;
@@ -19,6 +22,13 @@ const FLAT_BY: f32 = 0.7;
 const HALO_WIDTH: f32 = 30. / DESIGN;
 /// At least: one a pixel when it is drawn large.
 const HALO_STEPS: usize = 14;
+/// A lamp's light is painted the same way: a circle every so many pixels at most, and only as many
+/// as its strength needs to look smooth.
+const GLOW_STEP: f32 = 1.5;
+const GLOW_STEPS: f32 = 60.;
+const LAMP_POINTS: usize = 24;
+/// Too little light to be seen.
+const DARK: f32 = 0.01;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pose {
@@ -141,6 +151,48 @@ impl Pose {
                 Some((path, self.halo * (1. - inwards).powi(2)))
             })
             .collect()
+    }
+
+    /// `N` points around the body, as `Solid::around`, relative to its bottom-right corner.
+    pub fn around<const N: usize>(&self, inset: f32) -> [[f32; 2]; N] {
+        self.solid
+            .around(inset)
+            .map(|[x, y]| [x - self.width / 2., y - self.height / 2.])
+    }
+
+    /// What the light of `lamps` adds to the body, `inset` inside its edge: each path, its color
+    /// and how much of it.
+    pub fn glows(&self, lamps: &[Lamp], inset: f32) -> Vec<(Path, Hsla)> {
+        let edge = self.solid.silhouette(inset);
+        lamps
+            .iter()
+            .filter(|lamp| lamp.strength > DARK)
+            .flat_map(|lamp| {
+                let strength = lamp.strength;
+                let steps = (strength * GLOW_STEPS).min(lamp.reach / GLOW_STEP);
+                let steps = steps.ceil().max(4.) as usize;
+                let share = move |step: usize| step as f32 / steps as f32;
+                let radii = (0..steps).map(move |step| lamp.reach * (1. - share(step)));
+                // Seen through one another, they add up to this.
+                let shown = move |step: usize| strength * share(step);
+                solid::glow(self.centred(lamp.at), radii, &edge)
+                    .enumerate()
+                    .filter_map(move |(step, outline)| {
+                        let adds = 1. - (1. - shown(step + 1)) / (1. - shown(step)).max(DARK);
+                        Some((self.path(outline)?, lamp.color.opacity(adds)))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    pub fn lamp(&self, lamp: &Lamp) -> Option<Path> {
+        let [x, y] = self.centred(lamp.at);
+        let outline = (0..LAMP_POINTS).map(|i| {
+            let (sin, cos) = (i as f32 / LAMP_POINTS as f32 * TAU).sin_cos();
+            [x + lamp.radius * cos, y + lamp.radius * sin]
+        });
+        self.path(outline.collect())
     }
 
     /// The outline of something on the front of the body, as its eyes, given relative to the

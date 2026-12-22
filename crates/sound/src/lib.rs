@@ -103,6 +103,7 @@ sounds! {
     Flatten "flatten",
     Boo "boo",
     Shades "shades",
+    Twinkle "twinkle",
     La "la",
     Keys "keys",
     Remember "remember",

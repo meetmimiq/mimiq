@@ -1,6 +1,6 @@
 //! What the companion wears on some days, made of its eyes. On Halloween, they are carved as a
-//! pumpkin's, lit from inside. To nap in summer, they turn into sunglasses. Or the one
-//! chosen in the settings, every day.
+//! pumpkin's, lit from inside. To nap in summer, they turn into sunglasses. It has fairy
+//! lights from December 1st to Christmas. Or the one chosen in the settings, every day.
 
 use gpui::Hsla;
 use jiff::Zoned;
@@ -9,6 +9,7 @@ use state::Wear;
 use ui::Spring;
 
 use super::celebrate::new_year;
+use super::christmas::Christmas;
 use super::eye::Eye;
 use super::eye_shapes::EyeShape;
 use super::mimic::{self, ORANGE, YELLOW};
@@ -39,6 +40,7 @@ pub enum Outfit {
     Pumpkin,
     /// Only worn asleep, unless it was chosen.
     Sunglasses,
+    Lights,
 }
 
 impl Outfit {
@@ -46,6 +48,7 @@ impl Outfit {
         match (today.month(), today.day()) {
             (10, 31) => Some(Self::Pumpkin),
             (6..=8, _) => Some(Self::Sunglasses),
+            (12, 1..=25) => Some(Self::Lights),
             _ => None,
         }
     }
@@ -57,6 +60,7 @@ impl Outfit {
             Wear::Nothing => None,
             Wear::Pumpkin => Some(Self::Pumpkin),
             Wear::Sunglasses => Some(Self::Sunglasses),
+            Wear::Lights => Some(Self::Lights),
         }
     }
 }
@@ -78,6 +82,7 @@ pub struct Wardrobe {
     pub shades: Spring,
     /// From 0 to 1 as the eyes light up as a pumpkin's.
     pub lit: Spring,
+    pub christmas: Christmas,
     clock: f32,
 }
 
@@ -86,12 +91,14 @@ impl Wardrobe {
         Self {
             shades: Spring::new(0., motion::POP),
             lit: Spring::new(0., motion::SLOW),
+            christmas: Christmas::new(),
             clock: 0.,
         }
     }
 
     pub fn step(&mut self, dt: f32) {
         self.clock += dt;
+        self.christmas.step(dt);
     }
 
     /// Dresses `eyes`: `rest` is what they look like when round, and what makes sunglasses of them
@@ -109,6 +116,8 @@ impl Wardrobe {
         let coming = if shaded { motion::POP } else { motion::QUICK };
         self.shades.to_with(f32::from(shaded), coming);
         self.lit.to(f32::from(outfit == Some(Outfit::Pumpkin)));
+        self.christmas
+            .wear(compact && outfit == Some(Outfit::Lights));
         for eye in eyes {
             eye.set_rest(rest);
         }
@@ -214,7 +223,9 @@ mod tests {
         assert_eq!(on(10, 30), None);
         assert_eq!(on(7, 14), Some(Outfit::Sunglasses));
         assert_eq!(on(11, 30), None);
-        assert_eq!(on(12, 25), None);
+        assert_eq!(on(12, 1), Some(Outfit::Lights));
+        assert_eq!(on(12, 25), Some(Outfit::Lights));
+        assert_eq!(on(12, 26), None);
     }
 
     #[test]

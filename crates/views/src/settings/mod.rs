@@ -1,0 +1,762 @@
+//! The settings window: a regular window, opened from the panel's cog or the tray icon. Each
+//! setting is a poster, a color with a giant word that says what is chosen, and Mimiq acts it out.
+
+mod poster;
+mod sheet;
+mod voice;
+
+use std::time::{Duration, Instant};
+
+use gpui::{
+    App, AppContext, Bounds, Context, DispatchPhase, Div, Entity, FontWeight, Global, IntoElement,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
+    Render, SharedString, Styled, Task, TitlebarOptions, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowControlArea, WindowHandle, WindowKind, WindowOptions, canvas, div,
+    prelude::*, px,
+};
+use platform::Shortcut;
+use sound::{Sound, play, play_note, play_run};
+use state::{Clips, Settings, Style, Wear};
+use ui::{ActiveTheme, Spring, button, segmented};
+
+use crate::companion::motion;
+use crate::companion::stage::{self, Stage};
+use poster::{Poster, history_period};
+use sheet::Sheet;
+use voice::{Handle, Voice};
+
+/// In the taskbar and Alt+Tab.
+const WINDOW_TITLE: &str = "Mimiq settings";
+/// In the window's own title bar.
+const TITLE: &str = "Settings";
+const TITLE_SIZE: f32 = 13.;
+/// Windows' own caption buttons are this wide.
+const CAPTION_BUTTON: f32 = 46.;
+/// Windows 11's icon font, which its own caption buttons use.
+const CAPTION_FONT: &str = "Segoe Fluent Icons";
+const CAPTION_GLYPH_SIZE: f32 = 10.;
+const MINIMIZE_GLYPH: &str = "\u{E921}";
+const CLOSE_GLYPH: &str = "\u{E8BB}";
+const PADDING: f32 = 26.;
+/// A longer frame (the window was hidden) is cut, so nothing leaps.
+const MAX_FRAME: f32 = 0.05;
+
+/// Where Mimiq stands.
+const FEET: [f32; 2] = [452., 412.];
+
+// The list of the posters: two eyes slide next to the current one, which makes room for them.
+const LIST_TOP: f32 = 96.;
+const LIST_ITEM: f32 = 38.;
+const LIST_TEXT: f32 = 19.;
+const LIST_SHIFT: f32 = 24.;
+const LIST_FAINT: f32 = 0.42;
+const LIST_HOVER: f32 = 0.8;
+const MARKER_EYE: f32 = 7.2;
+const MARKER_GAP: f32 = 1.8;
+
+// The controls, under it.
+const DECK_LEFT: f32 = 164.;
+const DECK_TOP: f32 = 452.;
+const DECK_GAP: f32 = 8.;
+const NOTE_TOP: f32 = 509.;
+const NOTE_SIZE: f32 = 12.;
+const NOTE_OPACITY: f32 = 0.66;
+
+/// Mimiq sings a note higher every 10%.
+const VOLUME_NOTES: f32 = 10.;
+const LOWEST_NOTE: i32 = -3;
+/// The clear button asks again, then forgets it was clicked after this long.
+const CONFIRM_FOR: Duration = Duration::from_secs(3);
+/// A shorter memory leaves more time to read what it would delete.
+const CONFIRM_PERIOD_FOR: Duration = Duration::from_secs(10);
+/// Over the list, each poster hums its note.
+const HUM: f32 = 0.6;
+/// The longer it remembers, the more echoes: this far apart in ms, each this much quieter.
+const ECHO_EVERY: f32 = 170.;
+const ECHO_FADE: f32 = 0.72;
+
+/// The settings window, while it is open.
+#[derive(Clone, Copy)]
+struct OpenSettings(WindowHandle<SettingsWindow>);
+
+impl Global for OpenSettings {}
+
+/// Opens the settings window, or brings it to the front.
+pub fn open(cx: &mut App) {
+    if let Some(OpenSettings(handle)) = cx.try_global::<OpenSettings>().copied()
+        && handle
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+    {
+        return;
+    }
+    let bounds = Bounds::centered(None, cx.theme().metrics.settings_window, cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        // The window draws its own title bar, the system's would clash with it.
+        titlebar: Some(TitlebarOptions {
+            title: Some(WINDOW_TITLE.into()),
+            appears_transparent: true,
+            ..Default::default()
+        }),
+        focus: true,
+        show: true,
+        kind: WindowKind::Normal,
+        is_resizable: false,
+        window_background: WindowBackgroundAppearance::Opaque,
+        ..Default::default()
+    };
+    let window = cx.open_window(options, move |window, cx| {
+        platform::set_window_icon(window, |size| crate::companion::icon(size, cx));
+        cx.new(|cx| SettingsWindow::new(window, cx))
+    });
+    cx.spawn(async move |cx| match window.await {
+        Ok(handle) => cx.update(|cx| cx.set_global(OpenSettings(handle))),
+        Err(error) => eprintln!("mimiq: the settings could not open ({error:#})"),
+    })
+    .detach();
+}
+
+pub struct SettingsWindow {
+    settings: Entity<Settings>,
+    clips: Entity<Clips>,
+    voice: Voice,
+    poster: Poster,
+    /// The current poster's, over those it hasn't covered yet.
+    sheets: Vec<Sheet>,
+    stage: Stage,
+    /// Where the list's two eyes are, in items, and how much each item makes room for them.
+    marker: Spring,
+    shifts: [Spring; Poster::ALL.len()],
+    /// The shortcut as last seen, and whether another one was awaited.
+    shortcut: (Option<Shortcut>, bool),
+    /// Clearing the history was asked once: the next click clears it.
+    confirm_clear: Option<Task<()>>,
+    /// The period that was chosen, and how many clips it deletes once confirmed.
+    confirm_period: Option<(usize, usize, Task<()>)>,
+    last_frame: Instant,
+}
+
+impl SettingsWindow {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let settings = Settings::global(cx);
+        let clips = Clips::global(cx);
+        cx.observe(&settings, |this, _, cx| this.on_settings(cx))
+            .detach();
+        cx.observe(&clips, |_, _, cx| cx.notify()).detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.stop_recording(cx);
+            }
+        })
+        .detach();
+        cx.on_release(|this, cx| {
+            this.stop_recording(cx);
+            this.let_go(cx);
+            play(Sound::Close);
+        })
+        .detach();
+
+        let poster = Poster::Style;
+        let chosen = settings.read(cx);
+        let mut stage = Stage::new(
+            FEET,
+            &cx.theme().metrics,
+            chosen.style(),
+            chosen.wear(),
+            poster.color(),
+        );
+        stage.poke();
+        play_note(Sound::Poster, poster.note());
+        Self {
+            shortcut: (chosen.shortcut(), chosen.is_recording_shortcut()),
+            settings,
+            clips,
+            voice: Voice::new(),
+            poster,
+            sheets: vec![Sheet::spread(poster)],
+            stage,
+            marker: Spring::new(poster.index() as f32, motion::SLIDE),
+            shifts: Poster::ALL.map(|other| Spring::new(f32::from(other == poster), motion::POP)),
+            confirm_clear: None,
+            confirm_period: None,
+            last_frame: Instant::now(),
+        }
+    }
+
+    fn show(&mut self, poster: Poster, cx: &mut Context<Self>) {
+        if poster == self.poster {
+            return;
+        }
+        self.stop_recording(cx);
+        self.confirm_clear = None;
+        self.confirm_period = None;
+        self.poster = poster;
+        self.sheets.push(Sheet::over(poster));
+        self.marker.to(poster.index() as f32);
+        for (shift, other) in self.shifts.iter_mut().zip(Poster::ALL) {
+            shift.to(f32::from(other == poster));
+        }
+        if poster == Poster::Voice {
+            self.voice.pour();
+        }
+        self.stage.enter(poster.color());
+        self.act(cx);
+        play_note(Sound::Poster, poster.note());
+        cx.notify();
+    }
+
+    /// Mimiq acts out what is chosen on the poster.
+    fn act(&mut self, cx: &App) {
+        let settings = self.settings.read(cx);
+        match self.poster {
+            Poster::Style => self.stage.style(settings.style()),
+            Poster::Outfit => self.stage.wear(settings.wear()),
+            Poster::Sleep => self.stage.doze(settings.sleep_after().is_some()),
+            Poster::Voice => self.stage.sing(settings.volume()),
+            Poster::Shortcut => self.stage.listen(settings.is_recording_shortcut()),
+            Poster::Startup => self.stage.hide(!settings.launch_at_startup()),
+            Poster::Memory => self.stage.remember(settings.keep_history_days().is_none()),
+        }
+    }
+
+    fn choose(&mut self, i: usize, cx: &mut Context<Self>) {
+        let poster = self.poster;
+        self.confirm_clear = None;
+        self.confirm_period = None;
+        if poster == Poster::Memory {
+            let lost = self.clips.read(cx).lost_if_kept(history_period(i));
+            if lost > 0 {
+                self.ask_period(i, lost, cx);
+                return;
+            }
+        }
+        self.settings
+            .update(cx, |settings, cx| poster.choose(i, settings, cx));
+        self.stage.squash();
+        self.act(cx);
+        play_note(Sound::Choose, i as i32);
+        self.sound_out(i, cx);
+        cx.notify();
+    }
+
+    /// Nothing is deleted until `confirm_period`.
+    fn ask_period(&mut self, i: usize, lost: usize, cx: &mut Context<Self>) {
+        self.stage.doubt();
+        play(Sound::UhOh);
+        let forget_it = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(CONFIRM_PERIOD_FOR).await;
+            let _ = this.update(cx, |this, cx| {
+                this.confirm_period = None;
+                this.act(cx);
+                cx.notify();
+            });
+        });
+        self.confirm_period = Some((i, lost, forget_it));
+        cx.notify();
+    }
+
+    fn confirm_period(&mut self, cx: &mut Context<Self>) {
+        let Some((i, ..)) = self.confirm_period.take() else {
+            return;
+        };
+        self.settings
+            .update(cx, |settings, cx| Poster::Memory.choose(i, settings, cx));
+        self.stage.forget();
+        play(Sound::Delete);
+        cx.notify();
+    }
+
+    /// What was chosen has its own sound, over the knob's.
+    fn sound_out(&self, i: usize, cx: &App) {
+        let settings = self.settings.read(cx);
+        match self.poster {
+            Poster::Style => play(match settings.style() {
+                Style::Solid => Sound::Inflate,
+                Style::Flat => Sound::Flatten,
+            }),
+            Poster::Outfit => play(match settings.wear() {
+                Wear::Pumpkin => Sound::Boo,
+                Wear::Sunglasses => Sound::Shades,
+                Wear::Automatic | Wear::Nothing => Sound::Pop,
+            }),
+            // Else it yawns, then wakes.
+            Poster::Sleep if settings.sleep_after().is_none() => play(Sound::Notice),
+            Poster::Startup => play(if settings.launch_at_startup() {
+                Sound::Sprout
+            } else {
+                Sound::CardOut
+            }),
+            Poster::Memory => {
+                let echoes = 0..=2 * i;
+                play_run(
+                    Sound::Remember,
+                    echoes.map(|n| (n as f32 * ECHO_EVERY, 0, ECHO_FADE.powi(n as i32))),
+                );
+            }
+            Poster::Sleep | Poster::Voice | Poster::Shortcut => {}
+        }
+    }
+
+    /// Clicked, Mimiq hops to the next option.
+    fn poke(&mut self, cx: &mut Context<Self>) {
+        self.stage.poke();
+        let options = match self.poster {
+            // A stray click must not shorten its memory.
+            Poster::Memory => 0,
+            poster => poster.options().len(),
+        };
+        match options {
+            0 => play(Sound::Hop),
+            count => {
+                let chosen = self.poster.chosen(self.settings.read(cx));
+                self.choose(chosen.map_or(0, |chosen| (chosen + 1) % count), cx);
+            }
+        }
+    }
+
+    fn grab(&mut self, handle: Handle, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.voice.held = Some(handle);
+        self.drag(at, cx);
+    }
+
+    fn drag(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(handle) = self.voice.held else {
+            return;
+        };
+        let (before, volume) = (self.settings.read(cx).volume(), handle.volume_at(at));
+        if volume == before {
+            return;
+        }
+        self.settings
+            .update(cx, |settings, cx| settings.set_volume(volume, cx));
+        self.stage.sing(volume);
+        let note = |volume: f32| (volume * VOLUME_NOTES).round() as i32;
+        if note(volume) != note(before) {
+            play_note(Sound::La, LOWEST_NOTE + note(volume));
+        }
+        cx.notify();
+    }
+
+    fn let_go(&mut self, cx: &mut App) {
+        if self.voice.held.take().is_some() {
+            self.settings
+                .update(cx, |settings, cx| settings.save_volume(cx));
+            // A sample at the new level.
+            play(Sound::Copy);
+        }
+    }
+
+    /// Follows what is held, all over the window and out of it.
+    fn follow_hand(&self, cx: &Context<Self>) -> impl IntoElement {
+        let this = cx.entity();
+        canvas(
+            |_, _, _| (),
+            move |_, _, window, _| {
+                let moved = this.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Bubble {
+                        return;
+                    }
+                    moved.update(cx, |this, cx| {
+                        // Let go outside the window: no mouse up arrives.
+                        if event.pressed_button == Some(MouseButton::Left) {
+                            this.drag(event.position, cx);
+                        } else {
+                            this.let_go(cx);
+                        }
+                    });
+                });
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        this.update(cx, |this, cx| this.let_go(cx));
+                    }
+                });
+            },
+        )
+        .absolute()
+    }
+
+    fn on_settings(&mut self, cx: &mut Context<Self>) {
+        let settings = self.settings.read(cx);
+        let now = (settings.shortcut(), settings.is_recording_shortcut());
+        let (shortcut, recording) = std::mem::replace(&mut self.shortcut, now);
+        if self.poster == Poster::Shortcut && now != (shortcut, recording) {
+            self.stage.listen(now.1);
+            if now.1 {
+                play(Sound::Notice);
+            } else if now.0 != shortcut {
+                match now.0 {
+                    Some(_) => {
+                        self.stage.rejoice();
+                        play(Sound::Keys);
+                    }
+                    None => play(Sound::Tick),
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn stop_recording(&self, cx: &mut App) {
+        self.settings.update(cx, |settings, cx| {
+            if settings.is_recording_shortcut() {
+                settings.record_shortcut(false, cx);
+            }
+        });
+    }
+
+    fn clear_history(&mut self, cx: &mut Context<Self>) {
+        if self.clips.read(cx).in_history() == 0 {
+            return;
+        }
+        if self.confirm_clear.take().is_some() {
+            self.clips.update(cx, |clips, cx| clips.clear_history(cx));
+            self.stage.forget();
+            play(Sound::Delete);
+        } else {
+            self.stage.doubt();
+            play(Sound::UhOh);
+            self.confirm_clear = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(CONFIRM_FOR).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.confirm_clear = None;
+                    this.act(cx);
+                    cx.notify();
+                });
+            }));
+        }
+        cx.notify();
+    }
+
+    /// The giant word: what is chosen, in short.
+    fn word(&self, cx: &App) -> SharedString {
+        let settings = self.settings.read(cx);
+        match self.poster {
+            Poster::Voice if settings.volume() > 0. => {
+                format!("{}", (settings.volume() * 100.).round()).into()
+            }
+            Poster::Voice => "Shh".into(),
+            Poster::Shortcut if settings.is_recording_shortcut() => "…".into(),
+            Poster::Shortcut => match settings.shortcut() {
+                Some(shortcut) => shortcut.to_string().replace(" + ", " ").into(),
+                None => "None".into(),
+            },
+            poster => match poster.chosen(settings) {
+                Some(chosen) => poster.options()[chosen].word.into(),
+                None => "?".into(),
+            },
+        }
+    }
+
+    /// What the word leaves out.
+    fn note(&self, cx: &App) -> &'static str {
+        let settings = self.settings.read(cx);
+        match self.poster {
+            Poster::Style => "In 3D it turns its head, in 2D only its eyes move.",
+            Poster::Outfit if settings.wear() == Wear::Automatic => {
+                "Dresses up for Halloween and summer naps."
+            }
+            Poster::Outfit => "Until you choose another.",
+            Poster::Sleep => "How long before it falls asleep, left alone.",
+            Poster::Voice => "How loud it is. Drag its voice, or the number.",
+            Poster::Shortcut if settings.is_recording_shortcut() => {
+                "With Win, Alt or Ctrl + Shift."
+            }
+            Poster::Shortcut => match settings.shortcut() {
+                Some(Shortcut::WIN_V) => "Opens Mimiq in place of Windows' clipboard.",
+                Some(_) => "Opens Mimiq from any app.",
+                None => "Opens Mimiq from any app, once you choose one.",
+            },
+            Poster::Startup => "Start Mimiq when you sign in to Windows.",
+            Poster::Memory if self.confirm_period.is_some() => {
+                "Older clips would be deleted for good. Collections stay."
+            }
+            Poster::Memory => "How long clips are kept, since their last copy. Collections stay.",
+        }
+    }
+
+    fn deck(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let deck = div()
+            .absolute()
+            .left(px(DECK_LEFT))
+            .right_0()
+            .top(px(DECK_TOP))
+            .flex()
+            .justify_center()
+            .gap(px(DECK_GAP));
+        let settings = self.settings.read(cx);
+        let (shortcut, recording) = (settings.shortcut(), settings.is_recording_shortcut());
+        match self.poster {
+            Poster::Voice => deck.child(self.voice.wave(cx).cursor_ew_resize().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    this.grab(Handle::Wave, event.position, cx);
+                }),
+            )),
+            Poster::Shortcut => deck
+                .when(recording && shortcut.is_some(), |deck| {
+                    let turn_off = act_on(cx, |this, cx| {
+                        this.settings
+                            .update(cx, |settings, cx| settings.set_shortcut(None, cx));
+                    });
+                    deck.child(button("no-shortcut", "Turn off", cx, turn_off))
+                })
+                .child(button(
+                    "shortcut",
+                    match shortcut {
+                        _ if recording => "Press the keys you want…",
+                        Some(_) => "Change the shortcut",
+                        None => "Choose a shortcut",
+                    },
+                    cx,
+                    act_on(cx, move |this, cx| {
+                        this.settings
+                            .update(cx, |settings, cx| settings.record_shortcut(!recording, cx));
+                    }),
+                )),
+            poster => {
+                let chosen = poster.chosen(settings);
+                let options: Vec<(Option<usize>, SharedString)> = poster
+                    .options()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, option)| (Some(i), option.label.into()))
+                    .collect();
+                let this = cx.entity().downgrade();
+                let choice = segmented(poster.name(), &options, chosen, window, cx, {
+                    move |i, _, cx| {
+                        let _ = this.update(cx, |this, cx| this.choose(i.unwrap_or_default(), cx));
+                    }
+                });
+                let deck = deck.child(choice);
+                if let Some((_, lost, _)) = &self.confirm_period {
+                    let label = format!("Delete {lost}?");
+                    let confirm = act_on(cx, Self::confirm_period);
+                    return deck.child(button("confirm-period", label, cx, confirm));
+                }
+                deck.when(poster == Poster::Memory, |deck| {
+                    let label = match self.clips.read(cx).in_history() {
+                        0 => "All clear".into(),
+                        _ if self.confirm_clear.is_some() => "Sure?".into(),
+                        count => format!("Clear {count}"),
+                    };
+                    let clear = act_on(cx, Self::clear_history);
+                    deck.child(button("clear-history", label, cx, clear))
+                })
+            }
+        }
+    }
+
+    fn list(&self, cx: &mut Context<Self>) -> Div {
+        let ink = cx.theme().colors.ink;
+        let eyes = [0., MARKER_EYE + MARKER_GAP].map(|x| {
+            div()
+                .absolute()
+                .left(px(x))
+                .size(px(MARKER_EYE))
+                .rounded_full()
+                .bg(ink)
+        });
+        let marker = div()
+            .absolute()
+            .left_0()
+            .top(px(
+                self.marker.value() * LIST_ITEM + (LIST_ITEM - MARKER_EYE) / 2.
+            ))
+            .when(!self.marker.is_at_rest(), |marker| marker.pixel_snap(false))
+            .children(eyes);
+        let items = Poster::ALL
+            .into_iter()
+            .zip(&self.shifts)
+            .map(|(poster, shift)| {
+                let current = poster == self.poster;
+                div()
+                    .id(("poster", poster.index()))
+                    .flex()
+                    .items_center()
+                    .h(px(LIST_ITEM))
+                    .pl(px(LIST_SHIFT * shift.value()))
+                    .when(!shift.is_at_rest(), |item| item.pixel_snap(false))
+                    .text_color(ink.opacity(if current { 1. } else { LIST_FAINT }))
+                    .when(!current, |item| {
+                        item.cursor_pointer()
+                            .hover(|item| item.text_color(ink.opacity(LIST_HOVER)))
+                    })
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, _| {
+                        if *hovered && poster != this.poster {
+                            play_run(Sound::Hover, [(0., poster.note(), HUM)]);
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.show(poster, cx)))
+                    .child(poster.name())
+            });
+        div()
+            .absolute()
+            .left(px(PADDING))
+            .top(px(LIST_TOP))
+            .flex()
+            .flex_col()
+            .items_start()
+            .text_size(px(LIST_TEXT))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(marker)
+            .children(items)
+    }
+
+    fn step(&mut self, window: &Window, cx: &App) {
+        let now = Instant::now();
+        let dt = (now - self.last_frame).as_secs_f32().min(MAX_FRAME);
+        self.last_frame = now;
+        let word = self.word(cx);
+        // The numbers go by under the finger, they don't stand up one after the other.
+        let at_once = self.poster == Poster::Voice;
+        if let Some(sheet) = self.sheets.last_mut() {
+            sheet.say(word, at_once);
+        }
+        for sheet in &mut self.sheets {
+            sheet.step(dt);
+        }
+        if let Some(covering) = self.sheets.iter().rposition(Sheet::covers) {
+            self.sheets.drain(..covering);
+        }
+        self.marker.step(dt);
+        for shift in &mut self.shifts {
+            shift.step(dt);
+        }
+        self.stage.advance(window.mouse_position(), dt);
+        let volume = self.settings.read(cx).volume();
+        self.voice.step(volume, self.stage.on_beat(), dt);
+    }
+}
+
+impl Render for SettingsWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.step(window, cx);
+        // Mimiq breathes, blinks and follows the cursor.
+        window.request_animation_frame();
+        let theme = *cx.theme();
+        let deck = self.deck(window, cx);
+        let list = self.list(cx);
+        let mimiq = div()
+            .id("mimiq")
+            .absolute()
+            .left(px(FEET[0] - stage::SIDE / 2.))
+            .top(px(FEET[1] - stage::SIDE))
+            .size(px(stage::SIDE))
+            .cursor_pointer()
+            .occlude()
+            .on_click(cx.listener(|this, _, _, cx| this.poke(cx)));
+        let number = div()
+            .absolute()
+            .left(px(DECK_LEFT))
+            .right_0()
+            .top(theme.metrics.title_bar)
+            .h(px(FEET[1]) - theme.metrics.title_bar)
+            .cursor_ns_resize()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    this.grab(Handle::Number, event.position, cx);
+                }),
+            );
+        let note = div()
+            .absolute()
+            .left(px(DECK_LEFT))
+            .right_0()
+            .top(px(NOTE_TOP))
+            .flex()
+            .justify_center()
+            .text_size(px(NOTE_SIZE))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(theme.colors.ink.opacity(NOTE_OPACITY))
+            .child(self.note(cx));
+
+        div()
+            .size_full()
+            .overflow_hidden()
+            .bg(self.poster.color())
+            .font_family(theme.font_family)
+            .text_color(theme.colors.ink)
+            .children(
+                self.sheets
+                    .iter()
+                    .map(|sheet| sheet.draw(&self.voice, window, cx)),
+            )
+            .when(self.poster == Poster::Voice, |poster| {
+                poster.child(number).child(self.follow_hand(cx))
+            })
+            .child(self.stage.body(cx))
+            .child(mimiq)
+            .child(list)
+            .child(deck)
+            .child(note)
+            .child(title_bar(cx))
+    }
+}
+
+/// A click that changes the window.
+fn act_on(
+    cx: &Context<SettingsWindow>,
+    act: impl Fn(&mut SettingsWindow, &mut Context<SettingsWindow>) + 'static,
+) -> impl Fn(&mut Window, &mut App) + 'static {
+    let this = cx.entity().downgrade();
+    move |_, cx| {
+        let _ = this.update(cx, |this, cx| act(this, cx));
+    }
+}
+
+/// The title, where the window is dragged from, and Windows' minimize and close buttons,
+/// drawn as Windows draws them.
+fn title_bar(cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let colors = theme.colors;
+    let caption = |id: &'static str, area, glyph: &'static str, hover, hover_text| {
+        div()
+            .id(id)
+            .window_control_area(area)
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .w(px(CAPTION_BUTTON))
+            .h_full()
+            .font_family(CAPTION_FONT)
+            .text_size(px(CAPTION_GLYPH_SIZE))
+            .hover(move |button| button.bg(hover).text_color(hover_text))
+            .child(glyph)
+    };
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .flex()
+        .h(theme.metrics.title_bar)
+        .child(
+            div()
+                .id("title")
+                .window_control_area(WindowControlArea::Drag)
+                .flex()
+                .flex_1()
+                .items_center()
+                .pl(px(PADDING))
+                .text_size(px(TITLE_SIZE))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(TITLE),
+        )
+        .child(caption(
+            "minimize",
+            WindowControlArea::Min,
+            MINIMIZE_GLYPH,
+            colors.caption_hover,
+            colors.ink,
+        ))
+        .child(caption(
+            "close",
+            WindowControlArea::Close,
+            CLOSE_GLYPH,
+            colors.close_hover,
+            colors.close_hover_text,
+        ))
+}

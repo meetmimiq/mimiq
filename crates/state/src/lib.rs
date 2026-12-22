@@ -97,6 +97,8 @@ pub struct Clips {
     read_tries: u8,
     last_copy: Option<(ClipId, Instant)>,
     settings: Entity<Settings>,
+    /// For how many days clips are kept, as last read in the settings.
+    keep_days: Option<u32>,
     forgotten_at: Instant,
     /// The sites whose icon was looked for since launch, found or not.
     favicons_tried: HashSet<String>,
@@ -149,10 +151,15 @@ impl Clips {
     fn new(settings: Entity<Settings>, cx: &mut Context<Self>) -> Self {
         let store = open_store();
         let _ = std::fs::remove_dir_all(image_files());
-        let observe = cx.observe(&settings, |this, _, cx| {
-            this.trim(cx);
-            this.reload(cx);
-            cx.notify();
+        let keep_days = settings.read(cx).keep_history_days();
+        let observe = cx.observe(&settings, |this, settings, cx| {
+            let days = settings.read(cx).keep_history_days();
+            if days != this.keep_days {
+                this.keep_days = days;
+                this.trim(cx);
+                this.reload(cx);
+                cx.notify();
+            }
         });
         let watch = cx.spawn(async move |this, cx| {
             loop {
@@ -180,6 +187,7 @@ impl Clips {
             read_tries: 0,
             last_copy: None,
             settings,
+            keep_days,
             forgotten_at: Instant::now(),
             favicons_tried: HashSet::new(),
             previews: HashMap::new(),
@@ -601,6 +609,18 @@ impl Clips {
         self.log(self.store.clear_history());
         self.reload(cx);
         cx.notify();
+    }
+
+    /// How many clips would be deleted at once by keeping them for `days` only.
+    pub fn lost_if_kept(&self, days: Option<u32>) -> usize {
+        let Some(days) = days else {
+            return 0;
+        };
+        let before = now() - i64::from(days) * DAY_MS;
+        self.store.count_before(before).unwrap_or_else(|error| {
+            eprintln!("mimiq: the old clips could not be counted ({error})");
+            self.in_history
+        })
     }
 
     /// Forgets the clips older than the period the settings keep.

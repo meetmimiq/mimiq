@@ -34,6 +34,7 @@ It sits quietly above your taskbar, and it pays attention to what you copy:
 
 It also keeps count: at 100, 1,000 or 10,000 copies, it throws confetti, and at midnight on New Year's Eve too.
 And it dresses up on some days: pumpkin eyes on Halloween and sunglasses to nap in summer.
+Or pick the outfit it always wears in the settings, and whether Mimiq is in 3D or in 2D.
 
 When nothing happens for a while, it falls asleep. When you play a game or watch a video full screen,
 it hides in the taskbar and comes back after.
@@ -94,13 +95,15 @@ By default, Mimiq keeps everything. If you'd rather it forget old copies, choose
 ## Settings
 
 Click the ⚙️ in the panel, or right-click Mimiq's icon in the system tray and choose **Settings…**
+Each setting is a poster, and Mimiq acts out what you choose:
 
+- **Style**: Mimiq in 3D or in 2D
+- **Outfit**: dressed for the day, a pumpkin, sunglasses, or nothing
+- **Sleep**: how long before it dozes off, 10 seconds to 5 minutes, or never
+- **Voice**: the volume of its little sounds, or none
 - **Shortcut** that opens Mimiq from any app: <kbd>Win</kbd> + <kbd>V</kbd>, another one, or none
-- **Volume** of the companion's little sounds, or off
-- **Falls asleep after**: 10 seconds to 5 minutes, or never
-- **Keep clips for**: a day to a year, or forever
-- **Clear history**: empties the history, your favorites and collections stay
-- **Launch at startup**: start Mimiq when you sign in to Windows
+- **Startup**: start Mimiq when you sign in to Windows
+- **Memory**: how long clips are kept, a day to a year, or forever. You can also clear the history there: your favorites and collections stay
 
 ## Keyboard shortcuts
 

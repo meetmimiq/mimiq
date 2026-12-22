@@ -1,76 +1,20 @@
-//! Small controls for settings: a switch, a segmented choice and a button.
+//! The settings' controls, black pills: a choice among a few and a button.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    AnimationExt, AnimationPhase, App, Bounds, Div, ElementId, FontWeight, Hsla,
-    InteractiveElement, IntoElement, ParentElement, Pixels, SharedString, SpringAnimation,
-    SpringConfig, Stateful, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    AnimationExt, AnimationPhase, App, Bounds, Div, ElementId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Pixels, SharedString, SpringAnimation, Stateful,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 
 use crate::{ActiveTheme, motion};
 
-const SWITCH: [f32; 2] = [34., 20.];
-const KNOB: f32 = 14.;
-const KNOB_INSET: f32 = 3.;
-/// Critically damped: no bounce.
-const SWITCH_SPRING: SpringConfig = SpringConfig::new(520., 46., 1.);
-const SEGMENT_HEIGHT: f32 = 28.;
-const SEGMENT_INSET: f32 = 2.;
-const SEGMENT_PADDING: f32 = 10.;
-const BUTTON_HEIGHT: f32 = 30.;
-const BUTTON_PADDING: f32 = 12.;
-const CONTROL_TEXT: f32 = 12.;
-
-/// An on/off switch: `on_toggle` gets the new state.
-pub fn switch(
-    id: impl Into<ElementId>,
-    on: bool,
-    cx: &App,
-    on_toggle: impl Fn(bool, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let colors = cx.theme().colors;
-    let travel = SWITCH[0] - KNOB - 2. * KNOB_INSET;
-    div()
-        .id(id)
-        .flex_none()
-        .w(px(SWITCH[0]))
-        .h(px(SWITCH[1]))
-        .rounded_full()
-        .cursor_pointer()
-        .bg(colors.control)
-        .hover(|track| track.bg(colors.control_hover))
-        .on_click(move |_, window, cx| on_toggle(!on, window, cx))
-        .child(
-            div()
-                .absolute()
-                .size_full()
-                .rounded_full()
-                .bg(colors.control_on)
-                .with_spring(
-                    "fill",
-                    SpringAnimation::new(SWITCH_SPRING).to(on),
-                    |fill, phase| fill.opacity(phase.0.clamp(0., 1.)),
-                ),
-        )
-        .child(
-            div()
-                .absolute()
-                .top(px((SWITCH[1] - KNOB) / 2.))
-                .size(px(KNOB))
-                .rounded_full()
-                .with_spring(
-                    "knob",
-                    SpringAnimation::new(SWITCH_SPRING).to(on),
-                    move |knob, phase| {
-                        knob.left(px(KNOB_INSET + travel * phase.0))
-                            .bg(phase.interpolate_clamped(colors.knob, colors.control_on_text))
-                    },
-                ),
-        )
-}
+/// From the pill to what slides in it.
+const INSET: f32 = 5.;
+const PADDING: f32 = 16.;
+const TEXT: f32 = 15.;
 
 /// One choice among a few, side by side: `on_select` gets the chosen value.
 pub fn segmented<T: Copy + PartialEq + 'static>(
@@ -82,7 +26,6 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
     on_select: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let colors = cx.theme().colors;
-    let radius = cx.theme().metrics.control_radius;
     let id = id.into();
     // Where the segments were last drawn, for the pill sliding behind the chosen one.
     let drawn = window
@@ -111,28 +54,28 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
     let options = options.to_vec();
     let count = options.len();
     let on_select = Rc::new(on_select);
-    let inner = div()
-        .relative()
-        .flex()
-        .h_full()
-        .gap(px(SEGMENT_INSET))
-        .on_children_prepainted(move |bounds, window, _| {
-            // The segments come last, after the pill.
-            let segments = &bounds[bounds.len().saturating_sub(count)..];
-            let mut drawn = drawn.borrow_mut();
-            if drawn.as_slice() != segments {
-                *drawn = segments.to_vec();
-                window.refresh();
-            }
-        });
+    let inner =
+        div()
+            .relative()
+            .flex()
+            .h_full()
+            .on_children_prepainted(move |bounds, window, _| {
+                // The segments come last, after the pill.
+                let segments = &bounds[bounds.len().saturating_sub(count)..];
+                let mut drawn = drawn.borrow_mut();
+                if drawn.as_slice() != segments {
+                    *drawn = segments.to_vec();
+                    window.refresh();
+                }
+            });
 
     div()
         .id(id.clone())
         .flex_none()
-        .h(px(SEGMENT_HEIGHT))
-        .p(px(SEGMENT_INSET))
-        .rounded(radius)
-        .bg(colors.control)
+        .h(cx.theme().metrics.control)
+        .p(px(INSET))
+        .rounded_full()
+        .bg(colors.ink)
         .child(inner.with_spring(
             "pill",
             SpringAnimation::new(motion::SLIDE).to(chosen.unwrap_or_default() as f32),
@@ -146,8 +89,8 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                                 .bottom_0()
                                 .left(px(along(&lefts, phase)))
                                 .w(px(along(&widths, phase)))
-                                .rounded(radius - px(SEGMENT_INSET))
-                                .bg(colors.control_on),
+                                .rounded_full()
+                                .bg(colors.knob),
                         )
                     })
                     .children(options.into_iter().enumerate().map(|(i, (value, label))| {
@@ -163,19 +106,18 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                             .id(ElementId::NamedInteger(id.clone(), i as u64))
                             .flex()
                             .items_center()
-                            .px(px(SEGMENT_PADDING))
-                            .rounded(radius - px(SEGMENT_INSET))
-                            .text_size(px(CONTROL_TEXT))
+                            .px(px(PADDING))
+                            .rounded_full()
+                            .text_size(px(TEXT))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(
-                                AnimationPhase(covered)
-                                    .interpolate(colors.text_muted, colors.control_on_text),
+                                AnimationPhase(covered).interpolate(colors.ink_text, colors.ink),
                             )
-                            .when(is_chosen && !pill, |segment| segment.bg(colors.control_on))
+                            .when(is_chosen && !pill, |segment| segment.bg(colors.knob))
                             .when(!is_chosen, |segment| {
                                 segment
                                     .cursor_pointer()
-                                    .hover(|segment| segment.text_color(colors.text))
+                                    .hover(|segment| segment.text_color(colors.knob))
                                     .on_click(move |_, window, cx| on_select(value, window, cx))
                             })
                             .child(label)
@@ -196,42 +138,27 @@ fn along(values: &[f32], phase: f32) -> f32 {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ButtonStyle {
-    Normal,
-    Danger,
-}
-
 pub fn button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
-    style: ButtonStyle,
     cx: &App,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let colors = cx.theme().colors;
-    let (text, background, hover): (Hsla, Hsla, Hsla) = match style {
-        ButtonStyle::Normal => (colors.text, colors.control, colors.control_hover),
-        ButtonStyle::Danger => (
-            colors.danger,
-            colors.danger_background,
-            colors.danger_background.opacity(1.6),
-        ),
-    };
     div()
         .id(id)
         .flex()
         .flex_none()
         .items_center()
-        .h(px(BUTTON_HEIGHT))
-        .px(px(BUTTON_PADDING))
-        .rounded(cx.theme().metrics.control_radius)
+        .h(cx.theme().metrics.control)
+        .px(px(INSET + PADDING))
+        .rounded_full()
         .cursor_pointer()
-        .text_size(px(CONTROL_TEXT))
+        .text_size(px(TEXT))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(text)
-        .bg(background)
-        .hover(move |button| button.bg(hover))
+        .text_color(colors.knob)
+        .bg(colors.ink)
+        .hover(move |button| button.bg(colors.ink_hover))
         .on_click(move |_, window, cx| on_click(window, cx))
         .child(label.into())
 }

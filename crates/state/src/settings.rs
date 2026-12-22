@@ -238,8 +238,13 @@ impl Settings {
         self.save(SHORTCUT, &value, cx);
     }
 
+    /// Heard at once. It changes many times as it is dragged: `save_volume` once it is chosen.
     pub fn set_volume(&mut self, volume: f32, cx: &mut Context<Self>) {
         self.volume = volume.clamp(0., 1.);
+        cx.notify();
+    }
+
+    pub fn save_volume(&mut self, cx: &mut Context<Self>) {
         self.save(VOLUME, &self.volume.to_string(), cx);
     }
 

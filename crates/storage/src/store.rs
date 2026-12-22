@@ -1068,6 +1068,18 @@ impl Store {
         Ok(())
     }
 
+    /// How many clips `forget_before` would delete.
+    pub fn count_before(&self, before: i64) -> rusqlite::Result<usize> {
+        self.connection
+            .query_row(
+                "SELECT count(*) FROM clips
+                 WHERE copied_at < ?1 AND id NOT IN (SELECT clip_id FROM collection_clips)",
+                [before],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|count| count as usize)
+    }
+
     /// Deletes the clips last copied before `before` (Unix milliseconds). The clips in a
     /// collection are always kept.
     pub fn forget_before(&self, before: i64) -> rusqlite::Result<()> {
@@ -1634,7 +1646,9 @@ mod tests {
         store.record("new", None, 2).unwrap();
         store.record("newest", None, 3).unwrap();
         store.set_favorite(old.id, true, 4).unwrap();
+        assert_eq!(store.count_before(2).unwrap(), 1);
         store.forget_before(2).unwrap();
+        assert_eq!(store.count_before(2).unwrap(), 0);
         let mut left: Vec<_> = store
             .recent(0..10)
             .unwrap()

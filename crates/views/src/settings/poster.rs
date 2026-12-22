@@ -1,0 +1,154 @@
+//! What each poster is about: its color, the options to pick from, and the word it is told by.
+
+use gpui::{Context, Hsla};
+use state::{Settings, Style, Wear};
+
+use crate::companion::mimic::{BLUE, GREEN, ORANGE, PINK, PURPLE, RED, YELLOW, color};
+
+/// The value of an option, what it is called, and its word.
+type Choice<T> = (T, &'static str, &'static str);
+
+const STYLES: [Choice<Style>; 2] = [(Style::Flat, "2D", "2D"), (Style::Solid, "3D", "3D")];
+const OUTFITS: [Choice<Wear>; 4] = [
+    (Wear::Automatic, "Automatic", "Auto"),
+    (Wear::Nothing, "None", "Bare"),
+    (Wear::Pumpkin, "Pumpkin", "Boo!"),
+    (Wear::Sunglasses, "Sunglasses", "Cool"),
+];
+const SLEEP_DELAYS: [Choice<Option<u32>>; 5] = [
+    (Some(10), "10 s", "10s"),
+    (Some(20), "20 s", "20s"),
+    (Some(60), "1 min", "1m"),
+    (Some(300), "5 min", "5m"),
+    (None, "Never", "No"),
+];
+const STARTUP: [Choice<bool>; 2] = [(false, "Off", "Off"), (true, "On", "On")];
+const HISTORY_PERIODS: [Choice<Option<u32>>; 5] = [
+    (Some(1), "1 day", "1d"),
+    (Some(7), "1 week", "1w"),
+    (Some(30), "1 month", "1m"),
+    (Some(365), "1 year", "1y"),
+    (None, "Forever", "Ever"),
+];
+
+/// The days clips are kept for with the option `i` of `Poster::Memory`.
+pub fn history_period(i: usize) -> Option<u32> {
+    HISTORY_PERIODS[i].0
+}
+
+/// The first poster's.
+const HIGHEST_NOTE: i32 = 4;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Poster {
+    Style,
+    Outfit,
+    Sleep,
+    Voice,
+    Shortcut,
+    Startup,
+    Memory,
+}
+
+/// An option as it is shown.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Shown {
+    pub label: &'static str,
+    pub word: &'static str,
+}
+
+impl Poster {
+    pub const ALL: [Self; 7] = [
+        Self::Style,
+        Self::Outfit,
+        Self::Sleep,
+        Self::Voice,
+        Self::Shortcut,
+        Self::Startup,
+        Self::Memory,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Style => "Style",
+            Self::Outfit => "Outfit",
+            Self::Sleep => "Sleep",
+            Self::Voice => "Voice",
+            Self::Shortcut => "Shortcut",
+            Self::Startup => "Startup",
+            Self::Memory => "Memory",
+        }
+    }
+
+    pub fn color(self) -> Hsla {
+        color(match self {
+            Self::Style => PURPLE,
+            Self::Outfit => ORANGE,
+            Self::Sleep => BLUE,
+            Self::Voice => PINK,
+            Self::Shortcut => YELLOW,
+            Self::Startup => GREEN,
+            Self::Memory => RED,
+        })
+    }
+
+    /// Its place in the list.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// Each has its note on the scale, lower down the list.
+    pub fn note(self) -> i32 {
+        HIGHEST_NOTE - self.index() as i32
+    }
+
+    /// Only where Mimiq goes through it.
+    pub fn has_floor(self) -> bool {
+        self == Self::Startup
+    }
+
+    /// Its options side by side, for those that have some.
+    pub fn options(self) -> Vec<Shown> {
+        match self {
+            Self::Style => shown(&STYLES),
+            Self::Outfit => shown(&OUTFITS),
+            Self::Sleep => shown(&SLEEP_DELAYS),
+            Self::Startup => shown(&STARTUP),
+            Self::Memory => shown(&HISTORY_PERIODS),
+            Self::Voice | Self::Shortcut => Vec::new(),
+        }
+    }
+
+    pub fn chosen(self, settings: &Settings) -> Option<usize> {
+        match self {
+            Self::Style => place(&STYLES, settings.style()),
+            Self::Outfit => place(&OUTFITS, settings.wear()),
+            Self::Sleep => place(&SLEEP_DELAYS, settings.sleep_after()),
+            Self::Startup => place(&STARTUP, settings.launch_at_startup()),
+            Self::Memory => place(&HISTORY_PERIODS, settings.keep_history_days()),
+            Self::Voice | Self::Shortcut => None,
+        }
+    }
+
+    pub fn choose(self, i: usize, settings: &mut Settings, cx: &mut Context<Settings>) {
+        match self {
+            Self::Style => settings.set_style(STYLES[i].0, cx),
+            Self::Outfit => settings.set_wear(OUTFITS[i].0, cx),
+            Self::Sleep => settings.set_sleep_after(SLEEP_DELAYS[i].0, cx),
+            Self::Startup => settings.set_launch_at_startup(STARTUP[i].0, cx),
+            Self::Memory => settings.set_keep_history_days(HISTORY_PERIODS[i].0, cx),
+            Self::Voice | Self::Shortcut => {}
+        }
+    }
+}
+
+fn shown<T>(choices: &[Choice<T>]) -> Vec<Shown> {
+    choices
+        .iter()
+        .map(|&(_, label, word)| Shown { label, word })
+        .collect()
+}
+
+fn place<T: PartialEq>(choices: &[Choice<T>], value: T) -> Option<usize> {
+    choices.iter().position(|(choice, ..)| *choice == value)
+}

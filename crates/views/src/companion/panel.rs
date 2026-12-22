@@ -1802,7 +1802,7 @@ fn plus_one(rig: &Rig, colors: &ui::Colors) -> impl IntoElement {
         .justify_center()
         .opacity(plus_one.opacity.value().clamp(0., 1.))
         .text_size(px(PLUS_ONE_TEXT_SIZE * plus_one.scale.value().max(0.)))
-        .font_weight(gpui::FontWeight::BOLD)
+        .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(colors.text)
         .child("+1")
 }

@@ -1,0 +1,508 @@
+//! The companion in the settings window, larger than life: it acts out what is chosen there.
+
+use std::f32::consts::TAU;
+
+use gpui::{App, Div, Hsla, Pixels, Point, canvas, div, prelude::*, px};
+use jiff::Zoned;
+use sound::{Sound, play};
+use state::{Style, Wear};
+use ui::{ActiveTheme, Metrics, Spring};
+
+use super::eye::Eye;
+use super::eye_shapes::EyeShape;
+use super::figure::Figure;
+use super::idle::Idle;
+use super::outfit::Outfit;
+use super::pose::Pose;
+use super::rig::{DESIGN, Geometry, Rig};
+use super::timeline::{BLINK_HOLD_MS, BLINK_SHUT, Timeline};
+use super::{BREATH_PERIOD, FOLLOW_FOR, SLEEP_BREATH_PERIOD, link, motion};
+
+pub const SIDE: f32 = 178.;
+const GAZE_RANGE: f32 = 340.;
+/// Its halo is the poster's color, a little lighter.
+const HALO: f32 = 0.46;
+const HALO_LIGHTER: f32 = 0.25;
+const WIDE_EYES: f32 = 1.16;
+// How far the eyes move away from each other, in the 200-unit design: wide, for them not to
+// touch, and as the two halves of a ∞, for them to overlap a little.
+const WIDE_APART: f32 = 5.;
+const LOOPS_APART: f32 = -6.7;
+
+// A hop, in pixels per second, and the stretch that goes with it.
+const HOP: f32 = -900.;
+const SMALL_HOP: f32 = -520.;
+const HOP_STRETCH: f32 = 3.;
+/// Pressed or told something, it squashes.
+const SQUASH: [f32; 2] = [1.8, -2.6];
+
+// Dozing off, to show what it looks like.
+const DROWSY_AT: f32 = 700.;
+const ASLEEP_AT: f32 = 1500.;
+const AWAKE_AT: f32 = 5200.;
+const LEFT_EYE_AFTER: f32 = 80.;
+const SLEEP_LOOK: [f32; 2] = [0., 0.6];
+
+/// Singing, it bounces this often, in seconds.
+const BEAT: f32 = 0.62;
+
+/// How far it goes down to hide, in sides.
+const HIDDEN: f32 = 0.63;
+const GULPED: [f32; 2] = [1.25, 0.7];
+const GULP_FOR: f32 = 140.;
+const RELIEVED_AT: f32 = 1000.;
+const PROUD_FOR: f32 = 900.;
+
+pub struct Stage {
+    rig: Rig,
+    timeline: Timeline,
+    idle: Idle,
+    breath: f32,
+    /// Its bottom-right corner when it stands still.
+    anchor: [f32; 2],
+    outfit: Option<Outfit>,
+    cursor: Point<Pixels>,
+    cursor_moved_at: f32,
+    /// The light it stands in: what it was, what it is, and how far it changed.
+    light: [Hsla; 2],
+    lit: Spring,
+    /// How loud it sings, while it does.
+    singing: Option<f32>,
+    beat_in: f32,
+    on_beat: bool,
+    /// Under the floor, or coming out of it.
+    under: bool,
+}
+
+impl Stage {
+    /// Its feet are at `feet`.
+    pub fn new(feet: [f32; 2], metrics: &Metrics, style: Style, wear: Wear, light: Hsla) -> Self {
+        let geometry = Geometry::new(&Metrics {
+            companion: px(SIDE),
+            ..*metrics
+        });
+        let mut stage = Self {
+            rig: Rig::compact(geometry, 0),
+            timeline: Timeline::default(),
+            idle: Idle::new(),
+            breath: 0.,
+            anchor: [feet[0] + SIDE / 2., feet[1]],
+            outfit: None,
+            cursor: Point::default(),
+            cursor_moved_at: f32::NEG_INFINITY,
+            light: [light; 2],
+            lit: Spring::new(1., motion::SLIDE),
+            singing: None,
+            beat_in: 0.,
+            on_beat: false,
+            under: false,
+        };
+        stage.rig.flat.jump(f32::from(style == Style::Flat));
+        stage.wear(wear);
+        stage
+    }
+
+    pub fn advance(&mut self, cursor: Point<Pixels>, dt: f32) {
+        let now = self.timeline.now();
+        if cursor != self.cursor {
+            self.cursor = cursor;
+            self.cursor_moved_at = now;
+        }
+        let toward = if let Some(look) = self.rig.look_override {
+            look
+        } else if now - self.cursor_moved_at < FOLLOW_FOR {
+            self.rig.gaze(self.anchor, cursor, GAZE_RANGE)
+        } else {
+            self.idle.saccade(now)
+        };
+        self.rig.look_toward(toward, [0., 0.]);
+        if let Some(double) = self.idle.blink(now)
+            && !self.timeline.busy()
+            && self.singing.is_none()
+            && !self.rig.eyes.iter().any(Eye::is_sign)
+        {
+            for delay in [Some(0.), double.then_some(240.)].into_iter().flatten() {
+                self.timeline.blink(0, delay);
+                self.timeline.blink(1, delay + 10.);
+            }
+        }
+
+        let Rig { wardrobe, eyes, .. } = &mut self.rig;
+        let rest = match self.outfit {
+            Some(Outfit::Pumpkin) => EyeShape::Triangle,
+            Some(Outfit::Sunglasses) => EyeShape::Lens,
+            _ => EyeShape::Circle,
+        };
+        wardrobe.dress(self.outfit, eyes, rest, true);
+
+        self.sing_on(dt);
+        let sleep = self.rig.sleep.value();
+        let period = BREATH_PERIOD + (SLEEP_BREATH_PERIOD - BREATH_PERIOD) * sleep;
+        self.breath = (self.breath + dt * TAU / period) % TAU;
+        self.timeline.advance(dt, &mut self.rig);
+        self.rig.step(dt);
+        self.lit.step(dt);
+        let y = &self.rig.body.y;
+        if y.target() <= 0. && y.value() <= 0. {
+            self.under = false;
+        }
+    }
+
+    fn sing_on(&mut self, dt: f32) {
+        self.on_beat = false;
+        let Some(level) = self.singing.filter(|level| *level > 0.) else {
+            return;
+        };
+        self.beat_in -= dt;
+        if self.beat_in <= 0. {
+            self.beat_in = BEAT;
+            self.on_beat = true;
+            self.rig.body.scale_x.kick(-0.8 * level);
+            self.rig.body.scale_y.kick(1.6 * level);
+        }
+    }
+
+    /// Hops into another poster, in its light.
+    pub fn enter(&mut self, light: Hsla) {
+        self.light = [self.light(), light];
+        self.lit.jump(0.);
+        self.lit.to(1.);
+        self.settle();
+        self.rig.body.y.to_with(0., motion::BODY);
+        self.hop(HOP);
+    }
+
+    fn light(&self) -> Hsla {
+        let [before, now] = self.light;
+        before.blend(now.opacity(self.lit.value().clamp(0., 1.)))
+    }
+
+    /// Back to itself, whatever it was doing.
+    fn settle(&mut self) {
+        self.timeline.interrupt();
+        self.singing = None;
+        let rig = &mut self.rig;
+        rig.look_override = None;
+        rig.sleep.to(0.);
+        rig.eye_scale.to_with(1., motion::POP);
+        spread(rig, 0.);
+        rig.body.scale_x.to_with(1., motion::JELLY);
+        rig.body.scale_y.to_with(1., motion::JELLY);
+        for eye in &mut rig.eyes {
+            eye.blink.to_with(1., motion::BLINK);
+        }
+        show(rig, &mut self.timeline, [EyeShape::Circle; 2]);
+    }
+
+    fn hop(&mut self, speed: f32) {
+        self.rig.body.y.kick(speed);
+        self.rig.body.scale_y.kick(HOP_STRETCH);
+    }
+
+    pub fn squash(&mut self) {
+        let [x, y] = SQUASH;
+        self.rig.body.scale_x.kick(x);
+        self.rig.body.scale_y.kick(y);
+    }
+
+    /// Clicked.
+    pub fn poke(&mut self) {
+        self.hop(HOP);
+    }
+
+    pub fn style(&mut self, style: Style) {
+        self.settle();
+        let flat = f32::from(style == Style::Flat);
+        if flat < self.rig.flat.target() {
+            self.hop(SMALL_HOP);
+        }
+        self.rig.flat.to(flat);
+    }
+
+    pub fn wear(&mut self, wear: Wear) {
+        self.settle();
+        self.outfit = Outfit::to_wear(wear, Outfit::of(Zoned::now().date()));
+    }
+
+    /// Shows how it falls asleep, then wakes. If it never does, its eyes are wide open.
+    pub fn doze(&mut self, sleeps: bool) {
+        self.settle();
+        if !sleeps {
+            self.widen();
+            return;
+        }
+        let timeline = &mut self.timeline;
+        timeline.cue(DROWSY_AT, |rig| {
+            play(Sound::Yawn);
+            for eye in &mut rig.eyes {
+                eye.set_shape(EyeShape::Sleepy, motion::SLOW);
+            }
+        });
+        timeline.cue(ASLEEP_AT, |rig| {
+            rig.look_override = Some(SLEEP_LOOK);
+            rig.sleep.to(1.);
+            for eye in &mut rig.eyes {
+                eye.set_shape(EyeShape::Closed, motion::SLOW);
+            }
+        });
+        timeline.cue(AWAKE_AT, |rig| {
+            play(Sound::Wake);
+            rig.look_override = None;
+            rig.sleep.to(0.);
+            rig.body.scale_y.kick(HOP_STRETCH);
+            rig.eyes[1].pop_open();
+        });
+        timeline.cue(AWAKE_AT + LEFT_EYE_AFTER, |rig| rig.eyes[0].pop_open());
+    }
+
+    /// Sings at `level`, from 0 to 1, until something else happens. At 0, not a word.
+    pub fn sing(&mut self, level: f32) {
+        match self.singing {
+            Some(was) => self.rig.body.scale_y.kick((level - was) * 12.),
+            None => self.settle(),
+        }
+        self.singing = Some(level);
+        let shape = if level > 0. {
+            EyeShape::Arch
+        } else {
+            EyeShape::Closed
+        };
+        show(&mut self.rig, &mut self.timeline, [shape; 2]);
+    }
+
+    /// Whether it starts a note.
+    pub fn on_beat(&self) -> bool {
+        self.on_beat
+    }
+
+    /// Its eyes widen while it waits for the shortcut's keys.
+    pub fn listen(&mut self, listening: bool) {
+        self.settle();
+        if listening {
+            self.widen();
+        }
+    }
+
+    fn widen(&mut self) {
+        self.rig.eye_scale.to_with(WIDE_EYES, motion::POP);
+        spread(&mut self.rig, WIDE_APART);
+    }
+
+    /// Got what it was waiting for.
+    pub fn rejoice(&mut self) {
+        self.settle();
+        self.hop(HOP);
+        show(&mut self.rig, &mut self.timeline, [EyeShape::Arch; 2]);
+        self.timeline.when(
+            PROUD_FOR,
+            |_| false,
+            |rig, timeline| show(rig, timeline, [EyeShape::Circle; 2]),
+        );
+    }
+
+    /// Goes down through the floor, out of sight but for the top of its head, or comes back.
+    pub fn hide(&mut self, hidden: bool) {
+        self.settle();
+        let y = &mut self.rig.body.y;
+        if hidden {
+            self.under = true;
+            y.to_with(HIDDEN * SIDE, motion::TRAVEL);
+        } else if y.target() > 0. {
+            y.to_with(0., motion::BODY);
+            self.hop(SMALL_HOP);
+        }
+    }
+
+    /// Its eyes join into a ∞ when it remembers for ever.
+    pub fn remember(&mut self, forever: bool) {
+        self.settle();
+        if forever {
+            spread(&mut self.rig, LOOPS_APART);
+            let loops = [EyeShape::LoopLeft, EyeShape::LoopRight];
+            show(&mut self.rig, &mut self.timeline, loops);
+        }
+    }
+
+    /// Asked to forget everything: "?!"
+    pub fn doubt(&mut self) {
+        self.settle();
+        self.squash();
+        let signs = [EyeShape::Question, EyeShape::Exclamation];
+        show(&mut self.rig, &mut self.timeline, signs);
+    }
+
+    /// Swallows it all, and feels lighter.
+    pub fn forget(&mut self) {
+        self.settle();
+        show(&mut self.rig, &mut self.timeline, [EyeShape::Cross; 2]);
+        let [x, y] = GULPED;
+        self.rig.body.scale_x.to_with(x, motion::GULP);
+        self.rig.body.scale_y.to_with(y, motion::GULP);
+        self.timeline.cue(GULP_FOR, |rig| {
+            rig.body.scale_x.to_with(1., motion::JELLY);
+            rig.body.scale_y.to_with(1., motion::JELLY);
+        });
+        self.timeline.when(
+            RELIEVED_AT,
+            |_| false,
+            |rig, timeline| show(rig, timeline, [EyeShape::Arch; 2]),
+        );
+    }
+
+    /// Cut by the floor as it goes through.
+    pub fn body(&self, cx: &App) -> Div {
+        let look = [0, 1].map(|axis| self.rig.look[axis].value());
+        let light = self.light();
+        let halo = light
+            .blend(gpui::white().opacity(HALO_LIGHTER))
+            .opacity(HALO);
+        let figure = Figure::new(
+            &self.rig,
+            Pose::new(&self.rig, self.anchor, self.breath.sin()),
+            link::offsets(&self.rig, look),
+            halo,
+            &cx.theme().colors,
+        );
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(self.anchor[1]))
+            .when(self.under, |above| above.overflow_hidden())
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, window, _| {
+                        figure.paint_body(window);
+                        figure.paint_eyes(window);
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+    }
+}
+
+/// Moves each eye `apart` from its place, away from the other.
+fn spread(rig: &mut Rig, apart: f32) {
+    let apart = apart * SIDE / DESIGN;
+    let [left, right] = rig.geometry.eyes;
+    for (eye, x) in rig.eyes.iter_mut().zip([left[0] - apart, right[0] + apart]) {
+        eye.x.to_with(x, motion::EYES);
+    }
+}
+
+/// Turns the eyes into `shapes`. Signs don't morph: they come and go in a blink.
+fn show(rig: &mut Rig, timeline: &mut Timeline, shapes: [EyeShape; 2]) {
+    let signs = shapes.iter().any(|shape| shape.is_sign());
+    if !signs && !rig.eyes.iter().any(Eye::is_sign) {
+        for (eye, shape) in rig.eyes.iter_mut().zip(shapes) {
+            eye.set_shape(shape, motion::MORPH);
+        }
+        return;
+    }
+    for eye in &mut rig.eyes {
+        eye.blink.to_with(BLINK_SHUT, motion::BLINK);
+    }
+    timeline.cue(BLINK_HOLD_MS, move |rig| {
+        for (eye, shape) in rig.eyes.iter_mut().zip(shapes) {
+            eye.x.jump(eye.x.target());
+            eye.jump_shape(shape);
+            eye.blink.to_with(1., motion::POP);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FRAME: f32 = 1. / 60.;
+
+    fn stage() -> Stage {
+        let metrics = ui::Theme::dark().metrics;
+        let light = gpui::red();
+        Stage::new([452., 412.], &metrics, Style::Solid, Wear::Nothing, light)
+    }
+
+    fn play_on(stage: &mut Stage, seconds: f32) {
+        for _ in 0..(seconds / FRAME) as usize {
+            stage.advance(Point::default(), FRAME);
+        }
+    }
+
+    fn looks(stage: &Stage) -> [Option<EyeShape>; 2] {
+        [0, 1].map(|i| {
+            let eye = &stage.rig.eyes[i];
+            EyeShape::ALL
+                .into_iter()
+                .find(|&shape| eye.looks_like(shape))
+        })
+    }
+
+    #[test]
+    fn whatever_comes_next_it_is_itself_again() {
+        let mut stage = stage();
+        let acts: [fn(&mut Stage); 6] = [
+            |stage| stage.doze(true),
+            |stage| stage.sing(0.7),
+            |stage| stage.hide(true),
+            |stage| stage.remember(true),
+            Stage::doubt,
+            Stage::forget,
+        ];
+        for act in acts {
+            for seconds in [0.03, 0.12, 2.] {
+                act(&mut stage);
+                play_on(&mut stage, seconds);
+                stage.enter(gpui::blue());
+                play_on(&mut stage, 1.5);
+                assert_eq!(looks(&stage), [Some(EyeShape::Circle); 2]);
+                assert!(stage.rig.eyes.iter().all(|eye| eye.blink.target() > 0.));
+                assert!(stage.rig.body.y.value().abs() < 1. && !stage.under);
+                let homes = stage.rig.geometry.eyes;
+                assert!((0..2).all(|i| stage.rig.eyes[i].x.target() == homes[i][0]));
+            }
+        }
+    }
+
+    #[test]
+    fn its_eyes_say_what_was_chosen() {
+        let mut stage = stage();
+        stage.remember(true);
+        play_on(&mut stage, 0.5);
+        let loops = [EyeShape::LoopLeft, EyeShape::LoopRight];
+        assert_eq!(looks(&stage), loops.map(Some));
+        stage.forget();
+        play_on(&mut stage, 0.5);
+        assert_eq!(looks(&stage), [Some(EyeShape::Cross); 2]);
+        play_on(&mut stage, 1.5);
+        assert_eq!(looks(&stage), [Some(EyeShape::Arch); 2]);
+    }
+
+    #[test]
+    fn it_dozes_off_and_wakes() {
+        let mut stage = stage();
+        stage.doze(true);
+        play_on(&mut stage, 3.);
+        assert!(stage.rig.sleep.value() > 0.8);
+        assert_eq!(looks(&stage), [Some(EyeShape::Closed); 2]);
+        play_on(&mut stage, 5.);
+        assert!(stage.rig.sleep.value() < 0.1);
+        assert_eq!(looks(&stage), [Some(EyeShape::Circle); 2]);
+    }
+
+    #[test]
+    fn it_sings_louder_or_not_at_all() {
+        let mut stage = stage();
+        for (level, beats) in [(0., 0), (1., 2)] {
+            stage.sing(level);
+            let heard = (0..60).filter(|_| {
+                stage.advance(Point::default(), FRAME);
+                stage.on_beat()
+            });
+            assert_eq!(heard.count(), beats);
+        }
+    }
+}

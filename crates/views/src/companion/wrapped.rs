@@ -926,7 +926,7 @@ fn app_icon(show: &Show, app: usize, size: f32, colors: &ui::Colors) -> AnyEleme
             .into_any_element(),
         None => icon_tile(size, colors)
             .text_size(px(size * ICON_LETTER))
-            .font_weight(FontWeight::BOLD)
+            .font_weight(FontWeight::SEMIBOLD)
             .text_color(colors.text)
             .child(
                 show.wrapped

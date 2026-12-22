@@ -97,6 +97,16 @@ sounds! {
     Yawn "yawn",
     Inhale "inhale",
     Unfold "unfold",
+    Poster "poster",
+    Choose "choose",
+    Inflate "inflate",
+    Flatten "flatten",
+    Boo "boo",
+    Shades "shades",
+    La "la",
+    Keys "keys",
+    Remember "remember",
+    UhOh "uh_oh",
 }
 
 impl Sound {

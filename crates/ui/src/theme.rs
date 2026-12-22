@@ -41,16 +41,18 @@ pub struct Colors {
     /// The right click's menu: the bubble's color, opaque.
     pub menu: Hsla,
     pub scrollbar: Hsla,
-    /// The settings window's background, its title bar included.
-    pub window: Hsla,
-    pub card: Hsla,
-    pub card_border: Hsla,
-    /// A switch's track when off, and a segmented control's background.
+    /// A button of the year in review, and the main one.
     pub control: Hsla,
     pub control_hover: Hsla,
-    /// A switch's track when on, and the chosen segment.
     pub control_on: Hsla,
     pub control_on_text: Hsla,
+    /// What is written on the settings' colors, and the controls there.
+    pub ink: Hsla,
+    pub ink_hover: Hsla,
+    /// An option left, and what is past the volume.
+    pub ink_text: Hsla,
+    pub ink_track: Hsla,
+    /// The option chosen, and the volume.
     pub knob: Hsla,
     pub danger: Hsla,
     pub danger_background: Hsla,
@@ -75,10 +77,10 @@ pub struct Metrics {
     /// From the companion's window to the taskbar.
     pub taskbar_gap: Pixels,
     pub row_radius: Pixels,
-    /// As tall as its content, on a display with room for it.
     pub settings_window: Size<Pixels>,
+    /// How tall the settings' controls are.
+    pub control: Pixels,
     pub card_radius: Pixels,
-    pub control_radius: Pixels,
     pub title_bar: Pixels,
 }
 
@@ -131,17 +133,18 @@ impl Theme {
                 bubble_border: white(0.1),
                 menu: hsla(240. / 360., 0.08, 0.05, 1.),
                 scrollbar: white(0.16),
-                window: rgb(0x0c0c0d).into(),
-                card: white(0.03),
-                card_border: white(0.06),
                 control: white(0.08),
                 control_hover: white(0.12),
                 control_on: rgb(0xececef).into(),
                 control_on_text: rgb(0x0a0a0a).into(),
-                knob: rgb(0xececef).into(),
+                ink: rgb(0x0a0a0a).into(),
+                ink_hover: rgb(0x242428).into(),
+                ink_text: rgb(0xa3a3ad).into(),
+                ink_track: rgb(0x4a4a52).into(),
+                knob: white(1.),
                 danger: rgb(0xf87171).into(),
                 danger_background: hsla(0., 0.9, 0.6, 0.12),
-                caption_hover: white(0.06),
+                caption_hover: hsla(0., 0., 0., 0.1),
                 close_hover: rgb(0xc42b1c).into(),
                 close_hover_text: white(1.),
             },
@@ -154,9 +157,9 @@ impl Theme {
                 right_gap: px(14.),
                 taskbar_gap: px(12.),
                 row_radius: px(10.),
-                settings_window: size(px(520.), px(768.)),
+                settings_window: size(px(740.), px(540.)),
+                control: px(48.),
                 card_radius: px(14.),
-                control_radius: px(8.),
                 title_bar: px(40.),
             },
         }

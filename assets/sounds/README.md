@@ -59,6 +59,19 @@ Times are in milliseconds from the start of the action. A sound with several bea
 | `card`, `love` | The clip used the most lands at 87, and the heart eyes beat |
 | `inhale`, `flood` | The eyes fill up with the color, and burst 170 later |
 | `unfold`, `star` | The chips open into tiles, a note higher each, and the last smile |
+| **The settings** | |
+| `poster` | A poster's color spreads: each has its note, lower down the list |
+| `hover` | The cursor goes over the list, on the notes of the posters |
+| `choose` | The knob slides to an option (80), a note higher for each |
+| `inflate`, `flatten` | 3D, 2D |
+| `boo`, `shades`, `pop` | The pumpkin, the sunglasses, the other outfits |
+| `yawn`, `wake`, `notice` | When it sleeps: it dozes off at 700, wakes at 5200. Never: its eyes widen |
+| `la`, `copy` | The volume, a note higher every 10%, then the sample |
+| `notice`, `keys`, `tick` | It waits for the shortcut's keys, gets them, or goes without |
+| `sprout`, `card_out` | It comes out of the floor to start with Windows, or goes under it |
+| `remember` | In runs: two more echoes, 170 apart, for each longer time it keeps the clips |
+| `uh_oh`, `delete` | Asked to clear the history, and sure of it |
+| `hop`, `close` | Clicked where there is nothing to choose, and the window closed |
 
 Words that rise into place are silent, to leave room for what moves.
 

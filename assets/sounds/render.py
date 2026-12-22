@@ -883,6 +883,134 @@ def unfold():
     return take
 
 
+# The settings
+
+
+@sound(-29, wet=0.28)
+def poster():
+    """A color spreads from under its feet, a word standing up behind it: each poster has its note."""
+    take = Take(1.2)
+    take.add(0, air(420, 1700, 0.42, 0.45, seed=24), 0.5)
+    take.add(0, thump(230, 130, 0.04), 0.45)
+    take.add(0, plip(260, 620, 0.06, 0.03), 0.35)
+    take.add(0.060, drop("D4", 0.16, bright=0.5), 0.35)
+    take.add(0.070, drop("D5", 0.14, bright=0.7), 0.55, LEFT)
+    take.add(0.150, drop("A5", 0.17, bright=0.6), 0.42, RIGHT)
+    return take
+
+
+@sound(-33, wet=0.15)
+def choose():
+    """The knob slides over and settles 80 ms later, as high as the choice."""
+    take = Take(0.45)
+    take.add(0, tap(600, 2200, 0.003), 0.3, -0.1)
+    t = seconds(0.11)
+    take.add(0, glide("A4", "D5", 0.08, 0.11) * swell(t, 0.06, 0.05), 0.22)
+    take.add(0.080, thump(280, 190, 0.025), 0.5, 0.1)
+    take.add(0.080, drop("D5", 0.05, scoop=1, bright=1.2), 0.7, 0.1)
+    return take
+
+
+@sound(-27)
+def inflate():
+    """It swells into a solid: a breath in, then all jelly."""
+    take = Take(0.95)
+    take.add(0, air(380, 1900, 0.26, 0.8, seed=25), 0.5)
+    t = seconds(0.6)
+    boing = glide("D4", "A4", 0.24, 0.6, wobble=1.3, wobble_hz=10)
+    take.add(0.03, boing * np.exp(-t / 0.17) * attack(t, 0.06), 0.6)
+    take.add(0.200, plip(480, 1050, 0.04, 0.018), 0.45)
+    take.add(0.200, drop("D5", 0.11, scoop=4, bright=0.6), 0.4, LEFT)
+    take.add(0.260, drop("A5", 0.13, scoop=4, bright=0.6), 0.34, RIGHT)
+    return take
+
+
+@sound(-28)
+def flatten():
+    """The air goes out, and what is left slaps down like a sheet 210 ms later."""
+    take = Take(0.6)
+    take.add(0, air(1900, 380, 0.24, 0.2, seed=26), 0.6)
+    t = seconds(0.24)
+    take.add(0, glide("A4", "D4", 0.22, 0.24) * swell(t, 0.02, 0.22), 0.35)
+    take.add(0.210, thump(240, 140, 0.03), 0.6)
+    take.add(0.210, tap(700, 3000, 0.006), 0.5)
+    take.add(0.210, grains(0.05, 5, 1500, 3400, seed=103, rush=1.5), 0.35)
+    take.add(0.215, drop("D4", 0.06, scoop=-2, bright=1.2), 0.4)
+    return take
+
+
+@sound(-27, wet=0.4)
+def boo():
+    """ "Oo-ooh", by candlelight: its eyes are a pumpkin's."""
+    take = Take(1.3)
+    t = seconds(0.85)
+    pitch = [(0, "D4"), (0.18, "A4"), (0.5, "B4"), (0.85, "F#4")]
+    ooh = voice(pitch, [(0, "u"), (0.3, "o"), (0.85, "u")], 0.85, breath=0.16, vibrato=0.9)
+    take.add(0, ooh * swell(t, 0.14, 0.71), 0.55, np.linspace(-0.5, 0.5, len(t)))
+    take.add(0, air(300, 900, 0.8, 0.5, seed=27), 0.35)
+    take.add(0.05, grains(0.6, 9, 900, 2600, seed=104), 0.25)
+    return take
+
+
+@sound(-28)
+def shades():
+    """Sunglasses click on, one lens then the other, and the light runs over them: "mm-hm"."""
+    take = Take(0.9)
+    take.add(0, tap(1200, 3800, 0.004), 0.6, LEFT)
+    take.add(0.045, tap(1000, 3200, 0.005, seed=4), 0.5, RIGHT)
+    t = seconds(0.36)
+    pitch = [(0, "D4"), (0.12, "D4"), (0.2, "A4"), (0.36, "F#4")]
+    mm = voice(pitch, [(0, "m"), (0.18, "m"), (0.24, "u"), (0.36, "m")], 0.36, 0.02)
+    take.add(0.120, mm * swell(t, 0.03, 0.33), 0.75)
+    for i, note in enumerate(["A5", "D6", "F#6"]):
+        take.add(0.30 + i * 0.045, drop(note, 0.06, scoop=0.5, bright=0.4), 0.16, -0.4 + 0.4 * i)
+    return take
+
+
+@sound(-29)
+def la():
+    """ "La": its voice as the volume is dragged, higher as it gets louder."""
+    take = Take(0.35)
+    t = seconds(0.2)
+    sung = voice([(0, "D4"), (0.2, "D4")], [(0, "m"), (0.03, "o"), (0.08, "a"), (0.2, "a")], 0.2, 0.03)
+    take.add(0, sung * swell(t, 0.015, 0.185), 0.7)
+    return take
+
+
+@sound(-27, wet=0.14)
+def keys():
+    """Two keys go down 75 ms apart, and ring its two notes."""
+    take = Take(0.8)
+    for at, low, note, pan in [(0, 240, "D5", LEFT), (0.075, 300, "A5", RIGHT)]:
+        take.add(at, tap(900, 3600, 0.004), 0.6, pan * 0.6)
+        take.add(at, thump(low, low * 0.62, 0.028), 0.7, pan * 0.6)
+        take.add(at + 0.055, tap(700, 2600, 0.003, seed=4), 0.25, pan * 0.6)
+        take.add(at + 0.010, drop(note, 0.12), 0.5, pan)
+    return take
+
+
+@sound(-32, wet=0.4)
+def remember():
+    """A note that is kept. Played in runs: it comes back for as long as it remembers."""
+    take = Take(0.9)
+    take.add(0, drop("D5", 0.14, scoop=2, bright=0.6), 0.7, -0.1)
+    take.add(0.010, drop("A5", 0.1, bright=0.3), 0.25, RIGHT)
+    return take
+
+
+@sound(-27)
+def uh_oh():
+    """ "Uh-oh": is it sure?"""
+    take = Take(0.75)
+    t = seconds(0.13)
+    uh = voice([(0, "A4"), (0.13, "A4")], [(0, "o"), (0.13, "a")], 0.13, 0.02)
+    take.add(0, uh * swell(t, 0.012, 0.118), 0.65, LEFT)
+    t = seconds(0.32)
+    oh = voice([(0, "E4"), (0.32, "D4")], [(0, "u"), (0.06, "o"), (0.32, "u")], 0.32, 0.03, vibrato=0.1)
+    take.add(0.190, oh * swell(t, 0.02, 0.3), 0.7, RIGHT)
+    return take
+
+
 def main():
     for name in sys.argv[1:] or SOUNDS:
         render, level, wet = SOUNDS[name]

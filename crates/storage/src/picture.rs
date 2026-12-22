@@ -22,13 +22,17 @@ const THUMBNAIL_RATIO: f32 = 2.5;
 const SVG_TILE: u32 = 288;
 /// A favicon's largest side, for the tile's glyph on a 300% screen.
 const FAVICON: u32 = 64;
-/// A link's preview image's widest, for the details' width on a 200% screen.
-const LINK_IMAGE: u32 = 640;
+/// The details' width on a 200% screen: their images are no wider.
+const LARGE_IMAGE: u32 = 640;
 const JPEG_QUALITY: u8 = 85;
 /// Past this, an image file is not read: it would take too much memory.
 const MAX_FILE_PIXELS: u64 = 150_000_000;
 /// A drawing's largest side in its thumbnail: it keeps a margin from the tile's edges.
 const DRAWING: u32 = 192;
+/// An SVG file's drawing in the details: its largest side, and the margin around it, as a share
+/// of that side.
+const LARGE_DRAWING: u32 = 500;
+const DRAWING_MARGIN: f32 = 0.1;
 /// An SVG file is drawn at its own size for its text to be read, but no larger than this.
 const SVG_PAGE: u32 = 4_000;
 /// Longer SVG code, in bytes, stays code.
@@ -121,12 +125,17 @@ fn is_svg(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
 }
 
-/// An image file's thumbnail: JPEG, or PNG where it is see-through.
-pub fn file_thumbnail(path: &Path) -> Option<Vec<u8>> {
-    if is_svg(path) {
-        return svg_thumbnail(&std::fs::read_to_string(path).ok()?);
-    }
-    thumbnail(&open(path)?.into_rgba8())
+/// An image file's thumbnail: JPEG, or PNG where it is see-through. With it, the file's width
+/// and height, or its drawing's, which the thumbnail may only show the middle of.
+pub fn file_thumbnail(path: &Path) -> Option<(Vec<u8>, [u32; 2])> {
+    let (thumbnail, (width, height)) = if is_svg(path) {
+        let drawing = drawing(&std::fs::read_to_string(path).ok()?, DRAWING)?;
+        (svg_tile(&drawing)?, with_margin(&drawing).dimensions())
+    } else {
+        let image = open(path)?.into_rgba8();
+        (thumbnail(&image)?, image.dimensions())
+    };
+    Some((thumbnail, [width, height]))
 }
 
 /// An image file, the right way up.
@@ -150,25 +159,39 @@ fn open(path: &Path) -> Option<DynamicImage> {
     Some(image)
 }
 
-/// The image a page shows when it is shared (`og:image`): JPEG, or PNG where it is
-/// see-through.
+/// An image as the details show it, a link's page's (`og:image`) or a file's: JPEG, or PNG where
+/// it is see-through.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct LinkImage {
+pub struct LargeImage {
     pub bytes: Vec<u8>,
     pub png: bool,
     pub width: u32,
     pub height: u32,
 }
 
-impl LinkImage {
+impl LargeImage {
     /// Reads a page's image, shrunk to the details' width.
     pub fn read(bytes: &[u8]) -> Option<Self> {
-        let mut image = image::load_from_memory(bytes).ok()?;
+        Self::shrunk(image::load_from_memory(bytes).ok()?, LARGE_IMAGE * 8)
+    }
+
+    /// Reads an image file, shrunk to the details' width, and as tall at most.
+    pub fn of_file(path: &Path) -> Option<Self> {
+        let image = if is_svg(path) {
+            let code = std::fs::read_to_string(path).ok()?;
+            with_margin(&drawing(&code, LARGE_DRAWING)?).into()
+        } else {
+            open(path)?
+        };
+        Self::shrunk(image, LARGE_IMAGE)
+    }
+
+    fn shrunk(mut image: DynamicImage, tallest: u32) -> Option<Self> {
         if image.width() == 0 || image.height() == 0 {
             return None;
         }
-        if image.width() > LINK_IMAGE {
-            image = image.resize(LINK_IMAGE, LINK_IMAGE * 8, FilterType::CatmullRom);
+        if image.width() > LARGE_IMAGE || image.height() > tallest {
+            image = image.resize(LARGE_IMAGE, tallest, FilterType::CatmullRom);
         }
         let rgba = image.into_rgba8();
         let png = rgba.pixels().any(|pixel| pixel[3] < u8::MAX);
@@ -182,7 +205,7 @@ impl LinkImage {
         })
     }
 
-    /// One saved from [`LinkImage::read`].
+    /// One saved from [`LargeImage::read`].
     pub fn saved(bytes: Vec<u8>) -> Option<Self> {
         let format = image::guess_format(&bytes).ok()?;
         let (width, height) = ImageReader::with_format(Cursor::new(&bytes), format)
@@ -236,21 +259,32 @@ pub fn is_svg_code(text: &str) -> bool {
 /// SVG code drawn whole in the middle of the square tile, as PNG. A dark one-color glyph turns
 /// white, as a favicon.
 pub fn svg_thumbnail(code: &str) -> Option<Vec<u8>> {
-    let drawing = drawing(code)?;
+    svg_tile(&drawing(code, DRAWING)?)
+}
+
+fn svg_tile(drawing: &RgbaImage) -> Option<Vec<u8>> {
     let mut tile = RgbaImage::new(SVG_TILE, SVG_TILE);
     let (x, y) = (
         SVG_TILE.saturating_sub(drawing.width()) / 2,
         SVG_TILE.saturating_sub(drawing.height()) / 2,
     );
-    imageops::replace(&mut tile, &drawing, x.into(), y.into());
+    imageops::replace(&mut tile, drawing, x.into(), y.into());
     encode(&tile)
 }
 
-/// SVG code drawn at its thumbnail's size, unless nothing shows.
-fn drawing(code: &str) -> Option<RgbaImage> {
+fn with_margin(drawing: &RgbaImage) -> RgbaImage {
+    let (width, height) = drawing.dimensions();
+    let margin = (width.max(height) as f32 * DRAWING_MARGIN).round() as u32;
+    let mut page = RgbaImage::new(width + 2 * margin, height + 2 * margin);
+    imageops::replace(&mut page, drawing, margin.into(), margin.into());
+    page
+}
+
+/// SVG code drawn with its largest side `side` long, unless nothing shows.
+fn drawing(code: &str, side: u32) -> Option<RgbaImage> {
     let tree = svg_tree(code)?;
     let size = tree.size();
-    let drawing = draw(&tree, DRAWING as f32 / size.width().max(size.height()))?;
+    let drawing = draw(&tree, side as f32 / size.width().max(size.height()))?;
     drawing
         .pixels()
         .any(|pixel| pixel[3] > 0)
@@ -469,10 +503,38 @@ mod tests {
     }
 
     #[test]
+    fn an_image_file_is_shown_whole_in_the_details() {
+        let dir = std::env::temp_dir().join(format!("mimiq-large-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shown = |path: &Path| {
+            let (_, size) = file_thumbnail(path)?;
+            let large = LargeImage::of_file(path)?;
+            Some((size, [large.width, large.height]))
+        };
+        // Longer than its thumbnail, which only has its middle.
+        let long = dir.join("long.png");
+        RgbaImage::new(200, 1600).save(&long).unwrap();
+        let small = dir.join("small.png");
+        RgbaImage::new(30, 20).save(&small).unwrap();
+        let drawing = dir.join("wide.svg");
+        std::fs::write(
+            &drawing,
+            r#"<svg width="40" height="20"><rect width="40" height="20"/></svg>"#,
+        )
+        .unwrap();
+        let found = [&long, &small, &drawing, &dir.join("gone.png")].map(|path| shown(path));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found[0], Some(([200, 1600], [80, 640])));
+        assert_eq!(found[1], Some(([30, 20], [30, 20])));
+        assert_eq!(found[2], Some(([230, 134], [600, 350])));
+        assert_eq!(found[3], None);
+    }
+
+    #[test]
     fn an_image_file_has_a_thumbnail() {
         let dir = std::env::temp_dir().join(format!("mimiq-images-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let side = |path: &Path| Some(shape(&file_thumbnail(path)?).1);
+        let side = |path: &Path| Some(shape(&file_thumbnail(path)?.0).1);
 
         let png = dir.join("a.PNG");
         RgbaImage::new(300, 200)
@@ -520,15 +582,15 @@ mod tests {
 
     #[test]
     fn a_link_image_is_shrunk_and_kept_as_jpeg_when_opaque() {
-        let image = LinkImage::read(&png(1200, 630, [10, 20, 30, 255])).unwrap();
+        let image = LargeImage::read(&png(1200, 630, [10, 20, 30, 255])).unwrap();
         assert_eq!(
             (image.width, image.height, image.png),
-            (LINK_IMAGE, 336, false)
+            (LARGE_IMAGE, 336, false)
         );
-        assert_eq!(LinkImage::saved(image.bytes.clone()), Some(image));
-        let clear = LinkImage::read(&png(40, 20, [0, 0, 0, 0])).unwrap();
+        assert_eq!(LargeImage::saved(image.bytes.clone()), Some(image));
+        let clear = LargeImage::read(&png(40, 20, [0, 0, 0, 0])).unwrap();
         assert_eq!((clear.width, clear.height, clear.png), (40, 20, true));
-        assert_eq!(LinkImage::read(b"not an image"), None);
+        assert_eq!(LargeImage::read(b"not an image"), None);
     }
 
     #[test]

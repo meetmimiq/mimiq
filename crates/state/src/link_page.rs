@@ -5,7 +5,7 @@
 use ureq::{Agent, ResponseExt};
 use url::Url;
 
-use storage::{Kind, LinkImage};
+use storage::{Kind, LargeImage};
 
 use crate::favicon::{TIMEOUT, Unreachable, attribute, head};
 
@@ -26,7 +26,7 @@ const TITLES: [&str; 2] = ["og:title", "twitter:title"];
 #[derive(Clone, Default, Debug)]
 pub struct LinkPage {
     pub title: Option<String>,
-    pub image: Option<LinkImage>,
+    pub image: Option<LargeImage>,
 }
 
 /// The link's page title and image, or neither when it has none.
@@ -63,7 +63,7 @@ pub fn fetch(link: &str) -> Result<LinkPage, Unreachable> {
                         .read_to_vec()
                         .ok()
                 })?;
-            LinkImage::read(&bytes)
+            LargeImage::read(&bytes)
         });
     Ok(LinkPage {
         title: title(&page, &metas),

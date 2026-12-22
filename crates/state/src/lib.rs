@@ -26,7 +26,7 @@ pub use milestone::Milestone;
 use platform::{DragOut, SourceApp};
 pub use settings::{ClipsView, Settings, ShortcutPressed};
 pub use storage::{
-    Clip, ClipId, ClipImage, Collection, CollectionId, Color, Kind, LinkImage, Source, Words,
+    Clip, ClipId, ClipImage, Collection, CollectionId, Color, Kind, LargeImage, Source, Words,
     are_image_files, draw_svg,
 };
 use storage::{Picture, Recorded, Store};
@@ -100,8 +100,8 @@ pub struct Clips {
     forgotten_at: Instant,
     /// The sites whose icon was looked for since launch, found or not.
     favicons_tried: HashSet<String>,
-    /// The previews drawn since launch, as PNG.
-    previews: HashMap<Look, Arc<[u8]>>,
+    /// The previews drawn since launch.
+    previews: HashMap<Look, Preview>,
     /// Those tried, drawn or not. A file copied again is tried again.
     previews_tried: HashSet<Look>,
     /// The apps whose icon was saved since launch.
@@ -466,7 +466,7 @@ impl Clips {
         let checked_at = saved.as_ref().map_or(i64::MIN, |saved| saved.checked_at);
         let page = saved.map_or_else(LinkPage::default, |saved| LinkPage {
             title: saved.title,
-            image: saved.image.and_then(LinkImage::saved),
+            image: saved.image.and_then(LargeImage::saved),
         });
         if now().saturating_sub(checked_at) < LINK_PAGE_RECHECK_MS {
             return Task::ready(page);
@@ -771,12 +771,30 @@ impl Clips {
 
     /// An image file's thumbnail, as PNG, once [`Clips::read_files`] read it.
     pub fn file_image(&self, path: &Path) -> Option<&Arc<[u8]>> {
-        self.previews.get(&Look::File(path.to_owned()))
+        let preview = self.previews.get(&Look::File(path.to_owned()))?;
+        Some(&preview.png)
+    }
+
+    /// The width and height of an image file, known with its thumbnail, which may only show its
+    /// middle.
+    pub fn file_image_size(&self, path: &Path) -> Option<[u32; 2]> {
+        self.previews.get(&Look::File(path.to_owned()))?.size
+    }
+
+    /// An image file as the details show it, read away from the UI thread. `None` if it can't
+    /// be, or if it is kept in the cloud: reading it would download it.
+    pub fn large_image(&self, path: PathBuf, cx: &App) -> Task<Option<LargeImage>> {
+        cx.background_executor().spawn(async move {
+            platform::is_on_disk(&path)
+                .then(|| LargeImage::of_file(&path))
+                .flatten()
+        })
     }
 
     /// The icon File Explorer shows for a file, as PNG, once [`Clips::read_files`] read it.
     pub fn file_icon(&self, path: &Path) -> Option<&Arc<[u8]>> {
-        self.previews.get(&Look::Icon(path.to_owned()))
+        let preview = self.previews.get(&Look::Icon(path.to_owned()))?;
+        Some(&preview.png)
     }
 
     /// Reads the thumbnails of the image files among `paths`, and the others' icons, not read
@@ -803,16 +821,16 @@ impl Clips {
         }
         cx.spawn(async move |this, cx| {
             for look in looks {
-                let (look, png) = cx
+                let (look, preview) = cx
                     .background_executor()
                     .spawn(async move {
-                        let png = look.thumbnail();
-                        (look, png)
+                        let preview = look.draw();
+                        (look, preview)
                     })
                     .await;
                 let updated = this.update(cx, |this, cx| {
-                    match png {
-                        Some(png) => this.previews.insert(look, png.into()),
+                    match preview {
+                        Some(preview) => this.previews.insert(look, preview),
                         None => this.previews.remove(&look),
                     };
                     this.show_previews();
@@ -941,6 +959,13 @@ fn files_there(clip: &Clip) -> Vec<PathBuf> {
         .collect()
 }
 
+/// A clip's preview, as drawn.
+struct Preview {
+    png: Arc<[u8]>,
+    /// An image file's width and height.
+    size: Option<[u32; 2]>,
+}
+
 /// What a clip's preview is drawn from.
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Look {
@@ -972,20 +997,30 @@ impl Look {
         }
     }
 
-    fn thumbnail(&self) -> Option<Vec<u8>> {
-        match self {
-            Self::File(path) => storage::file_thumbnail(path),
-            Self::Svg(code) => storage::svg_thumbnail(code),
-            Self::Icon(path) => platform::file_icon(path, FILE_ICON)
-                .and_then(|rgba| storage::app_icon(FILE_ICON, rgba)),
-        }
+    fn draw(&self) -> Option<Preview> {
+        let (png, size) = match self {
+            Self::File(path) => {
+                let (png, size) = storage::file_thumbnail(path)?;
+                (png, Some(size))
+            }
+            Self::Svg(code) => (storage::svg_thumbnail(code)?, None),
+            Self::Icon(path) => {
+                let rgba = platform::file_icon(path, FILE_ICON)?;
+                (storage::app_icon(FILE_ICON, rgba)?, None)
+            }
+        };
+        Some(Preview {
+            png: png.into(),
+            size,
+        })
     }
 }
 
 /// A clip's preview and its file's icon, those drawn.
-fn drawn(previews: &HashMap<Look, Arc<[u8]>>, clip: &Clip) -> [Option<Arc<[u8]>>; 2] {
+fn drawn(previews: &HashMap<Look, Preview>, clip: &Clip) -> [Option<Arc<[u8]>>; 2] {
     let look = Look::of(clip);
-    let png = look.as_ref().and_then(|look| previews.get(look).cloned());
+    let preview = look.as_ref().and_then(|look| previews.get(look));
+    let png = preview.map(|preview| preview.png.clone());
     match look {
         Some(Look::Icon(_)) => [None, png],
         _ => [png, None],

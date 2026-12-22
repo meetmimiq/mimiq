@@ -8,13 +8,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Context, Div, Hsla, Image, ImageFormat, InteractiveElement, IntoElement,
-    MouseButton, ObjectFit, ParentElement, SharedString, Stateful, StatefulInteractiveElement,
-    Styled, StyledImage, canvas, container_query, div, img, prelude::FluentBuilder, px, rgba,
+    AnyElement, App, Context, Div, Hsla, Image, ImageFormat, ImageSource, InteractiveElement,
+    IntoElement, MouseButton, ObjectFit, ParentElement, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, StyledImage, Window, canvas, container_query, div, img,
+    prelude::FluentBuilder, px, rgba,
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use state::{Clip, Clips, Color, Kind, LinkPage, Source};
+use state::{Clip, Clips, Color, Kind, LargeImage, LinkPage, Source};
 use ui::{ActiveTheme, IconName, icon};
 
 use super::excerpt::Excerpt;
@@ -51,6 +52,10 @@ const PREVIEW_PADDING: f32 = 10.;
 const LINK_GAP: f32 = 2.;
 /// The tallest a preview gets: past it, an image shrinks and a text scrolls in its box.
 const PREVIEW_MAX_HEIGHT: f32 = 220.;
+/// The tallest a file's image gets: with the file's name under it, as tall as the others.
+const FILE_IMAGE_MAX_HEIGHT: f32 = 181.;
+/// Over and under an image file smaller than its place.
+const SMALL_IMAGE_MARGIN: f32 = 24.;
 const SWATCH_HEIGHT: f32 = 96.;
 const INFO_ROW_HEIGHT: f32 = 30.;
 const INFO_PADDING: f32 = 10.;
@@ -94,6 +99,8 @@ pub struct Details {
     pub title: Option<String>,
     /// The files copied, as found on the disk when the details opened.
     pub files: Vec<CopiedFile>,
+    /// The only file copied, an image, larger than its thumbnail: once it is read.
+    file_image: Option<Arc<Image>>,
     pub measured: Rc<Measured>,
     /// The row's place in the list, or the card's, when it was opened: it shrinks back there if
     /// the clip is no longer shown.
@@ -174,6 +181,7 @@ impl Details {
             } else {
                 Vec::new()
             },
+            file_image: None,
             clip,
             measured: Rc::default(),
             from,
@@ -246,6 +254,18 @@ impl Details {
         }
     }
 
+    /// The only file copied, still there.
+    pub fn only_file(&self) -> Option<&Path> {
+        match self.files.as_slice() {
+            [file] if matches!(file.found, Found::File(_)) => Some(&file.path),
+            _ => None,
+        }
+    }
+
+    pub fn set_file_image(&mut self, image: LargeImage) {
+        self.file_image = Some(large_image(image));
+    }
+
     pub fn set_link_page(&mut self, page: LinkPage) {
         self.title = page.title;
         let looked_since = match self.link_image {
@@ -256,19 +276,21 @@ impl Details {
             Some(image) => LinkPreview::Found {
                 looked_since,
                 ratio: image.width as f32 / image.height.max(1) as f32,
-                image: Arc::new(Image::from_bytes(
-                    if image.png {
-                        ImageFormat::Png
-                    } else {
-                        ImageFormat::Jpeg
-                    },
-                    image.bytes,
-                )),
+                image: large_image(image),
                 found_at: Instant::now(),
             },
             None => LinkPreview::Missing,
         });
     }
+}
+
+fn large_image(image: LargeImage) -> Arc<Image> {
+    let format = if image.png {
+        ImageFormat::Png
+    } else {
+        ImageFormat::Jpeg
+    };
+    Arc::new(Image::from_bytes(format, image.bytes))
 }
 
 /// The list's opacity as the details grow over it.
@@ -585,35 +607,72 @@ fn growing_preview(
         .w(px(inside))
         .opacity(showing(grown))
         .child(text_contents(details, width, cx));
+    // From the tile's crop to the whole image, fit in its place, its corners this round.
+    let growing_image = |source: ImageSource, fit: ObjectFit, [top, bottom]: [f32; 2]| {
+        div()
+            .absolute()
+            .size_full()
+            .child(
+                img(source.clone())
+                    .absolute()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .rounded_t(px(top))
+                    .rounded_b(px(bottom))
+                    .opacity(1. - grown),
+            )
+            .child(
+                img(source)
+                    .absolute()
+                    .size_full()
+                    .object_fit(fit)
+                    .rounded_t(px(top))
+                    .rounded_b(px(bottom))
+                    .opacity(grown),
+            )
+            .children(
+                details
+                    .excerpt
+                    .as_ref()
+                    .filter(|_| origin.card)
+                    .and_then(|excerpt| panel::found_label(excerpt, &colors))
+                    .map(|label| label.opacity(fading(grown))),
+            )
+    };
     let frame = match clip.kind {
-        // From the tile's crop to the whole image.
-        Kind::Image => frame.when_some(image_source(details), |frame, source| {
+        Kind::Image => frame.children(
+            image_source(details)
+                .map(|source| growing_image(source.into(), ObjectFit::Contain, [inner; 2])),
+        ),
+        // The image takes the whole tile, then leaves its place to the file's name under it.
+        Kind::Files if let Some(image) = FileImage::of(details, cx) => {
+            let corners = image
+                .corners(inside)
+                .map(|corner| lerp(origin.tile_radius - BORDER, corner));
+            let under = height - 2. * BORDER - image.height(inside);
+            let frame_height = lerp(origin.tile[3], shown_height) - 2. * BORDER;
+            let hidden = (shown_top - top) * grown;
+            let image_height = frame_height + hidden - under * grown;
             frame
                 .child(
-                    img(source.clone())
+                    div()
                         .absolute()
-                        .size_full()
-                        .object_fit(ObjectFit::Cover)
-                        .rounded(px(inner))
-                        .opacity(1. - grown),
+                        .top(px(-hidden))
+                        .left_0()
+                        .right_0()
+                        .h(px(image_height))
+                        .child(growing_image(image.source, ObjectFit::ScaleDown, corners)),
                 )
                 .child(
-                    img(source)
+                    div()
                         .absolute()
-                        .size_full()
-                        .object_fit(ObjectFit::Contain)
-                        .rounded(px(inner))
-                        .opacity(grown),
+                        .top(px(image_height - hidden))
+                        .left_0()
+                        .w(px(inside))
+                        .opacity(showing(grown))
+                        .child(files(details, cx)),
                 )
-                .children(
-                    details
-                        .excerpt
-                        .as_ref()
-                        .filter(|_| origin.card)
-                        .and_then(|excerpt| panel::found_label(excerpt, &colors))
-                        .map(|label| label.opacity(fading(grown))),
-                )
-        }),
+        }
         Kind::Color => frame
             .when_some(Kind::color(&clip.content), |frame, hex| {
                 panel::swatch(frame, rgba(hex).into(), inner, &colors)
@@ -857,6 +916,22 @@ fn preview(
         Kind::Link => noting_inside(frame, details)
             .child(text_contents(details, width, cx))
             .into_any_element(),
+        Kind::Files if let Some(image) = FileImage::of(details, cx) => {
+            let inside = width - 2. * BORDER;
+            let height = image.height(inside);
+            let [top, bottom] = image.corners(inside);
+            noting_inside(frame, details)
+                .child(
+                    img(image.source)
+                        .w_full()
+                        .h(px(height))
+                        .object_fit(ObjectFit::ScaleDown)
+                        .rounded_t(px(top))
+                        .rounded_b(px(bottom)),
+                )
+                .child(files(details, cx))
+                .into_any_element()
+        }
         // At most so tall, the rest scrolling in the box.
         Kind::Text | Kind::Code | Kind::Files => {
             let scroll = text_scroll(Some(details), page_scrolled, cx);
@@ -927,6 +1002,57 @@ fn image_source(details: &Details) -> Option<Arc<Image>> {
         })
 }
 
+/// The only file copied when it is an image.
+struct FileImage {
+    source: ImageSource,
+    size: [f32; 2],
+}
+
+impl FileImage {
+    /// Its thumbnail until it is read.
+    fn of(details: &Details, cx: &App) -> Option<Self> {
+        let path = details.only_file()?;
+        let clips = Clips::global(cx);
+        let clips = clips.read(cx);
+        let thumbnail = panel::thumbnail_image(clips.file_image(path)?);
+        let source = match details.file_image.clone() {
+            // Read, it still takes a few frames to be decoded.
+            Some(image) => ImageSource::from(move |window: &mut Window, cx: &mut App| {
+                let decoded = image.clone().use_render_image(window, cx);
+                decoded
+                    .or_else(|| thumbnail.clone().use_render_image(window, cx))
+                    .map(Ok)
+            }),
+            None => thumbnail.into(),
+        };
+        Some(Self {
+            source,
+            size: clips.file_image_size(path)?.map(|side| side as f32),
+        })
+    }
+
+    /// How tall its place is in a preview `width` wide inside. A small image is not enlarged.
+    fn height(&self, width: f32) -> f32 {
+        let [own_width, own_height] = self.size;
+        (width * own_height / own_width)
+            .min(own_height + 2. * SMALL_IMAGE_MARGIN)
+            .min(FILE_IMAGE_MAX_HEIGHT)
+    }
+
+    /// How round its top and bottom corners are there, where they meet the preview's.
+    fn corners(&self, width: f32) -> [f32; 2] {
+        let [own_width, own_height] = self.size;
+        let height = self.height(width);
+        if own_width < width && own_height < height {
+            [0., 0.]
+        } else if width * own_height / own_width > height {
+            [IMAGE_RADIUS, IMAGE_RADIUS]
+        } else {
+            [IMAGE_RADIUS, 0.]
+        }
+    }
+}
+
 /// The text in a preview `width` wide. A link reads as its page's title, then itself, under
 /// the page's image.
 fn text_contents(details: &Details, width: f32, cx: &Context<Companion>) -> AnyElement {
@@ -966,12 +1092,13 @@ fn text_contents(details: &Details, width: f32, cx: &Context<Companion>) -> AnyE
 
 /// The files copied, a line each: its image or an icon, its name, and its size or what it is.
 /// Several, each has its folder under its name. Alone, its size and its folder are in the info
-/// below.
+/// below, and its image is over its name.
 fn files(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
     let colors = cx.theme().colors;
     let all = Kind::paths(&details.clip.content).count();
     let alone = all == 1;
     let more = all.saturating_sub(details.files.len());
+    let under_image = FileImage::of(details, cx).is_some();
     let clips = Clips::global(cx);
     let clips = clips.read(cx);
     let lines = details.files.iter().map(|file| {
@@ -998,37 +1125,39 @@ fn files(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
                     .text_color(colors.text_muted)
                     .child(path(folder, false))
             }));
+        let tile = div()
+            .flex_none()
+            .size(px(if alone { FILE_TILE } else { FILE_TILE_TALL }))
+            .flex()
+            .items_center()
+            .justify_center()
+            .map(|tile| {
+                if let Some(png) = clips.file_image(&file.path) {
+                    let radius = if alone {
+                        FILE_TILE_RADIUS
+                    } else {
+                        FILE_TILE_TALL_RADIUS
+                    };
+                    tile.child(panel::thumbnail(png, radius).size_full())
+                } else if let Some(png) = clips.file_icon(&file.path) {
+                    tile.child(
+                        img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
+                            .size_full()
+                            .object_fit(ObjectFit::Contain),
+                    )
+                } else {
+                    let size = if alone { FILE_ICON } else { FILE_ICON_TALL };
+                    tile.child(icon(glyph, colors.text_muted).size(px(size)))
+                }
+            });
         div()
             .flex()
             .items_center()
             .gap(px(GAP))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(if alone { FILE_TILE } else { FILE_TILE_TALL }))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .map(|tile| {
-                        if let Some(png) = clips.file_image(&file.path) {
-                            let radius = if alone {
-                                FILE_TILE_RADIUS
-                            } else {
-                                FILE_TILE_TALL_RADIUS
-                            };
-                            tile.child(panel::thumbnail(png, radius).size_full())
-                        } else if let Some(png) = clips.file_icon(&file.path) {
-                            tile.child(
-                                img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
-                                    .size_full()
-                                    .object_fit(ObjectFit::Contain),
-                            )
-                        } else {
-                            let size = if alone { FILE_ICON } else { FILE_ICON_TALL };
-                            tile.child(icon(glyph, colors.text_muted).size(px(size)))
-                        }
-                    }),
-            )
+            .when(under_image, |line| {
+                line.border_t_1().border_color(colors.tile_border)
+            })
+            .when(!under_image, |line| line.child(tile))
             .child(name)
             .children(what.map(|what| {
                 div()

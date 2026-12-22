@@ -53,6 +53,7 @@ use platform::{AppWindow, Overlay};
 use sound::{Sound, play, play_with};
 use state::{
     ClipId, Clips, ClipsEvent, ClipsView, CollectionId, Kind, Milestone, Settings, Source, Tab,
+    are_image_files,
 };
 use ui::{ActiveTheme, IconName, TextInput, TextInputEvent};
 
@@ -1376,6 +1377,25 @@ impl Companion {
             .detach();
         }
         let details = Details::new(clip, png, from, excerpt);
+        if let Some(path) = details
+            .only_file()
+            .filter(|_| are_image_files(&details.clip.content))
+        {
+            let read = self.clips.read(cx).large_image(path.to_owned(), cx);
+            cx.spawn(async move |this, cx| {
+                let Some(image) = read.await else {
+                    return;
+                };
+                let _ = this.update(cx, |this, _| {
+                    if let Some(details) = &mut this.details
+                        && details.clip.id == id
+                    {
+                        details.set_file_image(image);
+                    }
+                });
+            })
+            .detach();
+        }
         let files: Vec<_> = details.files.iter().map(|file| file.path.clone()).collect();
         self.clips
             .update(cx, |clips, cx| clips.read_files(files, cx));

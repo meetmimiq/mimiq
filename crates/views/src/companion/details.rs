@@ -1,5 +1,5 @@
 //! A clip's details: all of its content, larger, and what is known about it. Opened from the
-//! clip's menu, it grows out of the clip's row to fill the panel, and shrinks back into it.
+//! clip's menu, the clip's row unfolds into it, and it folds back into the row.
 
 use std::cell::Cell;
 use std::cmp::Reverse;
@@ -25,14 +25,15 @@ use super::panel::{
     self, BORDER, COG, FOOTER_HEIGHT, HEADER_INSET, ROW_TEXT_SIZE, SMALL_TEXT_SIZE,
 };
 use super::rig::Rig;
-use super::{COPIED_FOR, Companion, motion};
+use super::{COPIED_FOR, Companion, lerp, motion};
 
-/// The row is gone by the time it is this far grown.
-const ROW_GONE_AT: f32 = 0.35;
-/// The page shows from this far on.
-const PAGE_SHOWS_FROM: f32 = 0.25;
-/// Grown from here on: the preview takes over from the tile grown into it.
-const GROWN: f32 = 0.999;
+/// What the row shows is gone by the time it is this far unfolded.
+const ROW_GONE_AT: f32 = 0.3;
+/// How far below its place each thing on the page comes in from, and the preview's text.
+const ITEM_RISE: f32 = 14.;
+const WORDS_RISE: f32 = 8.;
+/// The back button waits for the box's top to be this close to the panel's, not to be cut by it.
+const BACK_ROOM: f32 = 10.;
 const INSET: f32 = 10.;
 const GAP: f32 = 10.;
 // The footer's pills.
@@ -513,11 +514,6 @@ fn large_image(image: LargeImage) -> Arc<Image> {
     Arc::new(Image::from_bytes(format, image.bytes))
 }
 
-/// The list's opacity as the details grow over it.
-pub fn list_opacity(rig: &Rig) -> f32 {
-    (1. - rig.page.value()).clamp(0., 1.)
-}
-
 /// Where the details grow from, in the panel's content: the clip's row or card, as `[left, top,
 /// width, height]`, and its tile or preview in it, from its corner.
 #[derive(Clone, Copy, Debug)]
@@ -530,8 +526,8 @@ pub struct Origin {
 }
 
 /// The details' page, in the panel's content `size`: a header like the list's, the content
-/// scrolling under it, and a footer if the clip has actions of its own. It grows out of the
-/// clip's `row`, or card, laid out as listed, from `origin`.
+/// scrolling under it, and a footer if the clip has actions of its own. The clip's `row`, or
+/// card, laid out as listed, unfolds into it from `origin`.
 pub fn render(
     details: &Details,
     rig: &Rig,
@@ -546,29 +542,35 @@ pub fn render(
     let id = clip.id;
     let closing = details.closing;
 
-    let grown = rig.page.value().clamp(0., 1.);
-    let morphing = grown < GROWN;
-    let lerp = |row: f32, page: f32| row + (page - row) * grown;
-    let [from_left, from_top, row_width, row_height] = origin.bounds;
-    let left = lerp(from_left, 0.);
+    let unfold = &rig.page;
+    let unfolded = unfold.unfolded();
+    let settled = unfold.is_settled();
+    let mut items = unfold.items();
+    let [left, top, box_width, box_height] = unfold.bounds(origin.bounds, size);
     let radius = lerp(
         f32::from(theme.metrics.row_radius),
         rig.geometry.panel_radius - BORDER,
+        unfolded,
     );
     // The row's highlight fades into the body.
     let highlight = Hsla {
-        a: colors.row_hover.a * (1. - grown),
+        a: colors.row_hover.a * (1. - unfolded),
         ..colors.row_hover
     };
 
     let corner_inset = corner_inset(theme);
     // Back to the list, a pill like the footer's, under the clip's kind.
+    let back_shown = items.next().unwrap_or(1.);
     let back = button(
         "details-back",
         IconName::ChevronLeft,
         label(details),
         closing,
         cx,
+    );
+    let back = coming_in(
+        back,
+        back_shown.min(1.) * (1. - top / BACK_ROOM).clamp(0., 1.),
     )
     .flex_none()
     .when(!closing, |back| {
@@ -607,7 +609,7 @@ pub fn render(
         .child(
             div()
                 .relative()
-                .when(morphing, |preview| preview.opacity(0.))
+                .when(!settled, |preview| preview.opacity(0.))
                 .child(measure({
                     let measured = measured.clone();
                     move |height| measured.preview.set(height)
@@ -621,8 +623,8 @@ pub fn render(
                     cx,
                 )),
         )
-        .children(notations(details, cx))
-        .child(info(details, cx));
+        .children(notations(details, &mut items, cx))
+        .child(info(details, &mut items, cx));
     let body =
         div()
             .id("details-body")
@@ -663,8 +665,9 @@ pub fn render(
         } else {
             (extra.icon(), extra.label())
         };
-        button(id_name, glyph, label, closing, cx)
-            .opacity(details.extra_shown(extra))
+        let shown = items.next().unwrap_or(1.);
+        coming_in(button(id_name, glyph, label, closing, cx), shown)
+            .opacity(shown.clamp(0., 1.) * details.extra_shown(extra))
             .when(!closing, |button| {
                 button.on_click(cx.listener(move |this, _, _, cx| this.run_extra(id, extra, cx)))
             })
@@ -680,14 +683,13 @@ pub fn render(
         .gap(px(BUTTONS_GAP))
         .children(extras);
 
-    // Laid out at its full size, it hangs from the growing box's top, which only reveals it.
+    // It stands still in the panel: the box's edges uncover it as they part.
     let page = div()
         .absolute()
-        .top_0()
+        .top(px(-top))
         .left(px(-left))
         .w(px(size[0]))
         .h(px(size[1]))
-        .opacity(showing(grown))
         .flex()
         .flex_col()
         .text_color(colors.text)
@@ -704,16 +706,17 @@ pub fn render(
             ))
         });
 
-    div()
+    let in_box = || {
+        div()
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .w(px(box_width))
+            .h(px(box_height))
+            .overflow_hidden()
+    };
+    let unfolding = in_box()
         .id("details")
-        .absolute()
-        .left(px(left))
-        .top(px(lerp(from_top, 0.)))
-        .w(px(lerp(row_width, size[0])))
-        .h(px(lerp(row_height, size[1])))
-        // Off the pixel grid, it glides to rest instead of sitting on its last pixel.
-        .pixel_snap(false)
-        .overflow_hidden()
         .rounded(px(radius))
         .bg(colors.body.blend(highlight))
         // In the list's place, it takes the mouse from it until it goes back.
@@ -723,17 +726,54 @@ pub fn render(
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         })
-        .child(page)
-        .when(morphing, |growing| {
-            growing.child(growing_preview(details, rig, origin, left, size, cx))
-        })
-        .child(
-            row.absolute()
-                .top_0()
-                .left(px(from_left - left))
+        .child(page);
+
+    let place = preview_place(details, rig, size, cx);
+    let [from_left, from_top, row_width, row_height] = origin.bounds;
+    let [tile_left, tile_top, tile_width, tile_height] = origin.tile;
+    let tile = [
+        from_left + tile_left,
+        from_top + tile_top,
+        tile_width,
+        tile_height,
+    ];
+    let grown = unfold.preview(tile, place.bounds);
+    let row_shown = fading(unfolded);
+    let row = (row_shown > 0.).then(|| {
+        let [grown_left, grown_top, grown_width, grown_height] = grown;
+        // A card's line stays under its growing preview. A row's text keeps to its tile's right,
+        // which pushes it out.
+        let row = if origin.card {
+            row.left(px(grown_left - tile_left - left))
+                .w(px(row_width + grown_width - tile_width))
+                .h(px(row_height + grown_height - tile_height))
+        } else {
+            row.left(px(grown_left + grown_width - tile_left - tile_width - left))
                 .w(px(row_width))
-                .opacity(fading(grown)),
+        };
+        in_box().child(
+            row.absolute()
+                .top(px(grown_top - tile_top - top))
+                .opacity(row_shown),
         )
+    });
+    div()
+        .absolute()
+        .inset_0()
+        // Off the pixel grid, it glides to rest instead of sitting on its last pixel.
+        .pixel_snap(false)
+        .child(unfolding)
+        .when(!settled, |page| {
+            page.child(growing_preview(details, rig, origin, &place, grown, cx))
+        })
+        .children(row)
+}
+
+/// `item` of the page, come in this far: it rises to its place as it fades in.
+fn coming_in<E: Styled>(item: E, shown: f32) -> E {
+    item.relative()
+        .top(px((1. - shown) * ITEM_RISE))
+        .opacity(shown.clamp(0., 1.))
 }
 
 /// Notes the height its parent is laid out at.
@@ -759,41 +799,56 @@ fn noting_inside(frame: Div, details: &Details) -> Div {
     )
 }
 
-/// How far the page shows, `grown` this far.
-fn showing(grown: f32) -> f32 {
-    ((grown - PAGE_SHOWS_FROM) / (1. - PAGE_SHOWS_FROM)).clamp(0., 1.)
-}
-
-/// How far the row still shows, `grown` this far.
+/// How far what the row shows still does, grown this far.
 fn fading(grown: f32) -> f32 {
     (1. - grown / ROW_GONE_AT).clamp(0., 1.)
 }
 
-/// The row's tile, or the card's preview, growing into the preview from `origin`, in the box
-/// growing out of it whose page is `left` of it. The preview's height comes from the last
-/// layout, its place as far as the body shows it.
+/// Where the preview is on the page, as far as the body shows it.
+struct PreviewPlace {
+    /// In the panel's content, as `[left, top, width, height]`.
+    bounds: [f32; 4],
+    /// How much of its top is scrolled out of sight.
+    hidden: f32,
+}
+
+/// Its height comes from the last layout.
+fn preview_place(details: &Details, rig: &Rig, size: [f32; 2], cx: &App) -> PreviewPlace {
+    let header = header_height(cx.theme());
+    let top = header - rig.details_scroll.value();
+    let bottom = (top + details.measured.preview.get()).min(size[1] - footer_height(details));
+    let shown_top = top.max(header);
+    PreviewPlace {
+        bounds: [
+            INSET,
+            shown_top,
+            size[0] - 2. * INSET,
+            (bottom - shown_top).max(0.),
+        ],
+        hidden: shown_top - top,
+    }
+}
+
+/// The row's tile, or the card's preview, on its way from `origin` to the preview's `place`,
+/// `bounds` so far.
 fn growing_preview(
     details: &Details,
     rig: &Rig,
     origin: Origin,
-    left: f32,
-    size: [f32; 2],
+    place: &PreviewPlace,
+    bounds: [f32; 4],
     cx: &Context<Companion>,
 ) -> impl IntoElement {
-    let grown = rig.page.value().clamp(0., 1.);
-    let (scrolled, text_scrolled) = (rig.details_scroll.value(), rig.text_scroll.value());
+    let widened = rig.page.widened();
+    let grown = rig.page.grown().max(0.);
+    let words = rig.page.words();
     let theme = cx.theme();
     let colors = theme.colors;
     let clip = &details.clip;
-    let lerp = |tile: f32, preview: f32| tile + (preview - tile) * grown;
 
-    let header = header_height(theme);
-    let width = size[0] - 2. * INSET;
-    let top = header - scrolled;
-    let height = details.measured.preview.get();
-    let shown_top = top.max(header);
-    let shown_height = ((top + height).min(size[1] - footer_height(details)) - shown_top).max(0.);
-    let radius = lerp(origin.tile_radius, PREVIEW_RADIUS);
+    let width = place.bounds[2];
+    let rounded = |tile: f32, preview: f32| lerp(tile, preview, rig.page.unfolded());
+    let radius = rounded(origin.tile_radius, PREVIEW_RADIUS);
     let inner = radius - BORDER;
     // As wide as the preview's text, which wraps there: a border is not quite `BORDER` wide
     // on the device's pixels, and a line that just fits would wrap a word earlier.
@@ -813,14 +868,16 @@ fn growing_preview(
         .left_0()
         .w(px(origin.tile[2] - 2. * BORDER))
         .h(px(origin.tile[3] - 2. * BORDER))
-        .opacity(fading(grown))
+        .opacity(fading(widened))
         .child(panel::card_content(clip, details.excerpt.as_deref(), theme));
     let growing_text = div()
         .absolute()
-        .top(px(top - shown_top - text_scrolled))
+        .top(px((1. - words) * WORDS_RISE
+            - place.hidden
+            - rig.text_scroll.value()))
         .left_0()
         .w(px(inside))
-        .opacity(showing(grown))
+        .opacity(words)
         .child(text_contents(details, width, cx));
     // From the tile's crop to the whole image, fit in its place, its corners this round.
     let growing_image = |source: ImageSource, fit: ObjectFit, [top, bottom]: [f32; 2]| {
@@ -834,7 +891,7 @@ fn growing_preview(
                     .object_fit(ObjectFit::Cover)
                     .rounded_t(px(top))
                     .rounded_b(px(bottom))
-                    .opacity(1. - grown),
+                    .opacity(1. - widened),
             )
             .child(
                 img(source)
@@ -843,7 +900,7 @@ fn growing_preview(
                     .object_fit(fit)
                     .rounded_t(px(top))
                     .rounded_b(px(bottom))
-                    .opacity(grown),
+                    .opacity(widened),
             )
             .children(
                 details
@@ -851,7 +908,7 @@ fn growing_preview(
                     .as_ref()
                     .filter(|_| origin.card)
                     .and_then(|excerpt| panel::found_label(excerpt, &colors))
-                    .map(|label| label.opacity(fading(grown))),
+                    .map(|label| label.opacity(fading(widened))),
             )
     };
     let frame = match clip.kind {
@@ -859,9 +916,9 @@ fn growing_preview(
         Kind::Image | Kind::Files if let Some(image) = PreviewImage::of(details, cx) => {
             let corners = image
                 .corners(inside)
-                .map(|corner| lerp(origin.tile_radius - BORDER, corner));
-            let image_height = lerp(origin.tile[3] - 2. * BORDER, image.height(inside));
-            let hidden = (shown_top - top) * grown;
+                .map(|corner| rounded(origin.tile_radius - BORDER, corner));
+            let image_height = lerp(origin.tile[3] - 2. * BORDER, image.height(inside), grown);
+            let hidden = place.hidden * grown;
             frame
                 .child(
                     div()
@@ -878,7 +935,7 @@ fn growing_preview(
                         .top(px(image_height - hidden))
                         .left_0()
                         .w(px(inside))
-                        .opacity(showing(grown))
+                        .opacity(words)
                         .children(under_image(details, rig.read_text.value(), cx)),
                 )
         }
@@ -898,17 +955,17 @@ fn growing_preview(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .opacity(fading(grown))
+                    .opacity(fading(widened))
                     .children(panel::tile_glyph(clip, &colors)),
             )
             .child(growing_text),
     };
     div()
         .absolute()
-        .left(px(lerp(origin.bounds[0] + origin.tile[0], INSET) - left))
-        .top(px(lerp(origin.tile[1], shown_top)))
-        .w(px(lerp(origin.tile[2], width)))
-        .h(px(lerp(origin.tile[3], shown_height)))
+        .left(px(bounds[0]))
+        .top(px(bounds[1]))
+        .w(px(bounds[2]))
+        .h(px(bounds[3]))
         .child(frame)
 }
 
@@ -1017,8 +1074,13 @@ fn just_copied(details: &Details, notation: usize) -> bool {
         .is_some_and(|(copied, at)| copied == notation && at.elapsed() < COPIED_FOR)
 }
 
-/// A color in each notation, a line each, copied with a click.
-fn notations(details: &Details, cx: &Context<Companion>) -> Option<impl IntoElement> {
+/// A color in each notation, a line each, copied with a click. The next of the page's `items`
+/// to come in are the box, then its lines.
+fn notations(
+    details: &Details,
+    items: &mut impl Iterator<Item = f32>,
+    cx: &Context<Companion>,
+) -> Option<impl IntoElement> {
     let clip = &details.clip;
     let color = Color::parse(&clip.content).filter(|_| clip.kind == Kind::Color)?;
     let colors = cx.theme().colors;
@@ -1027,7 +1089,7 @@ fn notations(details: &Details, cx: &Context<Companion>) -> Option<impl IntoElem
     let last = notations.len() - 1;
     let inner_radius = px(PREVIEW_RADIUS - BORDER);
     Some(
-        div()
+        coming_in(div(), items.next().unwrap_or(1.))
             .rounded(px(PREVIEW_RADIUS))
             .border_1()
             .border_color(colors.tile_border)
@@ -1039,7 +1101,7 @@ fn notations(details: &Details, cx: &Context<Companion>) -> Option<impl IntoElem
                     .map(move |(i, (label, notation))| {
                         let copied = just_copied(details, i);
                         let shown = notation.clone();
-                        div()
+                        coming_in(div(), items.next().unwrap_or(1.))
                             .id(("notation", i))
                             .group(NOTATION)
                             .h(px(INFO_ROW_HEIGHT))
@@ -1188,19 +1250,18 @@ fn preview_frame(colors: &ui::Colors) -> Div {
         .overflow_hidden()
 }
 
-/// An image clip's full image, or its thumbnail until it is read.
-fn image_source(details: &Details) -> Option<Arc<Image>> {
-    details
-        .image
-        .as_ref()
-        .map(|(image, _)| image.clone())
-        .or_else(|| {
-            details
-                .clip
-                .image
-                .as_ref()
-                .map(|image| panel::thumbnail_image(&image.thumbnail))
-        })
+/// An image, or its thumbnail until it is there: read, it still takes a few frames to be
+/// decoded.
+fn image_source(image: Option<Arc<Image>>, thumbnail: Arc<Image>) -> ImageSource {
+    let Some(image) = image else {
+        return thumbnail.into();
+    };
+    ImageSource::from(move |window: &mut Window, cx: &mut App| {
+        let decoded = image.clone().use_render_image(window, cx);
+        decoded
+            .or_else(|| thumbnail.clone().use_render_image(window, cx))
+            .map(Ok)
+    })
 }
 
 /// The image a preview shows: an image clip's, or a file copied.
@@ -1218,8 +1279,9 @@ impl PreviewImage {
             return Self::of_file(file, cx);
         }
         let image = details.clip.image.as_ref()?;
+        let full = details.image.as_ref().map(|(full, _)| full.clone());
         Some(Self {
-            source: image_source(details)?.into(),
+            source: image_source(full, panel::thumbnail_image(&image.thumbnail)),
             size: [image.width, image.height].map(|side| side.max(1) as f32),
             fit: ObjectFit::Contain,
             over_line: details.read_text().is_some(),
@@ -1229,20 +1291,9 @@ impl PreviewImage {
     fn of_file(file: &CopiedFile, cx: &App) -> Option<Self> {
         let clips = Clips::global(cx);
         let clips = clips.read(cx);
-        // Its thumbnail until it is read.
         let thumbnail = panel::thumbnail_image(clips.file_image(&file.path)?);
-        let source = match file.image.clone() {
-            // Read, it still takes a few frames to be decoded.
-            Some(image) => ImageSource::from(move |window: &mut Window, cx: &mut App| {
-                let decoded = image.clone().use_render_image(window, cx);
-                decoded
-                    .or_else(|| thumbnail.clone().use_render_image(window, cx))
-                    .map(Ok)
-            }),
-            None => thumbnail.into(),
-        };
         Some(Self {
-            source,
+            source: image_source(file.image.clone(), thumbnail),
             size: clips.file_image_size(&file.path)?.map(|side| side as f32),
             // An icon's file is often small: enlarged, it would be a blur.
             fit: ObjectFit::ScaleDown,
@@ -1678,8 +1729,13 @@ fn text_frame() -> Div {
     div().p(px(PREVIEW_PADDING)).text_size(px(ROW_TEXT_SIZE))
 }
 
-/// What is known about the clip, a line each.
-fn info(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
+/// What is known about the clip, a line each. The next of the page's `items` to come in are the
+/// box, then its lines.
+fn info(
+    details: &Details,
+    items: &mut impl Iterator<Item = f32>,
+    cx: &Context<Companion>,
+) -> impl IntoElement {
     let colors = cx.theme().colors;
     let clip = &details.clip;
     // A click on the app shows only the clips copied from there.
@@ -1809,13 +1865,13 @@ fn info(details: &Details, cx: &Context<Companion>) -> impl IntoElement {
         }
     }
     let count = lines.len();
-    div()
+    coming_in(div(), items.next().unwrap_or(1.))
         .rounded(px(PREVIEW_RADIUS))
         .border_1()
         .border_color(colors.tile_border)
         .text_size(px(SMALL_TEXT_SIZE))
         .children(lines.into_iter().enumerate().map(|(i, (label, value))| {
-            div()
+            coming_in(div(), items.next().unwrap_or(1.))
                 .h(px(INFO_ROW_HEIGHT))
                 .px(px(INFO_PADDING))
                 .flex()

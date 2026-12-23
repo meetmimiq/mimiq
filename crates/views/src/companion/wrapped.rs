@@ -265,7 +265,7 @@ impl Companion {
         }
         self.close_menu();
         self.details = None;
-        self.rig.page.jump(0.);
+        self.rig.page.reset();
         let wrapped = self.clips.update(cx, |clips, cx| clips.wrapped(cx));
         let pictures = Pictures::new(&wrapped, self.clips.read(cx));
         let mut scene = Scene::new(&self.rig, &wrapped, cx.theme().colors.body);

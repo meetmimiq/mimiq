@@ -37,6 +37,7 @@ mod stack;
 pub(crate) mod stage;
 mod throw;
 mod timeline;
+mod unfold;
 mod wrapped;
 mod wrapped_card;
 mod wrapped_scene;
@@ -169,7 +170,7 @@ const PAGE_EYE_KICK: f32 = -3.;
 const PAGE_GLANCE_MS: f32 = 380.;
 const PAGE_BLINK_MS: f32 = 220.;
 const PAGE_BLINK_STAGGER_MS: f32 = 40.;
-/// The list is back in place: the details are let go.
+/// The list is back in place: the show is let go.
 const PAGE_GONE: f32 = 0.01;
 // A clip dropped in a collection: the eyes pop.
 const DROP_EYE_KICK: f32 = 3.;
@@ -563,7 +564,7 @@ impl Companion {
         self.menu = None;
         self.menu_leaving = None;
         self.details = None;
-        self.rig.page.jump(0.);
+        self.rig.page.reset();
         self.wrapped = None;
         self.rig.wrapped.jump(0.);
         self.clips.update(cx, |clips, cx| clips.show_history(cx));
@@ -1415,12 +1416,19 @@ impl Companion {
         self.rig.text_scroll.jump(scrolled[0]);
         self.rig.details_scroll.jump(scrolled[1]);
         let alone = details.files.len() == 1;
-        self.details = Some(details);
+        // Another clip's, still folding back, leave their place at once.
+        if self
+            .details
+            .replace(details)
+            .is_some_and(|other| other.clip.id != id)
+        {
+            self.rig.page.fold();
+        }
         if let Some(i) = if alone { Some(0) } else { found_row } {
             self.read_file_image(i, cx);
         }
         self.rig.hover.clear();
-        self.rig.page.to(1.);
+        self.rig.page.open();
         self.turn_page(self.look_at_row(from), Sound::Expand);
     }
 
@@ -1497,7 +1505,7 @@ impl Companion {
         {
             details.closing = true;
             let from = details.from;
-            self.rig.page.to(0.);
+            self.rig.page.close();
             self.turn_page(self.look_at_row(from), Sound::Collapse);
         }
     }
@@ -2627,10 +2635,10 @@ impl Render for Companion {
         if self
             .details
             .as_ref()
-            .is_some_and(|details| details.closing && self.rig.page.value() < PAGE_GONE)
+            .is_some_and(|details| details.closing && self.rig.page.is_folded())
         {
             self.details = None;
-            self.rig.page.jump(0.);
+            self.rig.page.fold();
         }
         if self
             .wrapped
@@ -2663,8 +2671,7 @@ impl Render for Companion {
         let look = [self.rig.look[0].value(), self.rig.look[1].value()];
         let mut offsets = link::offsets(&self.rig, look);
         // On a clip's details, the eyes rise level with the back button, in the corner.
-        let rise = (rig::PANEL_EYE_TOP - self.rig.geometry.panel_radius)
-            * self.rig.page.value().clamp(0., 1.);
+        let rise = (rig::PANEL_EYE_TOP - self.rig.geometry.panel_radius) * self.rig.page.turned();
         for offset in &mut offsets {
             offset[1] -= rise;
         }

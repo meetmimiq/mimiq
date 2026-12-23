@@ -24,6 +24,7 @@ use super::layout::{Layout, SECTION_PITCH};
 use super::menu::{self, Menu, Target};
 use super::motion;
 use super::rig::{ClosedTab, Reveal, Rig};
+use super::unfold::Parting;
 use super::wrapped::{self, Show};
 use super::{Companion, TAB_BLUR, TAB_SLIDE};
 
@@ -401,6 +402,22 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
     let column_pitch = column_pitch(width);
     let card_width = column_pitch - CARD_GAP;
     let item_height = layout.item_height();
+    let size = [width - 2. * BORDER, height - 2. * BORDER];
+
+    // The details unfold out of their clip's row, or where it was if it is no longer shown, and
+    // the rest of the list parts around them.
+    let unfolding = details.map(|details| {
+        let row = clips.iter().position(|clip| clip.id == details.clip.id);
+        let [left, top] = details.from;
+        let (at, place) = row.map_or(([left, top], [left, top + scroll]), |i| {
+            let place = layout.spot(i, column_pitch);
+            (spot(rig, layout, i, column_pitch), place)
+        });
+        (details, origin(layout.view, at, rig.geometry.panel), place)
+    });
+    let parting = unfolding.map_or_else(Parting::default, |(_, from, place)| {
+        rig.page.parting(place, from.bounds, size)
+    });
     // There every clip is a favorite, and the trash takes it out of the Favorites.
     let in_favorites = tab == Tab::Collection(CollectionId::FAVORITES);
     let rows = clips
@@ -413,6 +430,8 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         })
         .map(|(i, clip, reveal, left, top)| {
             let id = clip.id;
+            let [aside, away] = parting.push(layout.spot(i, column_pitch));
+            let (left, top) = (left + aside, top + away);
             let dragged = DraggedClip {
                 id,
                 name: name(clip).into(),
@@ -521,13 +540,14 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
             reveal.offset.value()
         };
         let top = section.top + offset - scroll;
+        let [_, away] = parting.push([0., section.top]);
         (top < list_height && top + SECTION_PITCH > 0.).then(|| {
             div()
                 .opacity(opacity(reveal))
                 .absolute()
                 .left_0()
                 .right_0()
-                .top(px(top))
+                .top(px(top + away))
                 .h(px(SECTION_PITCH))
                 .px_2()
                 .flex()
@@ -543,7 +563,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
     let search = div()
         .opacity(opacity(&rig.header))
         .absolute()
-        .top(px(SEARCH_TOP + rig.header.offset.value()))
+        .top(px(SEARCH_TOP + rig.header.offset.value() - parting.up))
         .left(px(SEARCH_LEFT))
         .right(px(SEARCH_RIGHT))
         .h(px(SEARCH_HEIGHT))
@@ -664,6 +684,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
             arranging: arranging_tabs,
             slots: tab_slots,
         },
+        parting.up,
         naming,
         cx,
     );
@@ -700,7 +721,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         .absolute()
         .left_0()
         .right_0()
-        .bottom(px(-rig.footer.offset.value()))
+        .bottom(px(-rig.footer.offset.value() - parting.down))
         .h(px(FOOTER_HEIGHT))
         .px(px(cog_inset))
         .pb(px(cog_inset))
@@ -757,13 +778,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                 ),
         );
 
-    // The details grow out of their clip's row, or where it was if it is no longer shown.
-    let details = details.map(|details| {
-        let at = clips
-            .iter()
-            .position(|clip| clip.id == details.clip.id)
-            .map_or(details.from, |i| spot(rig, layout, i, column_pitch));
-        let from = origin(layout.view, at, rig.geometry.panel);
+    let details = unfolding.map(|(details, from, _)| {
         let item = Item {
             clip: &details.clip,
             excerpt: details.excerpt.as_deref(),
@@ -780,86 +795,108 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
     });
     let slide = rig.tab_slide.value();
     let slide_blur = TAB_BLUR * (slide.abs() / TAB_SLIDE).min(1.);
+    let list = div()
+        .id("clips")
+        .absolute()
+        .top(px(parting.up))
+        .left(px(LIST_INSET))
+        .right(px(LIST_INSET))
+        .h(px(list_height))
+        .on_drag_move(
+            cx.listener(|this, event: &DragMoveEvent<DraggedClip>, _, cx| {
+                let at = event.event.position;
+                let over = [
+                    f32::from(at.x - event.bounds.left()),
+                    f32::from(at.y - event.bounds.top()),
+                ];
+                let clip = event.drag(cx).id;
+                this.sort_over(clip, over, event.bounds.contains(&at), cx);
+            }),
+        )
+        .on_drop(cx.listener(|this, _: &DraggedClip, _, cx| this.drop_sorted(cx)))
+        .on_scroll(cx.listener(|this, event, _, cx| scroll_wheel(this, Scrolled::List, event, cx)))
+        .children(sections)
+        .children(leaving)
+        .children(rows)
+        .when(clips.is_empty(), |list| {
+            list.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .p(px(EMPTY_INSET))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(EMPTY_GAP))
+                    .child(
+                        div()
+                            .size(px(EMPTY_TILE))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(EMPTY_TILE_RADIUS))
+                            .bg(colors.tile)
+                            .border_1()
+                            .border_color(colors.tile_border)
+                            .child(icon(empty_icon, colors.text_muted).size(px(EMPTY_ICON))),
+                    )
+                    .child(
+                        div()
+                            .max_w(px(EMPTY_TEXT_WIDTH))
+                            .text_center()
+                            .text_size(px(ROW_TEXT_SIZE))
+                            .text_color(colors.text_muted)
+                            .child(empty),
+                    ),
+            )
+        });
+    // They are gone by the time they reach the panel's edges, past its rounded corners.
+    let fades = {
+        let [top, bottom] = edge_fades(
+            [scroll, max_scroll(height, layout.height()) - scroll],
+            [
+                opacity(&rig.rows[0]) * ((LIST_TOP - parting.up) / EDGE_FADE).clamp(0., 1.),
+                opacity(&rig.rows[ANIMATED_ROWS - 1])
+                    * ((FOOTER_HEIGHT - parting.down) / EDGE_FADE).clamp(0., 1.),
+            ],
+            colors.body,
+        );
+        // Off the pixel grid as the panel opens, the list's clip and its fades round apart: past
+        // its edges, clipped, they leave no line of rows uncovered.
+        [top.top(px(-EDGE_BLEED)), bottom.bottom(px(-EDGE_BLEED))]
+    };
     let list_page = div()
         .absolute()
         .inset_0()
-        .opacity(details::list_opacity(rig) * wrapped::list_opacity(rig))
+        .opacity(rig.page.list_opacity() * wrapped::list_opacity(rig))
+        // As it parts, it stops at the panel's edges, and glides off the pixel grid as the box does.
+        .when(details.is_some(), |list| {
+            list.overflow_hidden().pixel_snap(false)
+        })
         .child(search)
         .child(chips)
         .child(
+            // As wide as the panel: cards go out by its sides.
             div()
                 .absolute()
-                .top(px(LIST_TOP))
-                .left(px(LIST_INSET + slide))
-                .right(px(LIST_INSET - slide))
+                .top(px(LIST_TOP - parting.up))
+                .bottom(px(FOOTER_HEIGHT - parting.down))
+                .left(px(slide))
+                .right(px(-slide))
                 .opacity(rig.tab_fade.value().clamp(0., 1.))
                 .when(slide_blur > 0.2, |list| list.blur(px(slide_blur)))
-                .bottom(px(FOOTER_HEIGHT))
-                .id("clips")
                 .overflow_hidden()
-                .on_drag_move(
-                    cx.listener(|this, event: &DragMoveEvent<DraggedClip>, _, cx| {
-                        let at = event.event.position;
-                        let over = [
-                            f32::from(at.x - event.bounds.left()),
-                            f32::from(at.y - event.bounds.top()),
-                        ];
-                        let clip = event.drag(cx).id;
-                        this.sort_over(clip, over, event.bounds.contains(&at), cx);
-                    }),
-                )
-                .on_drop(cx.listener(|this, _: &DraggedClip, _, cx| this.drop_sorted(cx)))
-                .on_scroll(
-                    cx.listener(|this, event, _, cx| scroll_wheel(this, Scrolled::List, event, cx)),
-                )
-                .children(sections)
-                .children(leaving)
-                .children(rows)
-                .children({
-                    let [top, bottom] = edge_fades(
-                        [scroll, max_scroll(height, layout.height()) - scroll],
-                        [&rig.rows[0], &rig.rows[ANIMATED_ROWS - 1]].map(opacity),
-                        colors.body,
-                    );
-                    // Off the pixel grid as the panel opens, the list's clip and its fades
-                    // round apart: past its edges, clipped, they leave no line of rows uncovered.
-                    [top.top(px(-EDGE_BLEED)), bottom.bottom(px(-EDGE_BLEED))]
-                })
-                .when(clips.is_empty(), |list| {
-                    list.child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .p(px(EMPTY_INSET))
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(EMPTY_GAP))
-                            .child(
-                                div()
-                                    .size(px(EMPTY_TILE))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(EMPTY_TILE_RADIUS))
-                                    .bg(colors.tile)
-                                    .border_1()
-                                    .border_color(colors.tile_border)
-                                    .child(
-                                        icon(empty_icon, colors.text_muted).size(px(EMPTY_ICON)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .max_w(px(EMPTY_TEXT_WIDTH))
-                                    .text_center()
-                                    .text_size(px(ROW_TEXT_SIZE))
-                                    .text_color(colors.text_muted)
-                                    .child(empty),
-                            ),
-                    )
-                }),
+                .child(list)
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(px(LIST_INSET))
+                        .right(px(LIST_INSET))
+                        .children(fades),
+                ),
         )
         .children(scrollbar(
             Scrolled::List,
@@ -870,7 +907,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         ))
         .child(footer);
 
-    let size = [width - 2. * BORDER, height - 2. * BORDER];
     div()
         .absolute()
         .right(px(BORDER))
@@ -1100,7 +1136,7 @@ fn row(
 
 /// A clip's card in the grid, laid out, without its place in the list nor what it does: its
 /// content shown large, over where it comes from. `filter` as a row's. Without `preview`, its
-/// preview's place is left empty.
+/// preview's place is left empty, as tall as the card makes room for.
 fn card(
     item: Item,
     preview: bool,
@@ -1118,9 +1154,15 @@ fn card(
         .child(
             div()
                 .relative()
-                .flex_none()
-                .h(px(CARD_PREVIEW_HEIGHT))
-                .when(preview, |slot| slot.child(card_preview(item, theme)))
+                .map(|slot| {
+                    if preview {
+                        slot.flex_none()
+                            .h(px(CARD_PREVIEW_HEIGHT))
+                            .child(card_preview(item, theme))
+                    } else {
+                        slot.flex_1()
+                    }
+                })
                 .children(badges(item, &colors).map(|badge| {
                     badge
                         .absolute()
@@ -1855,12 +1897,13 @@ struct Tabs<'a> {
 
 /// The tabs under the search field: Favorites, History, then each other collection, in the
 /// order they are dragged in; a collection takes the clips and files dropped on it, and the +
-/// at the end makes a new one.
+/// at the end makes a new one. They are pushed this far `up`.
 fn chips(
     rig: &Rig,
     tab: Tab,
     collections: &[Collection],
     tabs: Tabs,
+    up: f32,
     naming: Option<Naming>,
     cx: &Context<Companion>,
 ) -> impl IntoElement {
@@ -2093,7 +2136,9 @@ fn chips(
     div()
         .opacity(opacity(&rig.search))
         .absolute()
-        .top(px(CHIPS_TOP - PLUS_ONE_ROOM + rig.search.offset.value()))
+        .top(px(
+            CHIPS_TOP - PLUS_ONE_ROOM + rig.search.offset.value() - up
+        ))
         .left(px(CHIPS_INSET))
         .right(px(CHIPS_INSET))
         .h(px(CHIP_HEIGHT + PLUS_ONE_ROOM + SWELL_ROOM))

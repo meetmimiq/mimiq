@@ -12,6 +12,7 @@ use super::eye::Eye;
 use super::mimic::Tint;
 use super::outfit::Wardrobe;
 use super::stack::Pile;
+use super::unfold::Unfold;
 use super::{lerp, motion};
 
 // The eyes in the 200-unit design of the compact companion.
@@ -415,8 +416,8 @@ pub struct Rig {
     /// The list's sideways offset, in pixels, as it slides in from the side of the tab shown.
     pub tab_slide: Spring,
     pub tab_fade: Spring,
-    /// From 0 (the clip list) to 1 (a clip's details): the clip's row grows into them.
-    pub page: Spring,
+    /// A clip's row unfolding into its details, over the clip list.
+    pub page: Unfold,
     /// How far a clip's details are scrolled down, in pixels.
     pub details_scroll: Spring,
     /// How far the text of a clip's details is scrolled down in its box, in pixels.
@@ -489,7 +490,7 @@ impl Rig {
             tabs_offset: spring(0., motion::GLIDE),
             tab_slide: spring(0., motion::SLIDE),
             tab_fade: spring(1., motion::SLIDE),
-            page: spring(0., motion::SLIDE),
+            page: Unfold::new(),
             details_scroll: spring(0., motion::GLIDE),
             text_scroll: spring(0., motion::GLIDE),
             text_scrollbar: spring(0., motion::QUICK),
@@ -588,6 +589,7 @@ impl Rig {
         self.leaving.step();
         self.hatching.step(dt);
         self.closing.step();
+        self.page.step(dt);
         self.for_each_spring(&mut |spring| {
             spring.step(dt);
         });
@@ -613,7 +615,6 @@ impl Rig {
             &mut self.tabs_offset,
             &mut self.tab_slide,
             &mut self.tab_fade,
-            &mut self.page,
             &mut self.details_scroll,
             &mut self.text_scroll,
             &mut self.text_scrollbar,

@@ -128,7 +128,7 @@ impl Voice {
 
     pub fn wave(&self, cx: &App) -> Div {
         let theme = cx.theme();
-        let (track, on) = (theme.colors.ink_track, theme.colors.knob);
+        let (track, on) = (theme.colors.control_track, theme.colors.knob);
         let volume = self.volume.value().clamp(0., 1.);
         let loud = QUIET + (1. - QUIET) * volume;
         let bars: Vec<_> = self
@@ -146,7 +146,7 @@ impl Voice {
             .w(px(WIDTH))
             .h(theme.metrics.control)
             .rounded_full()
-            .bg(theme.colors.ink)
+            .bg(theme.colors.control)
             .child(
                 canvas(
                     |_, _, _| (),

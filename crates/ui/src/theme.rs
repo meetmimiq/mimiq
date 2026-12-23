@@ -41,17 +41,14 @@ pub struct Colors {
     /// The right click's menu: the bubble's color, opaque.
     pub menu: Hsla,
     pub scrollbar: Hsla,
-    /// A button of the year in review, and the main one.
+    /// A button of the year in review or of the settings, and the main one.
     pub control: Hsla,
     pub control_hover: Hsla,
     pub control_on: Hsla,
     pub control_on_text: Hsla,
-    /// What is written on the settings' colors, and the controls there.
-    pub ink: Hsla,
-    pub ink_hover: Hsla,
     /// An option left, and what is past the volume.
-    pub ink_text: Hsla,
-    pub ink_track: Hsla,
+    pub control_text: Hsla,
+    pub control_track: Hsla,
     /// The option chosen, and the volume.
     pub knob: Hsla,
     pub danger: Hsla,
@@ -137,14 +134,12 @@ impl Theme {
                 control_hover: white(0.12),
                 control_on: rgb(0xececef).into(),
                 control_on_text: rgb(0x0a0a0a).into(),
-                ink: rgb(0x0a0a0a).into(),
-                ink_hover: rgb(0x242428).into(),
-                ink_text: rgb(0xa3a3ad).into(),
-                ink_track: rgb(0x4a4a52).into(),
+                control_text: rgb(0xa3a3ad).into(),
+                control_track: rgb(0x4a4a52).into(),
                 knob: white(1.),
                 danger: rgb(0xf87171).into(),
                 danger_background: hsla(0., 0.9, 0.6, 0.12),
-                caption_hover: hsla(0., 0., 0., 0.1),
+                caption_hover: white(0.08),
                 close_hover: rgb(0xc42b1c).into(),
                 close_hover_text: white(1.),
             },

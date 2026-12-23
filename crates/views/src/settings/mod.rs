@@ -1,5 +1,5 @@
 //! The settings window: a regular window, opened from the panel's cog or the tray icon. Each
-//! setting is a poster, a color with a giant word that says what is chosen, and Mimiq acts it out.
+//! setting is a poster, a giant word that says what is chosen, lit by Mimiq, who acts it out.
 
 mod poster;
 mod sheet;
@@ -60,7 +60,10 @@ const DECK_TOP: f32 = 452.;
 const DECK_GAP: f32 = 8.;
 const NOTE_TOP: f32 = 509.;
 const NOTE_SIZE: f32 = 12.;
-const NOTE_OPACITY: f32 = 0.66;
+const NOTE_OPACITY: f32 = 0.5;
+
+/// Between two posters, Mimiq's eyes are shut for this long, in seconds.
+const DARK_FOR: f32 = 0.12;
 
 /// Mimiq sings a note higher every 10%.
 const VOLUME_NOTES: f32 = 10.;
@@ -122,8 +125,10 @@ pub struct SettingsWindow {
     clips: Entity<Clips>,
     voice: Voice,
     poster: Poster,
-    /// The current poster's, over those it hasn't covered yet.
-    sheets: Vec<Sheet>,
+    /// Where the current poster's word is about to come from, below at 1 and above at -1, and in
+    /// how long.
+    arriving: Option<(f32, f32)>,
+    sheet: Sheet,
     stage: Stage,
     /// Where the list's two eyes are, in items, and how much each item makes room for them.
     marker: Spring,
@@ -174,7 +179,8 @@ impl SettingsWindow {
             clips,
             voice: Voice::new(),
             poster,
-            sheets: vec![Sheet::spread(poster)],
+            arriving: None,
+            sheet: Sheet::new(poster),
             stage,
             marker: Spring::new(poster.index() as f32, motion::SLIDE),
             shifts: Poster::ALL.map(|other| Spring::new(f32::from(other == poster), motion::POP)),
@@ -191,19 +197,32 @@ impl SettingsWindow {
         self.stop_recording(cx);
         self.confirm_clear = None;
         self.confirm_period = None;
+        let from = if poster.index() > self.poster.index() {
+            1.
+        } else {
+            -1.
+        };
         self.poster = poster;
-        self.sheets.push(Sheet::over(poster));
+        self.arriving = Some((from, DARK_FOR));
+        self.sheet.leave(-from, poster);
+        self.stage.shut();
         self.marker.to(poster.index() as f32);
         for (shift, other) in self.shifts.iter_mut().zip(Poster::ALL) {
             shift.to(f32::from(other == poster));
         }
-        if poster == Poster::Voice {
-            self.voice.pour();
-        }
-        self.stage.enter(poster.color());
-        self.act(cx);
         play_note(Sound::Poster, poster.note());
         cx.notify();
+    }
+
+    /// Mimiq opens its eyes: the light is back, and the poster's word comes in it.
+    fn arrive(&mut self, from: f32, cx: &App) {
+        if self.poster == Poster::Voice {
+            self.voice.pour();
+        }
+        self.sheet.enter(self.poster, self.word(cx), from);
+        self.stage.shine(self.poster.color());
+        self.act(cx);
+        self.stage.watch(from);
     }
 
     /// Mimiq acts out what is chosen on the poster.
@@ -550,14 +569,14 @@ impl SettingsWindow {
     }
 
     fn list(&self, cx: &mut Context<Self>) -> Div {
-        let ink = cx.theme().colors.ink;
+        let text = cx.theme().colors.text;
         let eyes = [0., MARKER_EYE + MARKER_GAP].map(|x| {
             div()
                 .absolute()
                 .left(px(x))
                 .size(px(MARKER_EYE))
                 .rounded_full()
-                .bg(ink)
+                .bg(text)
         });
         let marker = div()
             .absolute()
@@ -579,10 +598,10 @@ impl SettingsWindow {
                     .h(px(LIST_ITEM))
                     .pl(px(LIST_SHIFT * shift.value()))
                     .when(!shift.is_at_rest(), |item| item.pixel_snap(false))
-                    .text_color(ink.opacity(if current { 1. } else { LIST_FAINT }))
+                    .text_color(text.opacity(if current { 1. } else { LIST_FAINT }))
                     .when(!current, |item| {
                         item.cursor_pointer()
-                            .hover(|item| item.text_color(ink.opacity(LIST_HOVER)))
+                            .hover(|item| item.text_color(text.opacity(LIST_HOVER)))
                     })
                     .on_hover(cx.listener(move |this, hovered: &bool, _, _| {
                         if *hovered && poster != this.poster {
@@ -609,18 +628,15 @@ impl SettingsWindow {
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(MAX_FRAME);
         self.last_frame = now;
-        let word = self.word(cx);
-        // The numbers go by under the finger, they don't stand up one after the other.
-        let at_once = self.poster == Poster::Voice;
-        if let Some(sheet) = self.sheets.last_mut() {
-            sheet.say(word, at_once);
+        match self.arriving.take() {
+            Some((from, dark_for)) if dark_for > dt => {
+                self.arriving = Some((from, dark_for - dt));
+            }
+            Some((from, _)) => self.arrive(from, cx),
+            // The numbers go by under the finger, they don't stand up one after the other.
+            None => self.sheet.say(self.word(cx), self.poster == Poster::Voice),
         }
-        for sheet in &mut self.sheets {
-            sheet.step(dt);
-        }
-        if let Some(covering) = self.sheets.iter().rposition(Sheet::covers) {
-            self.sheets.drain(..covering);
-        }
+        self.sheet.step(dt);
         self.marker.step(dt);
         for shift in &mut self.shifts {
             shift.step(dt);
@@ -670,20 +686,16 @@ impl Render for SettingsWindow {
             .justify_center()
             .text_size(px(NOTE_SIZE))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(theme.colors.ink.opacity(NOTE_OPACITY))
+            .text_color(theme.colors.text.opacity(NOTE_OPACITY))
             .child(self.note(cx));
 
         div()
             .size_full()
             .overflow_hidden()
-            .bg(self.poster.color())
+            .bg(theme.colors.body)
             .font_family(theme.font_family)
-            .text_color(theme.colors.ink)
-            .children(
-                self.sheets
-                    .iter()
-                    .map(|sheet| sheet.draw(&self.voice, window, cx)),
-            )
+            .text_color(theme.colors.text)
+            .child(self.sheet.draw(self.stage.light(), &self.voice, window, cx))
             .when(self.poster == Poster::Voice, |poster| {
                 poster.child(number).child(self.follow_hand(cx))
             })
@@ -751,7 +763,7 @@ fn title_bar(cx: &App) -> impl IntoElement {
             WindowControlArea::Min,
             MINIMIZE_GLYPH,
             colors.caption_hover,
-            colors.ink,
+            colors.text,
         ))
         .child(caption(
             "close",

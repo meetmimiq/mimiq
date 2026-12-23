@@ -1,4 +1,4 @@
-//! The settings' controls, black pills: a choice among a few and a button.
+//! The settings' controls, pills: a choice among a few and a button.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -75,7 +75,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
         .h(cx.theme().metrics.control)
         .p(px(INSET))
         .rounded_full()
-        .bg(colors.ink)
+        .bg(colors.control)
         .child(inner.with_spring(
             "pill",
             SpringAnimation::new(motion::SLIDE).to(chosen.unwrap_or_default() as f32),
@@ -111,7 +111,8 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                             .text_size(px(TEXT))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(
-                                AnimationPhase(covered).interpolate(colors.ink_text, colors.ink),
+                                AnimationPhase(covered)
+                                    .interpolate(colors.control_text, colors.control_on_text),
                             )
                             .when(is_chosen && !pill, |segment| segment.bg(colors.knob))
                             .when(!is_chosen, |segment| {
@@ -157,8 +158,8 @@ pub fn button(
         .text_size(px(TEXT))
         .font_weight(FontWeight::MEDIUM)
         .text_color(colors.knob)
-        .bg(colors.ink)
-        .hover(move |button| button.bg(colors.ink_hover))
+        .bg(colors.control)
+        .hover(move |button| button.bg(colors.control_hover))
         .on_click(move |_, window, cx| on_click(window, cx))
         .child(label.into())
 }

@@ -2,7 +2,7 @@
 
 use std::f32::consts::TAU;
 
-use gpui::{App, Div, Hsla, Pixels, Point, canvas, div, prelude::*, px};
+use gpui::{App, Div, Hsla, Pixels, Point, SpringConfig, canvas, div, prelude::*, px};
 use jiff::Zoned;
 use sound::{Sound, play};
 use state::{Style, Wear};
@@ -20,9 +20,17 @@ use super::{BREATH_PERIOD, FOLLOW_FOR, SLEEP_BREATH_PERIOD, link, motion};
 
 pub const SIDE: f32 = 178.;
 const GAZE_RANGE: f32 = 340.;
-/// Its halo is the poster's color, a little lighter.
+/// Its halo is the poster's color, a little lighter. This much of it is left in the dark.
 const HALO: f32 = 0.46;
 const HALO_LIGHTER: f32 = 0.25;
+const HALO_LEFT: f32 = 0.4;
+const LIGHT_OUT: SpringConfig = motion::spring(1000., 64.);
+const LIGHT_ON: SpringConfig = motion::spring(230., 20.);
+/// It looks where a word comes from, then at the word, then where it wants.
+const LOOKS_FOR: f32 = 0.9;
+const LOOKS_AT: f32 = -0.7;
+const LOOKS_AT_IT_AT: f32 = 150.;
+const SEEN_AT: f32 = 480.;
 const WIDE_EYES: f32 = 1.16;
 // How far the eyes move away from each other, in the 200-unit design: wide, for them not to
 // touch, and as the two halves of a ∞, for them to overlap a little.
@@ -53,6 +61,15 @@ const GULP_FOR: f32 = 140.;
 const RELIEVED_AT: f32 = 1000.;
 const PROUD_FOR: f32 = 900.;
 
+/// What it sheds around it.
+#[derive(Clone, Copy)]
+pub struct Light {
+    pub center: [f32; 2],
+    pub color: Hsla,
+    /// From 0 in the dark to 1, and a little past it as it comes back.
+    pub power: f32,
+}
+
 pub struct Stage {
     rig: Rig,
     timeline: Timeline,
@@ -63,9 +80,8 @@ pub struct Stage {
     outfit: Option<Outfit>,
     cursor: Point<Pixels>,
     cursor_moved_at: f32,
-    /// The light it stands in: what it was, what it is, and how far it changed.
-    light: [Hsla; 2],
-    lit: Spring,
+    color: Hsla,
+    power: Spring,
     /// How loud it sings, while it does.
     singing: Option<f32>,
     beat_in: f32,
@@ -76,7 +92,7 @@ pub struct Stage {
 
 impl Stage {
     /// Its feet are at `feet`.
-    pub fn new(feet: [f32; 2], metrics: &Metrics, style: Style, wear: Wear, light: Hsla) -> Self {
+    pub fn new(feet: [f32; 2], metrics: &Metrics, style: Style, wear: Wear, color: Hsla) -> Self {
         let geometry = Geometry::new(&Metrics {
             companion: px(SIDE),
             ..*metrics
@@ -90,8 +106,8 @@ impl Stage {
             outfit: None,
             cursor: Point::default(),
             cursor_moved_at: f32::NEG_INFINITY,
-            light: [light; 2],
-            lit: Spring::new(1., motion::SLIDE),
+            color,
+            power: Spring::new(1., LIGHT_ON),
             singing: None,
             beat_in: 0.,
             on_beat: false,
@@ -118,6 +134,7 @@ impl Stage {
         self.rig.look_toward(toward, [0., 0.]);
         if let Some(double) = self.idle.blink(now)
             && !self.timeline.busy()
+            && !self.dark()
             && self.singing.is_none()
             && !self.rig.eyes.iter().any(Eye::is_sign)
         {
@@ -140,8 +157,11 @@ impl Stage {
         let period = BREATH_PERIOD + (SLEEP_BREATH_PERIOD - BREATH_PERIOD) * sleep;
         self.breath = (self.breath + dt * TAU / period) % TAU;
         self.timeline.advance(dt, &mut self.rig);
+        if self.dark() {
+            self.close_eyes();
+        }
         self.rig.step(dt);
-        self.lit.step(dt);
+        self.power.step(dt);
         let y = &self.rig.body.y;
         if y.target() <= 0. && y.value() <= 0. {
             self.under = false;
@@ -162,19 +182,52 @@ impl Stage {
         }
     }
 
-    /// Hops into another poster, in its light.
-    pub fn enter(&mut self, light: Hsla) {
-        self.light = [self.light(), light];
-        self.lit.jump(0.);
-        self.lit.to(1.);
+    /// Shuts its eyes, and its light goes out.
+    pub fn shut(&mut self) {
         self.settle();
         self.rig.body.y.to_with(0., motion::BODY);
-        self.hop(HOP);
+        self.power.to_with(0., LIGHT_OUT);
+        self.close_eyes();
     }
 
-    fn light(&self) -> Hsla {
-        let [before, now] = self.light;
-        before.blend(now.opacity(self.lit.value().clamp(0., 1.)))
+    /// From `shut` to `shine`. Its eyes stay shut: a blink or a sign on its way out would open them.
+    fn dark(&self) -> bool {
+        self.power.target() == 0.
+    }
+
+    fn close_eyes(&mut self) {
+        for eye in &mut self.rig.eyes {
+            if !eye.rests_as(EyeShape::Lens) {
+                eye.blink.to_with(BLINK_SHUT, motion::BLINK);
+            }
+        }
+    }
+
+    /// Its light comes back in another color. Whatever it does next opens its eyes.
+    pub fn shine(&mut self, color: Hsla) {
+        self.color = color;
+        self.power.jump(0.);
+        self.power.to_with(1., LIGHT_ON);
+    }
+
+    /// Follows a word to its place, from below if `from` is 1, from above if it is -1.
+    pub fn watch(&mut self, from: f32) {
+        self.rig.look_override = Some([0., LOOKS_FOR * from]);
+        self.timeline.cue(LOOKS_AT_IT_AT, |rig| {
+            rig.look_override = Some([0., LOOKS_AT]);
+        });
+        self.timeline.cue(SEEN_AT, |rig| rig.look_override = None);
+    }
+
+    /// It comes from the middle of its body.
+    pub fn light(&self) -> Light {
+        let [right, bottom] = self.anchor;
+        let y = self.rig.body.y.value();
+        Light {
+            center: [right - SIDE / 2., bottom - SIDE / 2. + y],
+            color: self.color,
+            power: self.power.value().max(0.),
+        }
     }
 
     /// Back to itself, whatever it was doing.
@@ -354,10 +407,11 @@ impl Stage {
     /// Cut by the floor as it goes through.
     pub fn body(&self, cx: &App) -> Div {
         let look = [0, 1].map(|axis| self.rig.look[axis].value());
-        let light = self.light();
-        let halo = light
+        let lit = HALO_LEFT + (1. - HALO_LEFT) * self.power.value().clamp(0., 1.);
+        let halo = self
+            .color
             .blend(gpui::white().opacity(HALO_LIGHTER))
-            .opacity(HALO);
+            .opacity(HALO * lit);
         let figure = Figure::new(
             &self.rig,
             Pose::new(&self.rig, self.anchor, self.breath.sin()),
@@ -424,8 +478,8 @@ mod tests {
 
     fn stage() -> Stage {
         let metrics = ui::Theme::dark().metrics;
-        let light = gpui::red();
-        Stage::new([452., 412.], &metrics, Style::Solid, Wear::Nothing, light)
+        let color = gpui::red();
+        Stage::new([452., 412.], &metrics, Style::Solid, Wear::Nothing, color)
     }
 
     fn play_on(stage: &mut Stage, seconds: f32) {
@@ -458,14 +512,37 @@ mod tests {
             for seconds in [0.03, 0.12, 2.] {
                 act(&mut stage);
                 play_on(&mut stage, seconds);
-                stage.enter(gpui::blue());
+                stage.shut();
+                play_on(&mut stage, 0.12);
+                assert!(stage.rig.eyes.iter().all(|eye| eye.blink.value() < 0.2));
+                stage.shine(gpui::blue());
+                stage.wear(Wear::Nothing);
+                stage.watch(1.);
                 play_on(&mut stage, 1.5);
+                assert!(stage.rig.look_override.is_none());
+                assert!((stage.light().power - 1.).abs() < 0.01);
                 assert_eq!(looks(&stage), [Some(EyeShape::Circle); 2]);
                 assert!(stage.rig.eyes.iter().all(|eye| eye.blink.target() > 0.));
                 assert!(stage.rig.body.y.value().abs() < 1. && !stage.under);
                 let homes = stage.rig.geometry.eyes;
                 assert!((0..2).all(|i| stage.rig.eyes[i].x.target() == homes[i][0]));
             }
+        }
+    }
+
+    #[test]
+    fn its_feet_stay_on_the_ground_from_a_poster_to_another() {
+        let mut stage = stage();
+        stage.shut();
+        for frame in 0..60 {
+            if frame == 7 {
+                assert!(stage.light().power < 0.15);
+                stage.shine(gpui::blue());
+                stage.remember(true);
+                stage.watch(-1.);
+            }
+            stage.advance(Point::default(), FRAME);
+            assert_eq!(stage.rig.body.y.value(), 0.);
         }
     }
 

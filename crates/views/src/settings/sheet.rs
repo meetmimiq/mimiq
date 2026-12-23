@@ -1,24 +1,34 @@
-//! A poster's sheet of color, which spreads from Mimiq's feet over the one before, and the giant
-//! word on it.
+//! What is behind Mimiq, in the light of its halo: the giant word of a poster, which leaves in the
+//! dark for the next one to come, and the floor.
 
 use gpui::{
-    App, Bounds, ContentMask, Div, Font, FontWeight, Hsla, LetterSpacing, Pixels, ShapedLine,
-    SharedString, SpringConfig, TextAlign, TextRun, Window, canvas, div, font, point, prelude::*,
-    px, white,
+    App, Bounds, BoxShadow, ContentMask, Div, Font, FontWeight, Hsla, LetterSpacing, Pixels,
+    ShapedLine, SharedString, SpringConfig, TextAlign, TextRun, Window, canvas, div, font, point,
+    prelude::*, px, white,
 };
 use ui::{ActiveTheme, Spring};
 
 use super::FEET;
 use super::poster::Poster;
 use super::voice::{Surface, Voice};
+use crate::companion::stage::Light;
 
-/// The color spreads from here, until its radius is `SPREAD`. It covers the window from `COVERED`.
-const FROM: [f32; 2] = [FEET[0], 330.];
-const SPREAD: f32 = 640.;
-const COVERED: f32 = 565.;
-const SPREADING: SpringConfig = SpringConfig::new(70., 16., 1.);
-/// The floor is the same color, in the shade.
-const FLOOR_SHADE: f32 = 0.13;
+const FLOOR_LIGHTER: f32 = 0.05;
+const FLOOR_FADES: SpringConfig = SpringConfig::new(200., 30., 1.);
+
+// The light around Mimiq: past `LIT`, it is lost over `GLOW_BLUR`. `REACH` is past
+// the window's corners, wherever Mimiq is.
+const REACH: f32 = 640.;
+const GLOW: f32 = 0.72;
+const LIT: f32 = 110.;
+const GLOW_BLUR: f32 = 100.;
+// The word is in its color up to about `CLEAR`, then goes into the shade.
+const SHADE: f32 = 0.86;
+const CLEAR: f32 = 190.;
+const SHADE_BLUR: f32 = 60.;
+/// How wide the light is as it goes out, and how much sooner than it the words are back.
+const NARROWED: f32 = 0.35;
+const SHOWN_SOONER: f32 = 1.6;
 
 // The word: as big as it fits in its width, its capitals down to a line unless they are too tall.
 const WORD_LEFT: f32 = 164.;
@@ -26,7 +36,9 @@ pub const WORD_SIZE: f32 = 400.;
 const WORD_WIDTH: f32 = 510.;
 pub const WORD_TOP: f32 = 50.;
 const WORD_BASELINE: f32 = 250.;
-const WORD_LIGHTER: f32 = 0.34;
+const WORD_LIGHTER: f32 = 0.12;
+/// How much of its color a number has where the volume doesn't fill it.
+const EMPTY: f32 = 0.3;
 const TIGHT: f32 = -0.045;
 /// Left on both sides of the word, in ems: some letters go past their own width, and what is out
 /// of its box is cropped while it stands up.
@@ -37,70 +49,90 @@ const ASCENT: f32 = 1.;
 pub const CAPITALS: f32 = 0.709;
 /// How many shades smooth the surface of what fills it, the last one being opaque.
 const SHADES: usize = 4;
-// It stands up from behind.
+// Another option's stands up from behind.
 const RISING: SpringConfig = SpringConfig::new(300., 21., 1.);
 const RISES_BY: f32 = 70.;
 const RISES_FROM: f32 = 0.86;
+// Another poster's comes in as the last one goes out, the way the list goes.
+const ARRIVING: SpringConfig = SpringConfig::new(170., 21., 1.);
+const ARRIVES_FROM: f32 = 130.;
+const LEAVES_BY: f32 = 170.;
+const LEAVES_IN: f32 = 0.15;
 
 pub struct Sheet {
-    pub poster: Poster,
-    radius: Spring,
-    word: SharedString,
-    risen: Spring,
+    /// The current one last, over those that leave.
+    words: Vec<Word>,
+    floor: Spring,
 }
 
 impl Sheet {
-    /// Already all over the window.
-    pub fn spread(poster: Poster) -> Self {
+    pub fn new(poster: Poster) -> Self {
         Self {
-            radius: Spring::new(SPREAD, SPREADING),
-            ..Self::over(poster)
+            words: vec![Word::new(poster, SharedString::default(), 0.)],
+            floor: Spring::new(floor(poster), FLOOR_FADES),
         }
     }
 
-    /// Spreads over the one before.
-    pub fn over(poster: Poster) -> Self {
-        let mut radius = Spring::new(0., SPREADING);
-        radius.to(SPREAD);
-        Self {
-            poster,
-            radius,
-            word: SharedString::default(),
-            risen: Spring::new(0., RISING),
+    /// Its words go up if `toward` is -1, down if it is 1, to leave room for `next`.
+    pub fn leave(&mut self, toward: f32, next: Poster) {
+        for word in &mut self.words {
+            word.leaving.get_or_insert((toward, 0.));
         }
+        self.floor.to(floor(next));
     }
 
-    pub fn covers(&self) -> bool {
-        self.radius.value() >= COVERED
+    /// The word of `poster` comes from below if `from` is 1, from above if it is -1.
+    pub fn enter(&mut self, poster: Poster, word: SharedString, from: f32) {
+        self.words
+            .push(Word::new(poster, word, from * ARRIVES_FROM));
     }
 
-    /// `word` stands up, or takes the place of the last one if it is `at_once`.
-    pub fn say(&mut self, word: SharedString, at_once: bool) {
-        if word == self.word {
+    /// `text` stands up, or takes the place of the last one if it is `at_once`.
+    pub fn say(&mut self, text: SharedString, at_once: bool) {
+        let Some(word) = self.words.last_mut().filter(|word| word.text != text) else {
             return;
-        }
-        let in_place = at_once && !self.word.is_empty();
-        self.word = word;
-        self.risen.jump(f32::from(in_place));
-        self.risen.to(1.);
+        };
+        let in_place = at_once && !word.text.is_empty();
+        word.text = text;
+        word.risen.jump(f32::from(in_place));
+        word.risen.to(1.);
     }
 
     pub fn step(&mut self, dt: f32) {
-        self.radius.step(dt);
-        self.risen.step(dt);
+        self.floor.step(dt);
+        for word in &mut self.words {
+            word.step(dt);
+        }
+        self.words.retain(|word| !word.is_gone());
     }
 
-    pub fn draw(&self, voice: &Voice, window: &Window, cx: &App) -> Div {
+    pub fn draw(&self, light: Light, voice: &Voice, window: &Window, cx: &App) -> Div {
         let theme = cx.theme();
         let size = theme.metrics.settings_window;
-        let color = self.poster.color();
-        let sheet = div()
+        let body = theme.colors.body;
+        let Light {
+            center,
+            color,
+            power,
+        } = light;
+        let wide = NARROWED + (1. - NARROWED) * power;
+        // The words are back before the glow is.
+        let shown = (power * SHOWN_SOONER).min(1.);
+        let glow = around(center, LIT * wide, GLOW_BLUR * wide, body);
+        let shade = around(center, CLEAR * wide, SHADE_BLUR, body.opacity(SHADE));
+        let floor = self.floor.value().clamp(0., 1.);
+        div()
             .absolute()
+            .left_0()
+            .top_0()
             .w(size.width)
             .h(size.height)
-            .bg(color)
-            .child(self.draw_word(voice, window, cx))
-            .when(self.poster.has_floor(), |sheet| {
+            .bg(body)
+            .child(glow.bg(color.opacity((GLOW * power).min(1.))))
+            .children(self.words.iter().map(|word| word.draw(voice, window, cx)))
+            .child(shade.bg(body.opacity(1. - shown)))
+            .when(floor > 0., |sheet| {
+                let color = body.blend(white().opacity(FLOOR_LIGHTER));
                 sheet.child(
                     div()
                         .absolute()
@@ -108,30 +140,66 @@ impl Sheet {
                         .right_0()
                         .top(px(FEET[1]))
                         .bottom_0()
-                        .bg(color.blend(theme.colors.ink.opacity(FLOOR_SHADE))),
+                        .bg(color.opacity(floor)),
                 )
-            });
-        if self.covers() {
-            return sheet.left_0().top_0();
+            })
+    }
+}
+
+fn floor(poster: Poster) -> f32 {
+    f32::from(poster.has_floor())
+}
+
+struct Word {
+    poster: Poster,
+    text: SharedString,
+    risen: Spring,
+    /// How far from its place it still is.
+    away: Spring,
+    /// Which way it goes, and for how long it has.
+    leaving: Option<(f32, f32)>,
+}
+
+impl Word {
+    fn new(poster: Poster, text: SharedString, away: f32) -> Self {
+        let mut away = Spring::new(away, ARRIVING);
+        away.to(0.);
+        Self {
+            poster,
+            text,
+            risen: Spring::new(1., RISING),
+            away,
+            leaving: None,
         }
-        let radius = self.radius.value();
-        if radius < 1. {
-            return div();
-        }
-        let [left, top] = FROM.map(|at| at - radius);
-        div()
-            .absolute()
-            .left(px(left))
-            .top(px(top))
-            .size(px(2. * radius))
-            .rounded(px(radius))
-            .overflow_hidden()
-            .clip_corners()
-            .child(sheet.left(px(-left)).top(px(-top)))
     }
 
-    fn draw_word(&self, voice: &Voice, window: &Window, cx: &App) -> Div {
-        let tight = tightness(&self.word);
+    fn step(&mut self, dt: f32) {
+        self.risen.step(dt);
+        self.away.step(dt);
+        if let Some((_, since)) = &mut self.leaving {
+            *since += dt;
+        }
+    }
+
+    fn is_gone(&self) -> bool {
+        self.leaving.is_some_and(|(_, since)| since >= LEAVES_IN)
+    }
+
+    /// How much it shows and how far from its place it is, while it moves.
+    fn moving(&self) -> Option<(f32, f32)> {
+        if self.risen.is_at_rest() && self.away.is_at_rest() && self.leaving.is_none() {
+            return None;
+        }
+        let risen = self.risen.value();
+        let (toward, since) = self.leaving.unwrap_or_default();
+        // It speeds up on its way out.
+        let gone = (since / LEAVES_IN).min(1.).powi(2);
+        let y = (1. - risen) * RISES_BY + self.away.value() + toward * gone * LEAVES_BY;
+        Some((risen.clamp(0., 1.) * (1. - gone), y))
+    }
+
+    fn draw(&self, voice: &Voice, window: &Window, cx: &App) -> Div {
+        let tight = tightness(&self.text);
         let shape = |word: &str, size: f32, color: Hsla| -> ShapedLine {
             let run = TextRun {
                 len: word.len(),
@@ -151,18 +219,22 @@ impl Sheet {
         };
         // Up to the end of the last letter, which is brought closer too, to nothing.
         let width = |line: &ShapedLine, size: f32| f32::from(line.width()) - tight * size;
-        let color = self.poster.color().blend(white().opacity(WORD_LIGHTER));
+        let full = self.poster.color().blend(white().opacity(WORD_LIGHTER));
+        let color = match self.poster == Poster::Voice && is_number(&self.text) {
+            true => cx.theme().colors.body.blend(full.opacity(EMPTY)),
+            false => full,
+        };
         // Numbers are as wide as their digits are many, for them not to change size as they go by.
-        let sample = self.word.replace(|c: char| c.is_ascii_digit(), "0");
+        let sample = self.text.replace(|c: char| c.is_ascii_digit(), "0");
         let size = word_size(width(&shape(&sample, WORD_SIZE, color), WORD_SIZE));
-        let word = shape(&self.word, size, color);
+        let word = shape(&self.text, size, color);
         let surface = (self.poster == Poster::Voice)
             .then(|| voice.surface())
             .flatten();
-        let pieces: Vec<Piece> = cuts(&self.word)
+        let pieces: Vec<Piece> = cuts(&self.text)
             .windows(2)
             .map(|cut| {
-                let text = &self.word[cut[0]..cut[1]];
+                let text = &self.text[cut[0]..cut[1]];
                 let [from, to] = [cut[0], cut[1]].map(|at| f32::from(word.x_for_index(at)));
                 Piece {
                     from,
@@ -170,7 +242,7 @@ impl Sheet {
                     word: shape(text, size, color),
                     shades: std::array::from_fn(|i| {
                         let opacity = (i + 1) as f32 / SHADES as f32;
-                        shape(text, size, cx.theme().colors.knob.opacity(opacity))
+                        shape(text, size, full.opacity(opacity))
                     }),
                 }
             })
@@ -199,9 +271,9 @@ impl Sheet {
                     .flex_none()
                     .w(px(width(&word, size) + 2. * ROOM * size))
                     .h(height)
-                    .when(!self.risen.is_at_rest(), |word| {
-                        word.opacity(risen.clamp(0., 1.))
-                            .layer_translate(point(px(0.), px((1. - risen) * RISES_BY)))
+                    .when_some(self.moving(), |word, (opacity, y)| {
+                        word.opacity(opacity)
+                            .layer_translate(point(px(0.), px(y)))
                             .layer_scale(RISES_FROM + (1. - RISES_FROM) * risen)
                     })
                     .child(
@@ -255,6 +327,22 @@ impl Sheet {
     }
 }
 
+/// A disc as far as `REACH` around `center`, covered with `color` but for a hole, `clear` wide and
+/// blurred.
+fn around([x, y]: [f32; 2], clear: f32, blur: f32, color: Hsla) -> Div {
+    let cover = BoxShadow::new(px(0.), px(0.), color)
+        .spread_radius(px(REACH - clear))
+        .blur_radius(px(blur))
+        .inset();
+    div()
+        .absolute()
+        .left(px(x - REACH))
+        .top(px(y - REACH))
+        .size(px(2. * REACH))
+        .rounded(px(REACH))
+        .shadow(vec![cover])
+}
+
 /// A part of the word that is drawn on its own, always on a whole pixel.
 struct Piece {
     /// Along the word, without its room.
@@ -268,11 +356,15 @@ struct Piece {
 /// Where `word` is cut in pieces. A number is cut in digits: letters this big take a while to draw,
 /// and again at each fraction of a pixel, so each digit is drawn once as the numbers go by.
 fn cuts(word: &str) -> Vec<usize> {
-    if word.bytes().all(|byte| byte.is_ascii_digit()) {
+    if is_number(word) {
         (0..=word.len()).collect()
     } else {
         vec![0, word.len()]
     }
+}
+
+fn is_number(word: &str) -> bool {
+    word.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// Where a word in `bounds`, `size` big, shows filled up to `surface`: rectangles on the display's
@@ -345,21 +437,57 @@ fn word_top(size: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use state::{Style, Wear};
+
     use super::*;
+    use crate::companion::stage::Stage;
 
     #[test]
-    fn it_covers_every_corner_before_it_stops() {
-        let size = ui::Theme::dark().metrics.settings_window;
-        for x in [0., f32::from(size.width)] {
-            for y in [0., f32::from(size.height)] {
-                assert!((FROM[0] - x).hypot(FROM[1] - y) < COVERED);
+    fn a_word_leaves_the_way_the_next_one_comes() {
+        for from in [1., -1.] {
+            let mut sheet = Sheet::new(Poster::Voice);
+            sheet.say("70".into(), true);
+            for _ in 0..60 {
+                sheet.step(1. / 60.);
             }
+            assert!(sheet.words[0].moving().is_none());
+            sheet.leave(-from, Poster::Startup);
+            sheet.step(0.1);
+            let (shown, y) = sheet.words[0].moving().unwrap();
+            assert!(shown < 0.7 && y * from < -50.);
+            sheet.enter(Poster::Startup, "On".into(), from);
+            assert_eq!(sheet.words[1].moving(), Some((1., from * ARRIVES_FROM)));
+            for _ in 0..120 {
+                sheet.step(1. / 60.);
+            }
+            assert_eq!(sheet.words.len(), 1);
+            assert_eq!(&*sheet.words[0].text, "On");
+            assert!(sheet.words[0].moving().is_none() && sheet.floor.value() > 0.99);
         }
-        let mut sheet = Sheet::over(Poster::Voice);
-        for _ in 0..60 {
-            sheet.step(1. / 60.);
+    }
+
+    #[test]
+    fn the_light_goes_down_with_mimiq_and_shades_every_corner() {
+        let metrics = ui::Theme::dark().metrics;
+        let [width, height] = [
+            metrics.settings_window.width,
+            metrics.settings_window.height,
+        ];
+        let color = Poster::Startup.color();
+        let mut stage = Stage::new(FEET, &metrics, Style::Solid, Wear::Nothing, color);
+        let standing = stage.light().center;
+        for hidden in [true, false] {
+            stage.hide(hidden);
+            for _ in 0..180 {
+                stage.advance(Default::default(), 1. / 60.);
+                let [x, y] = stage.light().center;
+                for corner in [[0., 0.], [width.into(), 0.], [0., height.into()]] {
+                    let [corner_x, corner_y]: [f32; 2] = corner;
+                    assert!((x - corner_x).hypot(y - corner_y) < REACH);
+                }
+            }
+            assert_eq!(stage.light().center[1] > standing[1] + 50., hidden);
         }
-        assert!(sheet.covers());
     }
 
     #[test]

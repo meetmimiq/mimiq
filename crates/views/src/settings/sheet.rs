@@ -3,8 +3,8 @@
 
 use gpui::{
     App, Bounds, BoxShadow, ContentMask, Div, Font, FontWeight, Hsla, LetterSpacing, Pixels,
-    ShapedLine, SharedString, SpringConfig, TextAlign, TextRun, Window, canvas, div, font, point,
-    prelude::*, px, white,
+    ShapedLine, SharedString, SpringConfig, TextAlign, TextRenderingMode, TextRun, Window, canvas,
+    div, font, linear_color_stop, linear_gradient, point, prelude::*, px, white,
 };
 use ui::{ActiveTheme, Spring};
 
@@ -13,7 +13,16 @@ use super::poster::Poster;
 use super::voice::{Surface, Voice};
 use crate::companion::stage::Light;
 
-const FLOOR_LIGHTER: f32 = 0.05;
+// The floor is as dark as the rest: only the light tells where it is. Its edge shines this far on
+// both sides of Mimiq, and some light spills over it.
+const EDGE: f32 = 1.;
+const EDGE_REACH: f32 = 270.;
+const EDGE_LIGHTER: f32 = 0.3;
+const EDGE_SHINE: f32 = 0.8;
+const SPILL: f32 = 0.42;
+const SPILL_REACH: f32 = 130.;
+const SPILL_DEPTH: f32 = 80.;
+const SPILL_BLUR: f32 = 90.;
 const FLOOR_FADES: SpringConfig = SpringConfig::new(200., 30., 1.);
 
 // The light around Mimiq: past `LIT`, it is lost over `GLOW_BLUR`. `REACH` is past
@@ -37,6 +46,8 @@ const WORD_WIDTH: f32 = 510.;
 pub const WORD_TOP: f32 = 50.;
 const WORD_BASELINE: f32 = 250.;
 const WORD_LIGHTER: f32 = 0.12;
+/// In the display's pixels. Windows draws nothing at all of a letter that is too big.
+const WORD_LARGEST: f32 = 900.;
 /// How much of its color a number has where the volume doesn't fill it.
 const EMPTY: f32 = 0.3;
 const TIGHT: f32 = -0.045;
@@ -132,18 +143,56 @@ impl Sheet {
             .children(self.words.iter().map(|word| word.draw(voice, window, cx)))
             .child(shade.bg(body.opacity(1. - shown)))
             .when(floor > 0., |sheet| {
-                let color = body.blend(white().opacity(FLOOR_LIGHTER));
-                sheet.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .top(px(FEET[1]))
-                        .bottom_0()
-                        .bg(color.opacity(floor)),
-                )
+                sheet.child(ground(light, wide, floor, body))
             })
     }
+}
+
+/// The floor, which hides what is under it. `light` skims its edge, `wide` as it is, and fades down
+/// its front.
+fn ground(light: Light, wide: f32, shown: f32, body: Hsla) -> Div {
+    let x = light.center[0];
+    let lit = shown * light.power.min(1.);
+    let reach = EDGE_REACH * wide;
+    let shine = light
+        .color
+        .blend(white().opacity(EDGE_LIGHTER))
+        .opacity(EDGE_SHINE * lit);
+    let edge = [(x - reach, 90.), (x, 270.)].map(|(left, angle)| {
+        div()
+            .absolute()
+            .top_0()
+            .left(px(left))
+            .w(px(reach))
+            .h(px(EDGE))
+            .bg(linear_gradient(
+                angle,
+                linear_color_stop(shine.opacity(0.), 0.),
+                linear_color_stop(shine, 1.),
+            ))
+    });
+    // The shadow of a box right over the edge: only its lower half shows.
+    let spill_reach = SPILL_REACH * wide;
+    let spill = div()
+        .absolute()
+        .left(px(x - spill_reach))
+        .top(px(-SPILL_DEPTH))
+        .w(px(2. * spill_reach))
+        .h(px(SPILL_DEPTH))
+        .shadow(vec![
+            BoxShadow::new(px(0.), px(0.), light.color.opacity(SPILL * lit))
+                .blur_radius(px(SPILL_BLUR)),
+        ]);
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(FEET[1]))
+        .bottom_0()
+        .overflow_hidden()
+        .bg(body.opacity(shown))
+        .child(spill)
+        .children(edge)
 }
 
 fn floor(poster: Poster) -> f32 {
@@ -226,7 +275,10 @@ impl Word {
         };
         // Numbers are as wide as their digits are many, for them not to change size as they go by.
         let sample = self.text.replace(|c: char| c.is_ascii_digit(), "0");
-        let size = word_size(width(&shape(&sample, WORD_SIZE, color), WORD_SIZE));
+        let size = word_size(
+            width(&shape(&sample, WORD_SIZE, color), WORD_SIZE),
+            window.scale_factor(),
+        );
         let word = shape(&self.text, size, color);
         let surface = (self.poster == Poster::Voice)
             .then(|| voice.surface())
@@ -290,6 +342,9 @@ impl Word {
                                         let x = f32::from(bounds.left() + room) + piece.from;
                                         let x = (x * scale_factor).round() / scale_factor;
                                         let origin = point(px(x), bounds.top());
+                                        // In ClearType, letters are too big for Windows much sooner.
+                                        let mode = cx.text_rendering_mode();
+                                        cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
                                         let _ = line.paint(
                                             origin,
                                             height,
@@ -298,6 +353,7 @@ impl Word {
                                             window,
                                             cx,
                                         );
+                                        cx.set_text_rendering_mode(mode);
                                     };
                                 for piece in &pieces {
                                     paint(piece, &piece.word, window, cx);
@@ -426,8 +482,8 @@ fn tightness(word: &str) -> f32 {
 }
 
 /// How big a word is, `width` pixels wide at `WORD_SIZE`.
-fn word_size(width: f32) -> f32 {
-    WORD_SIZE * (WORD_WIDTH / width.max(1.)).min(1.)
+fn word_size(width: f32, scale_factor: f32) -> f32 {
+    (WORD_SIZE * (WORD_WIDTH / width.max(1.)).min(1.)).min(WORD_LARGEST / scale_factor)
 }
 
 /// Where the line of a word that big starts.
@@ -492,12 +548,15 @@ mod tests {
 
     #[test]
     fn a_word_stays_over_the_controls_and_under_the_title() {
-        for width in [120., 400., 510., 900., 1800.] {
-            let size = word_size(width);
-            let capitals = word_top(size) + size * (ASCENT - CAPITALS);
-            assert!(capitals >= WORD_TOP - 0.01);
-            assert!(capitals + size * CAPITALS < FEET[1]);
-            assert!(width * size / WORD_SIZE <= WORD_WIDTH + 0.01);
+        for scale_factor in [1., 2., 3.] {
+            for width in [120., 400., 510., 900., 1800.] {
+                let size = word_size(width, scale_factor);
+                let capitals = word_top(size) + size * (ASCENT - CAPITALS);
+                assert!(capitals >= WORD_TOP - 0.01);
+                assert!(capitals + size * CAPITALS < FEET[1]);
+                assert!(width * size / WORD_SIZE <= WORD_WIDTH + 0.01);
+                assert!(size * scale_factor <= WORD_LARGEST + 0.01);
+            }
         }
     }
 

@@ -2,6 +2,7 @@
 //! setting is a poster, a giant word that says what is chosen, lit by Mimiq, who acts it out.
 
 mod poster;
+mod shapes;
 mod sheet;
 mod voice;
 
@@ -22,6 +23,7 @@ use ui::{ActiveTheme, Spring, button, segmented};
 use crate::companion::motion;
 use crate::companion::stage::{self, Stage};
 use poster::{Poster, history_period};
+use shapes::Shapes;
 use sheet::Sheet;
 use voice::{Handle, Voice};
 
@@ -124,6 +126,7 @@ pub struct SettingsWindow {
     settings: Entity<Settings>,
     clips: Entity<Clips>,
     voice: Voice,
+    shapes: Shapes,
     poster: Poster,
     /// Where the current poster's word is about to come from, below at 1 and above at -1, and in
     /// how long.
@@ -164,10 +167,16 @@ impl SettingsWindow {
 
         let poster = Poster::Style;
         let chosen = settings.read(cx);
+        let metrics = cx.theme().metrics;
+        let deck = [
+            (DECK_LEFT + f32::from(metrics.settings_window.width)) / 2.,
+            DECK_TOP + f32::from(metrics.control) / 2.,
+        ];
         let mut stage = Stage::new(
             FEET,
-            &cx.theme().metrics,
+            &metrics,
             chosen.style(),
+            chosen.form(),
             chosen.wear(),
             poster.color(),
         );
@@ -175,6 +184,7 @@ impl SettingsWindow {
         play_note(Sound::Poster, poster.note());
         Self {
             shortcut: (chosen.shortcut(), chosen.is_recording_shortcut()),
+            shapes: Shapes::new(deck, chosen, &metrics),
             settings,
             clips,
             voice: Voice::new(),
@@ -230,6 +240,7 @@ impl SettingsWindow {
         let settings = self.settings.read(cx);
         match self.poster {
             Poster::Style => self.stage.style(settings.style()),
+            Poster::Shape => self.stage.form(settings.form()),
             Poster::Outfit => self.stage.wear(settings.wear()),
             Poster::Sleep => self.stage.doze(settings.sleep_after().is_some()),
             Poster::Voice => self.stage.sing(settings.volume()),
@@ -254,6 +265,9 @@ impl SettingsWindow {
             .update(cx, |settings, cx| poster.choose(i, settings, cx));
         self.stage.squash();
         self.act(cx);
+        if poster == Poster::Shape {
+            self.shapes.picked(i);
+        }
         play_note(Sound::Choose, i as i32);
         self.sound_out(i, cx);
         cx.notify();
@@ -294,6 +308,7 @@ impl SettingsWindow {
                 Style::Solid => Sound::Inflate,
                 Style::Flat => Sound::Flatten,
             }),
+            Poster::Shape => play(Sound::Pop),
             Poster::Outfit => play(match settings.wear() {
                 Wear::Pumpkin => Sound::Boo,
                 Wear::Sunglasses => Sound::Shades,
@@ -474,6 +489,7 @@ impl SettingsWindow {
         let settings = self.settings.read(cx);
         match self.poster {
             Poster::Style => "In 3D it turns its head, in 2D only its eyes move.",
+            Poster::Shape => "What it looks like when it is closed.",
             Poster::Outfit if settings.wear() == Wear::Automatic => {
                 "Dresses up for Halloween, Christmas and summer naps."
             }
@@ -535,6 +551,14 @@ impl SettingsWindow {
                             .update(cx, |settings, cx| settings.record_shortcut(!recording, cx));
                     }),
                 )),
+            Poster::Shape => deck.child(self.shapes.row(cx, |i| {
+                div()
+                    .id(("shape", i))
+                    .size_full()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| this.choose(i, cx)))
+            })),
             poster => {
                 let chosen = poster.chosen(settings);
                 let options: Vec<(Option<usize>, SharedString)> = poster
@@ -642,8 +666,11 @@ impl SettingsWindow {
             shift.step(dt);
         }
         self.stage.advance(window.mouse_position(), dt);
-        let volume = self.settings.read(cx).volume();
-        self.voice.step(volume, self.stage.on_beat(), dt);
+        let settings = self.settings.read(cx);
+        self.voice.step(settings.volume(), self.stage.on_beat(), dt);
+        if self.poster == Poster::Shape {
+            self.shapes.step(settings, window.mouse_position(), dt);
+        }
     }
 }
 
@@ -704,6 +731,9 @@ impl Render for SettingsWindow {
             .child(mimiq)
             .child(list)
             .child(deck)
+            .when(self.poster == Poster::Shape, |poster| {
+                poster.child(self.shapes.draw(self.stage.halo(), cx))
+            })
             .child(note)
             .child(title_bar(cx))
     }

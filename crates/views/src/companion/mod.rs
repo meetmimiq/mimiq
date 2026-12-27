@@ -16,6 +16,7 @@ mod eye;
 mod eye_shapes;
 mod figure;
 mod filter;
+mod form;
 mod goo;
 mod icon;
 mod idle;
@@ -24,13 +25,13 @@ mod layout;
 mod link;
 mod menu;
 pub(crate) mod mimic;
+pub(crate) mod mini;
 pub(crate) mod motion;
 mod outfit;
 mod panel;
 mod pet;
 mod pose;
 mod rig;
-mod shape;
 mod sleep;
 mod solid;
 mod stack;
@@ -68,6 +69,7 @@ use details::{Details, Extra};
 use excerpt::Excerpts;
 use eye_shapes::EyeShape;
 use figure::Figure;
+use form::Morph;
 pub use icon::icon;
 use idle::Idle;
 use layout::Layout;
@@ -405,6 +407,11 @@ impl Companion {
                 this.rig.flat.to(flat);
                 this.wake();
             }
+            let form = settings.read(cx).form();
+            if form != this.rig.form.form() {
+                this.rig.form.to(form);
+                this.wake();
+            }
             let wear = settings.read(cx).wear();
             if wear != this.wear {
                 this.wear = wear;
@@ -501,6 +508,7 @@ impl Companion {
             cancel_paste_order_at: Default::default(),
         };
         companion.rig.flat.jump(flat(&settings, cx));
+        companion.rig.form = Morph::new(settings.read(cx).form());
         companion.listen_to_paste_key(cx);
         companion.enter();
         companion
@@ -2281,7 +2289,7 @@ impl Companion {
             self.settle_away();
             return;
         }
-        let hit = cursor.is_some_and(|cursor| pose.shape().contains(cursor));
+        let hit = cursor.is_some_and(|cursor| pose.contains(cursor));
         let on_cancel = cursor.is_some_and(|cursor| {
             self.cancel_paste_order_at
                 .get()

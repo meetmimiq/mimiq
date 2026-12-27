@@ -71,7 +71,7 @@ impl Figure {
     }
 
     pub fn paint_body(&self, window: &mut Window) {
-        if let Some(outline) = self.pose.body(0.) {
+        if let Some(outline) = self.pose.body() {
             let [from, to] = self.border;
             let border = linear_gradient(
                 BORDER_ANGLE,

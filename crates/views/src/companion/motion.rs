@@ -17,6 +17,8 @@ pub const SHRINK: SpringConfig = spring(650., 51.);
 pub const TRAVEL: SpringConfig = spring(200., 21.);
 pub const EYES: SpringConfig = spring(320., 22.);
 pub const MORPH: SpringConfig = spring(360., 26.);
+/// The body taking another shape.
+pub const FORM: SpringConfig = spring(300., 20.);
 pub const BLINK: SpringConfig = spring(1400., 52.);
 pub const LOOK: SpringConfig = spring(110., 17.);
 pub const POP: SpringConfig = spring(600., 20.);

@@ -44,7 +44,7 @@ impl Companion {
                 let back_on_panel = this
                     .overlay
                     .cursor(window.scale_factor())
-                    .is_some_and(|cursor| this.pose().shape().contains(cursor));
+                    .is_some_and(|cursor| this.pose().contains(cursor));
                 if dropped && !back_on_panel {
                     this.clips.update(cx, |clips, _| clips.count_paste(clip));
                     this.dropped_out();

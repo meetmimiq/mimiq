@@ -4,11 +4,12 @@
 use std::f32::consts::TAU;
 
 use gpui::{Pixels, Point, SharedString};
-use state::{Clip, ClipId};
+use state::{Clip, ClipId, Form};
 use ui::{Metrics, Spring};
 
 use super::celebrate::Confetti;
 use super::eye::Eye;
+use super::form::Morph;
 use super::mimic::Tint;
 use super::outfit::Wardrobe;
 use super::stack::Pile;
@@ -402,6 +403,8 @@ pub struct Rig {
     pub spin: Spring,
     /// From 0 (3D) to 1 (2D).
     pub flat: Spring,
+    /// The shape of the compact body.
+    pub form: Morph,
     /// Where the eyes look while an action directs them, from -1 to 1 on each axis.
     pub look_override: Option<[f32; 2]>,
     pub header: Reveal,
@@ -480,6 +483,7 @@ impl Rig {
             turn: [spring(0., motion::LOOK), spring(0., motion::LOOK)],
             spin: spring(0., motion::TWIRL),
             flat: spring(0., motion::SLOW),
+            form: Morph::new(Form::default()),
             look_override: None,
             header: Reveal::hidden(),
             search: Reveal::hidden(),
@@ -644,6 +648,7 @@ impl Rig {
         ] {
             f(spring);
         }
+        self.form.springs().for_each(&mut *f);
         self.look.iter_mut().for_each(&mut *f);
         self.turn.iter_mut().for_each(&mut *f);
         self.sort.iter_mut().flatten().for_each(&mut *f);

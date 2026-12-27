@@ -5,12 +5,13 @@ use std::f32::consts::TAU;
 use gpui::{App, Div, Hsla, Pixels, Point, SpringConfig, canvas, div, prelude::*, px};
 use jiff::Zoned;
 use sound::{Sound, play};
-use state::{Style, Wear};
+use state::{Form, Style, Wear};
 use ui::{ActiveTheme, Metrics, Spring};
 
 use super::eye::Eye;
 use super::eye_shapes::EyeShape;
 use super::figure::Figure;
+use super::form::Morph;
 use super::idle::Idle;
 use super::outfit::Outfit;
 use super::pose::Pose;
@@ -92,7 +93,14 @@ pub struct Stage {
 
 impl Stage {
     /// Its feet are at `feet`.
-    pub fn new(feet: [f32; 2], metrics: &Metrics, style: Style, wear: Wear, color: Hsla) -> Self {
+    pub fn new(
+        feet: [f32; 2],
+        metrics: &Metrics,
+        style: Style,
+        form: Form,
+        wear: Wear,
+        color: Hsla,
+    ) -> Self {
         let geometry = Geometry::new(&Metrics {
             companion: px(SIDE),
             ..*metrics
@@ -114,6 +122,7 @@ impl Stage {
             under: false,
         };
         stage.rig.flat.jump(f32::from(style == Style::Flat));
+        stage.rig.form = Morph::new(form);
         stage.wear(wear);
         stage
     }
@@ -273,6 +282,16 @@ impl Stage {
         self.rig.flat.to(flat);
     }
 
+    /// Takes another shape, in a blink.
+    pub fn form(&mut self, form: Form) {
+        self.settle();
+        if form != self.rig.form.form() {
+            self.rig.form.to(form);
+            self.timeline.blink(0, 0.);
+            self.timeline.blink(1, 0.);
+        }
+    }
+
     pub fn wear(&mut self, wear: Wear) {
         self.settle();
         self.outfit = Outfit::to_wear(wear, Outfit::of(Zoned::now().date()));
@@ -404,19 +423,22 @@ impl Stage {
         );
     }
 
+    /// What lights its body up towards its edge.
+    pub fn halo(&self) -> Hsla {
+        let lit = HALO_LEFT + (1. - HALO_LEFT) * self.power.value().clamp(0., 1.);
+        self.color
+            .blend(gpui::white().opacity(HALO_LIGHTER))
+            .opacity(HALO * lit)
+    }
+
     /// Cut by the floor as it goes through.
     pub fn body(&self, cx: &App) -> Div {
         let look = [0, 1].map(|axis| self.rig.look[axis].value());
-        let lit = HALO_LEFT + (1. - HALO_LEFT) * self.power.value().clamp(0., 1.);
-        let halo = self
-            .color
-            .blend(gpui::white().opacity(HALO_LIGHTER))
-            .opacity(HALO * lit);
         let figure = Figure::new(
             &self.rig,
             Pose::new(&self.rig, self.anchor, self.breath.sin()),
             link::offsets(&self.rig, look),
-            halo,
+            self.halo(),
             &cx.theme().colors,
         );
         div()
@@ -479,7 +501,14 @@ mod tests {
     fn stage() -> Stage {
         let metrics = ui::Theme::dark().metrics;
         let color = gpui::red();
-        Stage::new([452., 412.], &metrics, Style::Solid, Wear::Nothing, color)
+        Stage::new(
+            [452., 412.],
+            &metrics,
+            Style::Solid,
+            Form::Block,
+            Wear::Nothing,
+            color,
+        )
     }
 
     fn play_on(stage: &mut Stage, seconds: f32) {
@@ -500,13 +529,14 @@ mod tests {
     #[test]
     fn whatever_comes_next_it_is_itself_again() {
         let mut stage = stage();
-        let acts: [fn(&mut Stage); 6] = [
+        let acts: [fn(&mut Stage); 7] = [
             |stage| stage.doze(true),
             |stage| stage.sing(0.7),
             |stage| stage.hide(true),
             |stage| stage.remember(true),
             Stage::doubt,
             Stage::forget,
+            |stage| stage.form(Form::Onigiri),
         ];
         for act in acts {
             for seconds in [0.03, 0.12, 2.] {

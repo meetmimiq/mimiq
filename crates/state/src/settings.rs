@@ -14,6 +14,7 @@ const LIST: &str = "list";
 const STYLE: &str = "style";
 const SOLID: &str = "3d";
 const FLAT: &str = "2d";
+const FORM: &str = "shape";
 const OUTFIT: &str = "outfit";
 const SHORTCUT: &str = "shortcut";
 const NO_SHORTCUT: &str = "none";
@@ -38,6 +39,31 @@ pub enum Style {
     Solid,
     /// A plain rounded square, only its eyes moving.
     Flat,
+}
+
+/// The companion's shape, while it is closed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Form {
+    #[default]
+    Block,
+    Jelly,
+    Onigiri,
+}
+
+impl Form {
+    pub const ALL: [Self; 3] = [Self::Block, Self::Jelly, Self::Onigiri];
+
+    fn read(saved: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|form| form.saved() == saved)
+    }
+
+    fn saved(self) -> &'static str {
+        match self {
+            Self::Block => "block",
+            Self::Jelly => "jelly",
+            Self::Onigiri => "onigiri",
+        }
+    }
 }
 
 /// What the companion wears.
@@ -82,6 +108,7 @@ pub struct Settings {
     launch_at_startup: bool,
     clips_view: ClipsView,
     style: Style,
+    form: Form,
     wear: Wear,
     shortcut: Option<Shortcut>,
     recording_shortcut: bool,
@@ -140,6 +167,9 @@ impl Settings {
                 Some(value) if value == FLAT => Style::Flat,
                 _ => Style::Solid,
             },
+            form: read(FORM)
+                .and_then(|value| Form::read(&value))
+                .unwrap_or_default(),
             wear: read(OUTFIT)
                 .and_then(|value| Wear::read(&value))
                 .unwrap_or_default(),
@@ -206,6 +236,10 @@ impl Settings {
 
     pub fn style(&self) -> Style {
         self.style
+    }
+
+    pub fn form(&self) -> Form {
+        self.form
     }
 
     pub fn wear(&self) -> Wear {
@@ -288,6 +322,11 @@ impl Settings {
         self.save(STYLE, value, cx);
     }
 
+    pub fn set_form(&mut self, form: Form, cx: &mut Context<Self>) {
+        self.form = form;
+        self.save(FORM, form.saved(), cx);
+    }
+
     pub fn set_wear(&mut self, wear: Wear, cx: &mut Context<Self>) {
         self.wear = wear;
         self.save(OUTFIT, wear.saved(), cx);
@@ -311,5 +350,13 @@ mod tests {
             assert_eq!(Wear::read(wear.saved()), Some(wear));
         }
         assert_eq!(Wear::read("party-hat"), None);
+    }
+
+    #[test]
+    fn reads_back_every_shape() {
+        for form in Form::ALL {
+            assert_eq!(Form::read(form.saved()), Some(form));
+        }
+        assert_eq!(Form::read("star"), None);
     }
 }

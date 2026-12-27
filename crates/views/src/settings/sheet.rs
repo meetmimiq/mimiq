@@ -493,7 +493,7 @@ fn word_top(size: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use state::{Style, Wear};
+    use state::{Form, Style, Wear};
 
     use super::*;
     use crate::companion::stage::Stage;
@@ -530,7 +530,14 @@ mod tests {
             metrics.settings_window.height,
         ];
         let color = Poster::Startup.color();
-        let mut stage = Stage::new(FEET, &metrics, Style::Solid, Wear::Nothing, color);
+        let mut stage = Stage::new(
+            FEET,
+            &metrics,
+            Style::Solid,
+            Form::Block,
+            Wear::Nothing,
+            color,
+        );
         let standing = stage.light().center;
         for hidden in [true, false] {
             stage.hide(hidden);

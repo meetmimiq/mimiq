@@ -28,6 +28,7 @@ pub const YELLOW: u32 = 0xffd43b;
 pub const GREEN: u32 = 0x51cf66;
 pub const BLUE: u32 = 0x4dabf7;
 const LIGHT_BLUE: u32 = 0x99e9f2;
+pub const CYAN: u32 = 0x3bc9db;
 pub const PURPLE: u32 = 0xb197fc;
 const BROWN: u32 = 0xb07d62;
 const GREY: u32 = 0xadb5bd;

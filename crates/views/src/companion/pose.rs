@@ -6,8 +6,8 @@ use std::f32::consts::TAU;
 use gpui::{Bounds, Hsla, Path, PathBuilder, Pixels, Point, point, px, size};
 
 use super::christmas::Lamp;
-use super::rig::{DESIGN, Rig};
-use super::shape::Shape;
+use super::lerp;
+use super::rig::{DESIGN, EYE_Y, Rig};
 use super::solid::{self, Solid};
 
 const MIN_SIZE: f32 = 6.;
@@ -18,6 +18,8 @@ const SLEEP_BREATH_DEPTH: f32 = 0.035;
 /// How far into the panel the body is flat, facing us and without its halo, as it always is in 2D:
 /// before the content comes.
 const FLAT_BY: f32 = 0.7;
+/// How far into it whatever its shape was, it is a plain rounded rectangle.
+const SQUARE_BY: f32 = 0.35;
 // The halo inside the body's edge, painted as bodies one within the other.
 const HALO_WIDTH: f32 = 30. / DESIGN;
 /// At least: one a pixel when it is drawn large.
@@ -30,6 +32,13 @@ const LAMP_POINTS: usize = 24;
 /// Too little light to be seen.
 const DARK: f32 = 0.01;
 
+/// Where the body is, window-local, and how round its corners are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    pub bounds: Bounds<Pixels>,
+    pub radius: Pixels,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Pose {
     /// The body's bottom-right corner before the transform, window-local.
@@ -38,6 +47,8 @@ pub struct Pose {
     height: f32,
     radius: f32,
     solid: Solid,
+    /// Where the middle of the eyes is, down from the body's, how large they are and how much lower.
+    eyes: [f32; 3],
     halo_width: f32,
     /// From 0 to 1.
     halo: f32,
@@ -61,6 +72,9 @@ impl Pose {
         let side = rig.geometry.companion;
         let panelness = rig.panelness();
         let flatness = (panelness / FLAT_BY).max(rig.flat.value()).clamp(0., 1.);
+        let compact = (1. - panelness / SQUARE_BY).max(0.);
+        let added = rig.form.added(side);
+        let [eye_size, eyes_lower] = rig.form.eyes(side);
         let sleep = rig.sleep.value();
         let depth = (BREATH_DEPTH + (SLEEP_BREATH_DEPTH - BREATH_DEPTH) * sleep) * (1. - panelness);
         Self {
@@ -74,7 +88,13 @@ impl Pose {
                 [rig.turn[0].value() + rig.spin.value(), rig.turn[1].value()],
                 flatness,
                 side,
-            ),
+            )
+            .shaped(added.map(|row| row.map(|value| value * compact))),
+            eyes: [
+                height / 2. + EYE_Y * side / DESIGN,
+                lerp(1., eye_size, compact),
+                eyes_lower * compact,
+            ],
             halo_width: (HALO_WIDTH * side).min(radius),
             halo: 1. - flatness,
             offset: [body.x.value(), body.y.value()],
@@ -100,7 +120,7 @@ impl Pose {
         )
     }
 
-    /// The transformed body without its rotation, for hit testing and the panel's content.
+    /// The transformed body without its rotation, for the panel's content.
     pub fn shape(&self) -> Shape {
         let [ox, oy] = self.origin();
         let left = ox + self.offset[0] - self.width / 2. * self.scale[0];
@@ -134,9 +154,17 @@ impl Pose {
         [x + self.width / 2., y + self.height / 2.]
     }
 
-    /// The body's outline, `inset` inside its edge.
-    pub fn body(&self, inset: f32) -> Option<Path> {
-        self.path(self.solid.silhouette(inset))
+    /// Whether a point is on the body, its rotation aside.
+    pub fn contains(&self, at: Point<Pixels>) -> bool {
+        let middle = self.shape().bounds.center();
+        let away = [at.x - middle.x, at.y - middle.y].map(f32::from);
+        self.solid
+            .covers([away[0] / self.scale[0], away[1] / self.scale[1]])
+    }
+
+    /// The body's outline.
+    pub fn body(&self) -> Option<Path> {
+        self.path(self.solid.seen().silhouette(0.))
     }
 
     /// What fills the body, `inset` inside its edge, from the back to the front, and how strong
@@ -144,10 +172,12 @@ impl Pose {
     pub fn fills(&self, inset: f32) -> Vec<(Path, f32)> {
         let steps = HALO_STEPS.max(self.halo_width.ceil() as usize);
         let shown = if self.halo > 0. { steps } else { 0 };
+        let seen = self.solid.seen();
         (0..=shown)
             .filter_map(|step| {
                 let inwards = step as f32 / steps as f32;
-                let path = self.body(inset + (self.halo_width - inset).max(0.) * inwards)?;
+                let inset = inset + (self.halo_width - inset).max(0.) * inwards;
+                let path = self.path(seen.silhouette(inset))?;
                 Some((path, self.halo * (1. - inwards).powi(2)))
             })
             .collect()
@@ -163,7 +193,7 @@ impl Pose {
     /// What the light of `lamps` adds to the body, `inset` inside its edge: each path, its color
     /// and how much of it.
     pub fn glows(&self, lamps: &[Lamp], inset: f32) -> Vec<(Path, Hsla)> {
-        let edge = self.solid.silhouette(inset);
+        let edge = self.solid.seen().silhouette(inset);
         lamps
             .iter()
             .filter(|lamp| lamp.strength > DARK)
@@ -200,8 +230,15 @@ impl Pose {
     pub fn on_front(&self, contour: &[[f32; 2]]) -> Option<Path> {
         self.path(
             self.solid
-                .on_front(contour.iter().map(|&p| self.centred(p))),
+                .on_front(contour.iter().map(|&p| self.eyes_at(p))),
         )
+    }
+
+    /// Where a point of the eyes is on this shape, from the middle of the body.
+    pub fn eyes_at(&self, at: [f32; 2]) -> [f32; 2] {
+        let [x, y] = self.centred(at);
+        let [middle, size, lower] = self.eyes;
+        [x * size, middle + (y - middle) * size + lower]
     }
 }
 
@@ -213,7 +250,10 @@ pub fn polygon(points: &[Point<Pixels>]) -> Option<Path> {
 
 #[cfg(test)]
 mod tests {
+    use state::Form;
+
     use super::*;
+    use crate::companion::form::Morph;
     use crate::companion::rig::Geometry;
 
     #[test]
@@ -229,6 +269,34 @@ mod tests {
     }
 
     #[test]
+    fn rounded_corners_let_clicks_through() {
+        let rig = Rig::compact(Geometry::new(&ui::Theme::dark().metrics), 0);
+        let pose = Pose::new(&rig, [48., 48.], 0.);
+        for (at, on) in [
+            ([24., 24.], true),
+            ([13., 1.], true),
+            ([1., 1.], false),
+            ([49., 24.], false),
+        ] {
+            assert_eq!(pose.contains(point(px(at[0]), px(at[1]))), on);
+        }
+    }
+
+    #[test]
+    fn every_shape_opens_into_the_same_panel() {
+        let metrics = ui::Theme::dark().metrics;
+        let outlines = Form::ALL.map(|form| {
+            let mut rig = Rig::compact(Geometry::new(&metrics), 0);
+            rig.form = Morph::new(form);
+            rig.body.width.jump(f32::from(metrics.panel.width));
+            rig.body.height.jump(f32::from(metrics.panel.height));
+            rig.body.radius.jump(f32::from(metrics.panel_radius));
+            Pose::new(&rig, [0., 0.], 0.).solid.seen().silhouette(0.)
+        });
+        assert!(outlines.iter().all(|outline| *outline == outlines[0]));
+    }
+
+    #[test]
     fn in_2d_it_neither_turns_nor_lights_up() {
         let mut rig = Rig::compact(Geometry::new(&ui::Theme::dark().metrics), 0);
         let facing = Pose::new(&rig, [328., 440.], 0.);
@@ -241,7 +309,7 @@ mod tests {
             [HALO_STEPS + 1, 1]
         );
         let far = |a: Pose, b: Pose| {
-            let (a, b) = (a.solid.silhouette(0.), b.solid.silhouette(0.));
+            let [a, b] = [a, b].map(|pose| pose.solid.seen().silhouette(0.));
             a.iter()
                 .zip(&b)
                 .any(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]) > 0.01)

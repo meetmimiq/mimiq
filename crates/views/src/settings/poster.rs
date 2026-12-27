@@ -1,14 +1,20 @@
 //! What each poster is about: its color, the options to pick from, and the word it is told by.
 
 use gpui::{Context, Hsla};
-use state::{Settings, Style, Wear};
+use state::{Form, Settings, Style, Wear};
 
-use crate::companion::mimic::{BLUE, GREEN, ORANGE, PINK, PURPLE, RED, YELLOW, color};
+use crate::companion::mimic::{BLUE, CYAN, GREEN, ORANGE, PINK, PURPLE, RED, YELLOW, color};
 
 /// The value of an option, what it is called, and its word.
 type Choice<T> = (T, &'static str, &'static str);
 
 const STYLES: [Choice<Style>; 2] = [(Style::Flat, "2D", "2D"), (Style::Solid, "3D", "3D")];
+/// In the order of `Form::ALL`.
+const SHAPES: [Choice<Form>; 3] = [
+    (Form::Block, "Block", "Block"),
+    (Form::Jelly, "Jelly", "Jelly"),
+    (Form::Onigiri, "Onigiri", "Onigiri"),
+];
 const OUTFITS: [Choice<Wear>; 5] = [
     (Wear::Automatic, "Automatic", "Auto"),
     (Wear::Nothing, "None", "Bare"),
@@ -43,6 +49,7 @@ const HIGHEST_NOTE: i32 = 4;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Poster {
     Style,
+    Shape,
     Outfit,
     Sleep,
     Voice,
@@ -59,8 +66,9 @@ pub struct Shown {
 }
 
 impl Poster {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Style,
+        Self::Shape,
         Self::Outfit,
         Self::Sleep,
         Self::Voice,
@@ -72,6 +80,7 @@ impl Poster {
     pub fn name(self) -> &'static str {
         match self {
             Self::Style => "Style",
+            Self::Shape => "Shape",
             Self::Outfit => "Outfit",
             Self::Sleep => "Sleep",
             Self::Voice => "Voice",
@@ -84,6 +93,7 @@ impl Poster {
     pub fn color(self) -> Hsla {
         color(match self {
             Self::Style => PURPLE,
+            Self::Shape => CYAN,
             Self::Outfit => ORANGE,
             Self::Sleep => BLUE,
             Self::Voice => PINK,
@@ -112,6 +122,7 @@ impl Poster {
     pub fn options(self) -> Vec<Shown> {
         match self {
             Self::Style => shown(&STYLES),
+            Self::Shape => shown(&SHAPES),
             Self::Outfit => shown(&OUTFITS),
             Self::Sleep => shown(&SLEEP_DELAYS),
             Self::Startup => shown(&STARTUP),
@@ -123,6 +134,7 @@ impl Poster {
     pub fn chosen(self, settings: &Settings) -> Option<usize> {
         match self {
             Self::Style => place(&STYLES, settings.style()),
+            Self::Shape => place(&SHAPES, settings.form()),
             Self::Outfit => place(&OUTFITS, settings.wear()),
             Self::Sleep => place(&SLEEP_DELAYS, settings.sleep_after()),
             Self::Startup => place(&STARTUP, settings.launch_at_startup()),
@@ -134,6 +146,7 @@ impl Poster {
     pub fn choose(self, i: usize, settings: &mut Settings, cx: &mut Context<Settings>) {
         match self {
             Self::Style => settings.set_style(STYLES[i].0, cx),
+            Self::Shape => settings.set_form(SHAPES[i].0, cx),
             Self::Outfit => settings.set_wear(OUTFITS[i].0, cx),
             Self::Sleep => settings.set_sleep_after(SLEEP_DELAYS[i].0, cx),
             Self::Startup => settings.set_launch_at_startup(STARTUP[i].0, cx),

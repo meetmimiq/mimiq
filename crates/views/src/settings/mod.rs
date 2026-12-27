@@ -17,7 +17,7 @@ use gpui::{
 };
 use platform::{Overlay, Shortcut};
 use sound::{Sound, play, play_note, play_run};
-use state::{Clips, Settings, Style, Wear};
+use state::{Clips, Presence, Settings, Style, Wear};
 use ui::{ActiveTheme, Spring, button, segmented};
 
 use crate::companion::motion;
@@ -242,6 +242,7 @@ impl SettingsWindow {
             Poster::Style => self.stage.style(settings.style()),
             Poster::Shape => self.stage.form(settings.form()),
             Poster::Outfit => self.stage.wear(settings.wear()),
+            Poster::Presence => self.stage.attend(settings.presence()),
             Poster::Sleep => self.stage.doze(settings.sleep_after().is_some()),
             Poster::Voice => self.stage.sing(settings.volume()),
             Poster::Shortcut => self.stage.listen(settings.is_recording_shortcut()),
@@ -314,6 +315,11 @@ impl SettingsWindow {
                 Wear::Sunglasses => Sound::Shades,
                 Wear::Lights => Sound::Twinkle,
                 Wear::Automatic | Wear::Nothing => Sound::Pop,
+            }),
+            Poster::Presence => play(match settings.presence() {
+                Presence::Always => Sound::Sprout,
+                Presence::OnCopy => Sound::Peek,
+                Presence::Never => Sound::CardOut,
             }),
             // Else it yawns, then wakes.
             Poster::Sleep if settings.sleep_after().is_none() => play(Sound::Notice),
@@ -494,6 +500,19 @@ impl SettingsWindow {
                 "Dresses up for Halloween, Christmas and summer naps."
             }
             Poster::Outfit => "Until you choose another.",
+            Poster::Presence => match (settings.presence(), settings.shortcut()) {
+                (Presence::Always, _) => "Stays above the taskbar while it is closed.",
+                (Presence::OnCopy, Some(_)) => {
+                    "Comes out when you copy. Open it with the shortcut, or its icon by the clock."
+                }
+                (Presence::OnCopy, None) => {
+                    "Comes out when you copy. Open it with its icon by the clock."
+                }
+                (Presence::Never, Some(_)) => {
+                    "Open it with the shortcut, or its icon by the clock."
+                }
+                (Presence::Never, None) => "Open it with its icon by the clock.",
+            },
             Poster::Sleep => "How long before it falls asleep, left alone.",
             Poster::Voice => "How loud it is. Drag its voice, or the number.",
             Poster::Shortcut if settings.is_recording_shortcut() => {

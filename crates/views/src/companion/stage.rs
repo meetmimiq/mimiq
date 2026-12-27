@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use gpui::{App, Div, Hsla, Pixels, Point, SpringConfig, canvas, div, prelude::*, px};
 use jiff::Zoned;
 use sound::{Sound, play};
-use state::{Form, Style, Wear};
+use state::{Form, Presence, Style, Wear};
 use ui::{ActiveTheme, Metrics, Spring};
 
 use super::eye::Eye;
@@ -57,6 +57,12 @@ const BEAT: f32 = 0.62;
 
 /// How far it goes down to hide, in sides.
 const HIDDEN: f32 = 0.63;
+/// Out of sight, its light still there behind the floor.
+const GONE: f32 = 1.06;
+/// It comes out for a copy, smiles for a while, then goes back in for longer.
+const FIRST_COPY_AT: f32 = 750.;
+const NEXT_COPY_AT: f32 = 2600.;
+const SMILES_FOR: f32 = 1500.;
 const GULPED: [f32; 2] = [1.25, 0.7];
 const GULP_FOR: f32 = 140.;
 const RELIEVED_AT: f32 = 1000.;
@@ -166,6 +172,9 @@ impl Stage {
         let period = BREATH_PERIOD + (SLEEP_BREATH_PERIOD - BREATH_PERIOD) * sleep;
         self.breath = (self.breath + dt * TAU / period) % TAU;
         self.timeline.advance(dt, &mut self.rig);
+        if self.rig.body.y.target() > 0. {
+            self.under = true;
+        }
         if self.dark() {
             self.close_eyes();
         }
@@ -231,7 +240,7 @@ impl Stage {
     /// It comes from the middle of its body.
     pub fn light(&self) -> Light {
         let [right, bottom] = self.anchor;
-        let y = self.rig.body.y.value();
+        let y = self.rig.body.y.value().min(HIDDEN * SIDE);
         Light {
             center: [right - SIDE / 2., bottom - SIDE / 2. + y],
             color: self.color,
@@ -379,11 +388,22 @@ impl Stage {
         self.settle();
         let y = &mut self.rig.body.y;
         if hidden {
-            self.under = true;
             y.to_with(HIDDEN * SIDE, motion::TRAVEL);
         } else if y.target() > 0. {
             y.to_with(0., motion::BODY);
             self.hop(SMALL_HOP);
+        }
+    }
+
+    /// Stays, or goes out of sight, for good or until the next copy.
+    pub fn attend(&mut self, presence: Presence) {
+        self.hide(false);
+        if presence == Presence::Always {
+            return;
+        }
+        self.rig.body.y.to_with(GONE * SIDE, motion::TRAVEL);
+        if presence == Presence::OnCopy {
+            come_out(&mut self.timeline, FIRST_COPY_AT);
         }
     }
 
@@ -462,6 +482,23 @@ impl Stage {
     }
 }
 
+/// For a copy, in `after` ms, then for the next ones.
+fn come_out(timeline: &mut Timeline, after: f32) {
+    timeline.when(
+        after,
+        |_| false,
+        |rig, timeline| {
+            rig.body.y.to_with(0., motion::BODY);
+            rig.body.scale_y.kick(HOP_STRETCH);
+            show(rig, timeline, [EyeShape::Arch; 2]);
+            timeline.cue(SMILES_FOR, |rig| {
+                rig.body.y.to_with(GONE * SIDE, motion::TRAVEL);
+            });
+            come_out(timeline, SMILES_FOR + NEXT_COPY_AT);
+        },
+    );
+}
+
 /// Moves each eye `apart` from its place, away from the other.
 fn spread(rig: &mut Rig, apart: f32) {
     let apart = apart * SIDE / DESIGN;
@@ -529,7 +566,7 @@ mod tests {
     #[test]
     fn whatever_comes_next_it_is_itself_again() {
         let mut stage = stage();
-        let acts: [fn(&mut Stage); 7] = [
+        let acts: [fn(&mut Stage); 9] = [
             |stage| stage.doze(true),
             |stage| stage.sing(0.7),
             |stage| stage.hide(true),
@@ -537,6 +574,8 @@ mod tests {
             Stage::doubt,
             Stage::forget,
             |stage| stage.form(Form::Onigiri),
+            |stage| stage.attend(Presence::OnCopy),
+            |stage| stage.attend(Presence::Never),
         ];
         for act in acts {
             for seconds in [0.03, 0.12, 2.] {
@@ -600,6 +639,29 @@ mod tests {
         play_on(&mut stage, 5.);
         assert!(stage.rig.sleep.value() < 0.1);
         assert_eq!(looks(&stage), [Some(EyeShape::Circle); 2]);
+    }
+
+    #[test]
+    fn it_only_comes_out_for_copies() {
+        for (presence, copies, stays) in [
+            (Presence::Always, 0, true),
+            (Presence::OnCopy, 3, false),
+            (Presence::Never, 0, false),
+        ] {
+            let mut stage = stage();
+            stage.attend(presence);
+            let (mut out, mut outings) = (true, 0);
+            for _ in 0..(11. / FRAME) as usize {
+                stage.advance(Point::default(), FRAME);
+                let y = stage.rig.body.y.value();
+                let was = out;
+                out = if out { y < SIDE } else { y < 1. };
+                outings += usize::from(out && !was);
+                // Cut by the floor as soon as it goes through.
+                assert!(stage.under || y < 3.);
+            }
+            assert_eq!((outings, out), (copies, stays), "{presence:?}");
+        }
     }
 
     #[test]

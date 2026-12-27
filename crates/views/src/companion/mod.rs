@@ -57,8 +57,8 @@ use jiff::civil::Date;
 use platform::{AppWindow, Overlay};
 use sound::{Sound, play, play_with};
 use state::{
-    ClipId, Clips, ClipsEvent, ClipsView, CollectionId, Kind, Milestone, Settings, Source, Style,
-    Tab, Wear,
+    ClipId, Clips, ClipsEvent, ClipsView, CollectionId, Kind, Milestone, Presence, Settings,
+    Source, Style, Tab, Wear,
 };
 use ui::{ActiveTheme, IconName, TextInput, TextInputEvent};
 
@@ -242,7 +242,7 @@ const CONTENT_GONE: f32 = 0.01;
 const SCROLLBAR_LINGER: f32 = 0.8;
 /// Clicking the tray icon first takes the focus from the panel, which closes it: the click that
 /// follows must not open it again.
-const REOPEN_AFTER_BLUR: f32 = 0.4;
+const REOPEN_AFTER_BLUR: Duration = Duration::from_millis(400);
 
 /// A clip dragged through its collection's list.
 #[derive(Clone, Copy, Debug)]
@@ -348,9 +348,12 @@ pub struct Companion {
     files_held_since: Option<f32>,
     /// The panel opened for files dragged in, not focused yet: whether some were dropped in it.
     opened_for_files: Option<bool>,
-    /// Out of the way of an app that fills the screen.
+    /// Whether it is out of sight, in the taskbar.
     away: Away,
     full_screen_since: Option<f32>,
+    presence: Presence,
+    /// The last time there was a reason for it to show.
+    needed_at: f32,
     full_screen_checked_at: f32,
     /// The wheel going through the history, over the compact companion.
     browsing: Option<Browsing>,
@@ -376,8 +379,9 @@ pub struct Companion {
     sleep_after: Option<f32>,
     /// How the panel lays the clips out.
     view: ClipsView,
-    /// When the panel last closed because another window took the focus.
-    blurred_at: f32,
+    /// When the panel last closed because another window took the focus. Not on the companion's own
+    /// clock, which stops while it is hidden.
+    blurred_at: Option<Instant>,
     last_frame: Instant,
     /// Holds back Ctrl+V while clips wait in the paste order.
     paste_key: Option<platform::PasteKey>,
@@ -392,7 +396,7 @@ impl Companion {
                 return;
             }
             if !window.is_window_active() {
-                this.blurred_at = this.timeline.now();
+                this.blurred_at = Some(Instant::now());
                 this.close();
             } else if this.opened_for_files.take().is_some() {
                 window.focus(&this.search.focus_handle(cx), cx);
@@ -416,6 +420,12 @@ impl Companion {
             if wear != this.wear {
                 this.wear = wear;
                 this.wake();
+            }
+            let presence = settings.read(cx).presence();
+            if presence != this.presence {
+                this.presence = presence;
+                this.wake();
+                this.return_if_clear(cx);
             }
             let view = settings.read(cx).clips_view();
             if view != this.view {
@@ -486,6 +496,8 @@ impl Companion {
             opened_for_files: None,
             away: Away::Here,
             full_screen_since: None,
+            presence: settings.read(cx).presence(),
+            needed_at: 0.,
             full_screen_checked_at: f32::NEG_INFINITY,
             browsing: None,
             previous: None,
@@ -502,7 +514,7 @@ impl Companion {
             milestone: None,
             sleep_after: sleep_after(&settings, cx),
             view: settings.read(cx).clips_view(),
-            blurred_at: f32::NEG_INFINITY,
+            blurred_at: None,
             last_frame: Instant::now(),
             paste_key: None,
             cancel_paste_order_at: Default::default(),
@@ -510,7 +522,10 @@ impl Companion {
         companion.rig.flat.jump(flat(&settings, cx));
         companion.rig.form = Morph::new(settings.read(cx).form());
         companion.listen_to_paste_key(cx);
-        companion.enter();
+        match companion.presence {
+            Presence::Always => companion.enter(),
+            Presence::OnCopy | Presence::Never => companion.start_hidden(),
+        }
         companion
     }
 
@@ -560,8 +575,9 @@ impl Companion {
         if self.mode == Mode::Open {
             return;
         }
-        if self.away() {
-            self.come_back();
+        let sunk = self.away();
+        if sunk {
+            self.come_back(cx);
         }
         self.wake();
         self.search.update(cx, |search, cx| search.set_text("", cx));
@@ -614,10 +630,16 @@ impl Companion {
         body.rotation.to_with(0., motion::BODY);
         body.x.to_with(0., motion::BODY);
         body.y.to_with(0., motion::BODY);
-        body.scale_x.to_with(1., motion::JELLY);
-        body.scale_x.kick(-1.);
-        body.scale_y.to_with(1., motion::JELLY);
-        body.scale_y.kick(2.5);
+        if sunk {
+            // From nothing, jelly would make the whole panel wobble.
+            body.scale_x.to_with(1., motion::GULP);
+            body.scale_y.to_with(1., motion::GULP);
+        } else {
+            body.scale_x.to_with(1., motion::JELLY);
+            body.scale_x.kick(-1.);
+            body.scale_y.to_with(1., motion::JELLY);
+            body.scale_y.kick(2.5);
+        }
         body.width.to_with(geometry.panel[0], motion::PANEL);
         body.height.to_with(geometry.panel[1], motion::PANEL);
         body.radius.to_with(geometry.panel_radius, motion::PANEL);
@@ -659,7 +681,10 @@ impl Companion {
     pub fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.mode {
             Mode::Open => self.close(),
-            Mode::Idle if self.timeline.now() - self.blurred_at < REOPEN_AFTER_BLUR => {}
+            Mode::Idle
+                if self
+                    .blurred_at
+                    .is_some_and(|at| at.elapsed() < REOPEN_AFTER_BLUR) => {}
             Mode::Idle => self.open(window, cx),
         }
     }
@@ -676,11 +701,21 @@ impl Companion {
         self.close_then(|_| {});
     }
 
-    /// Closes the panel, then runs `after` once the body has landed.
+    /// Closes the panel, then runs `after` once the body has landed, if it stays in sight.
     fn close_then(&mut self, after: impl FnOnce(&mut Timeline) + 'static) {
         if self.mode != Mode::Open {
             return;
         }
+        self.fold();
+        if self.closes_out_of_sight() {
+            self.sink_with_panel(CLOSE_BODY_AT);
+        } else {
+            self.land(after);
+        }
+    }
+
+    /// The panel shrinks into the companion.
+    fn fold(&mut self) {
         self.naming = None;
         self.menu = None;
         self.menu_leaving = None;
@@ -716,6 +751,11 @@ impl Companion {
                 eye.scale_y.kick(-2.5);
             }
         });
+    }
+
+    /// Runs `after` once the body that shrinks has landed.
+    fn land(&mut self, after: impl FnOnce(&mut Timeline) + 'static) {
+        let geometry = self.rig.geometry;
         self.timeline.when(
             CLOSE_BODY_AT + LANDING_TIMEOUT,
             move |rig| rig.body.height.value() < geometry.companion + LANDED_WITHIN,
@@ -820,11 +860,11 @@ impl Companion {
         );
     }
 
-    fn on_clips(&mut self, event: &ClipsEvent, cx: &App) {
+    fn on_clips(&mut self, event: &ClipsEvent, cx: &mut Context<Self>) {
         if let ClipsEvent::Milestone(milestone) = event {
             self.milestone = Some(*milestone);
         }
-        if self.away() {
+        if self.away() && !self.comes_out_for(event, cx) {
             return;
         }
         match event {
@@ -1831,7 +1871,13 @@ impl Companion {
             });
             return;
         }
-        let rig = &mut self.rig;
+        Self::swallow(&mut self.rig, &mut self.timeline, mimic, weight);
+    }
+
+    /// The compact companion's: its eyes gather into a drop, that falls and bursts into eyes that
+    /// take after the clip.
+    fn swallow(rig: &mut Rig, timeline: &mut Timeline, mimic: Mimic, weight: f32) {
+        let pitch = lerp(1., HEAVY_PITCH, weight);
         let geometry = rig.geometry;
         let floor = geometry.eyes[0][1];
         let middle = (geometry.eyes[0][0] + geometry.eyes[1][0]) / 2.;
@@ -1853,7 +1899,7 @@ impl Companion {
         rig.body.scale_x.to_with(DROP_STRETCH[0], motion::JELLY);
         rig.body.scale_y.to_with(DROP_STRETCH[1], motion::JELLY);
         // Up there, they gather into one drop, as big as the clip is heavy.
-        self.timeline.cue(DROP_GATHER_AT, move |rig| {
+        timeline.cue(DROP_GATHER_AT, move |rig| {
             for eye in &mut rig.eyes {
                 eye.scale_x.to_with(1.12, motion::GULP);
                 eye.scale_y.to_with(0.88, motion::GULP);
@@ -1865,7 +1911,7 @@ impl Companion {
         if weight >= TREMBLES_FROM {
             for (at, kick) in HEAVY_TREMBLES {
                 if DROP_GATHER_AT + at < fall_at {
-                    self.timeline.cue(DROP_GATHER_AT + at, move |rig| {
+                    timeline.cue(DROP_GATHER_AT + at, move |rig| {
                         rig.body.x.to_with(0., motion::SHAKE);
                         rig.body.x.kick(kick * weight);
                     });
@@ -1873,7 +1919,7 @@ impl Companion {
             }
         }
         // It falls, stretching, the left eye shrunk into its tail.
-        self.timeline.cue(fall_at, move |rig| {
+        timeline.cue(fall_at, move |rig| {
             rig.body.x.to_with(0., motion::BODY);
             let [tail, head] = &mut rig.eyes;
             tail.x.to_with(middle, motion::GULP);
@@ -1890,7 +1936,7 @@ impl Companion {
             rig.body.scale_x.to_with(1., motion::JELLY);
         });
         // It splats on the eyes' line, on the sound's first click...
-        self.timeline.when(
+        timeline.when(
             fall_at + DROP_FALL_TIMEOUT,
             move |rig| {
                 let y = &rig.eyes[1].y;
@@ -2186,7 +2232,9 @@ impl Companion {
             self.refuse(NOT_FOUND);
             return;
         }
-        self.close_then(|timeline| {
+        // Even if it is never to show: nothing else would tell why nothing was pasted.
+        self.fold();
+        self.land(|timeline| {
             timeline.when(
                 0.,
                 |_| true,
@@ -2268,6 +2316,19 @@ impl Companion {
         }
     }
 
+    /// Nothing goes on, and nobody is busy with it.
+    fn free(&self) -> bool {
+        self.mode == Mode::Idle
+            && !self.away()
+            && !self.timeline.busy()
+            && !self.pressed
+            && !self.dragging
+            && !self.carrying_files
+            && !self.petted()
+            && self.flight.is_none()
+            && self.browsing.is_none()
+    }
+
     fn blink(&mut self, eye: usize, delay: f32) {
         self.timeline.blink(eye, delay);
     }
@@ -2275,9 +2336,7 @@ impl Companion {
     /// Cursor, hover, press, blinks and gaze: what changes without an action.
     fn track(&mut self, pose: &Pose, dt: f32, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.timeline.now();
-        if let Some(app) = self.overlay.foreground_app() {
-            self.previous = Some(app);
-        }
+        self.note_app_in_front();
         let cursor = self.overlay.cursor(window.scale_factor());
         if cursor != self.cursor {
             self.cursor = cursor;
@@ -2370,6 +2429,7 @@ impl Companion {
         self.doze(now);
         self.dress(now);
         self.celebrate_when_free();
+        self.leave_when_done(now);
 
         if let Some(double) = self.idle.blink(now)
             && !self.timeline.busy()

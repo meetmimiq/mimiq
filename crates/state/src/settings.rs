@@ -16,6 +16,7 @@ const SOLID: &str = "3d";
 const FLAT: &str = "2d";
 const FORM: &str = "shape";
 const OUTFIT: &str = "outfit";
+const PRESENCE: &str = "presence";
 const SHORTCUT: &str = "shortcut";
 const NO_SHORTCUT: &str = "none";
 const FOREVER: &str = "forever";
@@ -100,6 +101,36 @@ impl Wear {
     }
 }
 
+/// When the companion shows while it is closed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Presence {
+    #[default]
+    Always,
+    /// It comes out to react to a copy, then goes back in.
+    OnCopy,
+    Never,
+}
+
+impl Presence {
+    const SAVED: [(Self, &str); 3] = [
+        (Self::Always, "always"),
+        (Self::OnCopy, "on_copy"),
+        (Self::Never, "never"),
+    ];
+
+    fn read(saved: &str) -> Option<Self> {
+        let (presence, _) = Self::SAVED.into_iter().find(|(_, name)| *name == saved)?;
+        Some(presence)
+    }
+
+    fn saved(self) -> &'static str {
+        Self::SAVED
+            .into_iter()
+            .find(|(presence, _)| *presence == self)
+            .map_or("", |(_, name)| name)
+    }
+}
+
 pub struct Settings {
     store: Store,
     volume: f32,
@@ -110,6 +141,7 @@ pub struct Settings {
     style: Style,
     form: Form,
     wear: Wear,
+    presence: Presence,
     shortcut: Option<Shortcut>,
     recording_shortcut: bool,
     /// `None` when Windows did not let the app hear the keyboard.
@@ -172,6 +204,9 @@ impl Settings {
                 .unwrap_or_default(),
             wear: read(OUTFIT)
                 .and_then(|value| Wear::read(&value))
+                .unwrap_or_default(),
+            presence: read(PRESENCE)
+                .and_then(|value| Presence::read(&value))
                 .unwrap_or_default(),
             shortcut: match read(SHORTCUT) {
                 Some(value) if value == NO_SHORTCUT => None,
@@ -244,6 +279,10 @@ impl Settings {
 
     pub fn wear(&self) -> Wear {
         self.wear
+    }
+
+    pub fn presence(&self) -> Presence {
+        self.presence
     }
 
     /// What opens the panel from any app, if anything does.
@@ -332,6 +371,11 @@ impl Settings {
         self.save(OUTFIT, wear.saved(), cx);
     }
 
+    pub fn set_presence(&mut self, presence: Presence, cx: &mut Context<Self>) {
+        self.presence = presence;
+        self.save(PRESENCE, presence.saved(), cx);
+    }
+
     fn save(&self, key: &str, value: &str, cx: &mut Context<Self>) {
         if let Err(error) = self.store.set_setting(key, value) {
             eprintln!("mimiq: the {key} setting was not saved ({error})");
@@ -358,5 +402,13 @@ mod tests {
             assert_eq!(Form::read(form.saved()), Some(form));
         }
         assert_eq!(Form::read("star"), None);
+    }
+
+    #[test]
+    fn reads_back_every_presence() {
+        for (presence, _) in Presence::SAVED {
+            assert_eq!(Presence::read(presence.saved()), Some(presence));
+        }
+        assert_eq!(Presence::read("sometimes"), None);
     }
 }

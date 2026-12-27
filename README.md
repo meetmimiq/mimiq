@@ -40,6 +40,7 @@ and whether Mimiq is in 3D or in 2D.
 
 When nothing happens for a while, it falls asleep. When you play a game or watch a video full screen,
 it hides in the taskbar and comes back after.
+If you'd rather keep your screen clear, it can stay there: it then only comes out when you copy, or never.
 
 ## Getting started
 
@@ -102,6 +103,7 @@ Each setting is a poster, and Mimiq acts out what you choose:
 - **Style**: Mimiq in 3D or in 2D
 - **Shape**: a block, a jelly or an onigiri
 - **Outfit**: dressed for the day, a pumpkin, sunglasses, fairy lights, or nothing
+- **Presence**: always there, out only when you copy, or never
 - **Sleep**: how long before it dozes off, 10 seconds to 5 minutes, or never
 - **Voice**: the volume of its little sounds, or none
 - **Shortcut** that opens Mimiq from any app: <kbd>Win</kbd> + <kbd>V</kbd>, another one, or none

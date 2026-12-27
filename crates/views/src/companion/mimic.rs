@@ -25,6 +25,7 @@ pub const RED: u32 = 0xff4d6d;
 pub const PINK: u32 = 0xff7eb6;
 pub const ORANGE: u32 = 0xff9f43;
 pub const YELLOW: u32 = 0xffd43b;
+pub const LIME: u32 = 0xc0eb75;
 pub const GREEN: u32 = 0x51cf66;
 pub const BLUE: u32 = 0x4dabf7;
 const LIGHT_BLUE: u32 = 0x99e9f2;

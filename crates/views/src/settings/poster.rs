@@ -1,9 +1,9 @@
 //! What each poster is about: its color, the options to pick from, and the word it is told by.
 
 use gpui::{Context, Hsla};
-use state::{Form, Settings, Style, Wear};
+use state::{Form, Presence, Settings, Style, Wear};
 
-use crate::companion::mimic::{BLUE, CYAN, GREEN, ORANGE, PINK, PURPLE, RED, YELLOW, color};
+use crate::companion::mimic::{BLUE, CYAN, GREEN, LIME, ORANGE, PINK, PURPLE, RED, YELLOW, color};
 
 /// The value of an option, what it is called, and its word.
 type Choice<T> = (T, &'static str, &'static str);
@@ -21,6 +21,11 @@ const OUTFITS: [Choice<Wear>; 5] = [
     (Wear::Pumpkin, "Pumpkin", "Boo!"),
     (Wear::Sunglasses, "Sunglasses", "Cool"),
     (Wear::Lights, "Lights", "Merry"),
+];
+const PRESENCES: [Choice<Presence>; 3] = [
+    (Presence::Always, "Always", "Here"),
+    (Presence::OnCopy, "On copy", "Peek"),
+    (Presence::Never, "Never", "Gone"),
 ];
 const SLEEP_DELAYS: [Choice<Option<u32>>; 5] = [
     (Some(10), "10 s", "10s"),
@@ -51,6 +56,7 @@ pub enum Poster {
     Style,
     Shape,
     Outfit,
+    Presence,
     Sleep,
     Voice,
     Shortcut,
@@ -66,10 +72,11 @@ pub struct Shown {
 }
 
 impl Poster {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Style,
         Self::Shape,
         Self::Outfit,
+        Self::Presence,
         Self::Sleep,
         Self::Voice,
         Self::Shortcut,
@@ -82,6 +89,7 @@ impl Poster {
             Self::Style => "Style",
             Self::Shape => "Shape",
             Self::Outfit => "Outfit",
+            Self::Presence => "Presence",
             Self::Sleep => "Sleep",
             Self::Voice => "Voice",
             Self::Shortcut => "Shortcut",
@@ -95,6 +103,7 @@ impl Poster {
             Self::Style => PURPLE,
             Self::Shape => CYAN,
             Self::Outfit => ORANGE,
+            Self::Presence => LIME,
             Self::Sleep => BLUE,
             Self::Voice => PINK,
             Self::Shortcut => YELLOW,
@@ -115,7 +124,7 @@ impl Poster {
 
     /// Only where Mimiq goes through it.
     pub fn has_floor(self) -> bool {
-        self == Self::Startup
+        matches!(self, Self::Presence | Self::Startup)
     }
 
     /// Its options side by side, for those that have some.
@@ -124,6 +133,7 @@ impl Poster {
             Self::Style => shown(&STYLES),
             Self::Shape => shown(&SHAPES),
             Self::Outfit => shown(&OUTFITS),
+            Self::Presence => shown(&PRESENCES),
             Self::Sleep => shown(&SLEEP_DELAYS),
             Self::Startup => shown(&STARTUP),
             Self::Memory => shown(&HISTORY_PERIODS),
@@ -136,6 +146,7 @@ impl Poster {
             Self::Style => place(&STYLES, settings.style()),
             Self::Shape => place(&SHAPES, settings.form()),
             Self::Outfit => place(&OUTFITS, settings.wear()),
+            Self::Presence => place(&PRESENCES, settings.presence()),
             Self::Sleep => place(&SLEEP_DELAYS, settings.sleep_after()),
             Self::Startup => place(&STARTUP, settings.launch_at_startup()),
             Self::Memory => place(&HISTORY_PERIODS, settings.keep_history_days()),
@@ -148,6 +159,7 @@ impl Poster {
             Self::Style => settings.set_style(STYLES[i].0, cx),
             Self::Shape => settings.set_form(SHAPES[i].0, cx),
             Self::Outfit => settings.set_wear(OUTFITS[i].0, cx),
+            Self::Presence => settings.set_presence(PRESENCES[i].0, cx),
             Self::Sleep => settings.set_sleep_after(SLEEP_DELAYS[i].0, cx),
             Self::Startup => settings.set_launch_at_startup(STARTUP[i].0, cx),
             Self::Memory => settings.set_keep_history_days(HISTORY_PERIODS[i].0, cx),

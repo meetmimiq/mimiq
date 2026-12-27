@@ -6,13 +6,13 @@ use std::f32::consts::TAU;
 use gpui::Hsla;
 use jiff::civil::Date;
 use sound::{Sound, play};
-use state::Milestone;
+use state::{Milestone, Presence};
 
 use super::eye_shapes::EyeShape;
 use super::mimic::{self, BLUE, GREEN, ORANGE, PINK, PURPLE, RED, YELLOW};
 use super::rig::Rig;
 use super::wrapped::grouped;
-use super::{Companion, Mode, lerp, motion, noise};
+use super::{Companion, lerp, motion, noise};
 
 // It crouches, then hops twice, a burst of confetti on each hop.
 const CROUCH: [f32; 2] = [1.12, 0.82];
@@ -93,6 +93,10 @@ impl Confetti {
         self.pieces.retain(|piece| piece.left > 0.);
     }
 
+    pub fn is_over(&self) -> bool {
+        self.pieces.is_empty()
+    }
+
     /// The outline and the color of each piece.
     pub fn pieces(&self) -> Vec<([[f32; 2]; 4], Hsla)> {
         self.pieces
@@ -121,16 +125,12 @@ impl Companion {
     /// Celebrates the milestone passed, once nothing else goes on: after the copy itself, the
     /// panel, a drag or a full screen app.
     pub(super) fn celebrate_when_free(&mut self) {
-        let free = self.mode == Mode::Idle
-            && !self.away()
-            && !self.timeline.busy()
-            && !self.pressed
-            && !self.dragging
-            && !self.carrying_files
-            && !self.petted()
-            && self.flight.is_none()
-            && self.browsing.is_none();
-        if free && let Some(milestone) = self.milestone.take() {
+        if self.presence == Presence::Never {
+            self.milestone = None;
+        }
+        if self.free()
+            && let Some(milestone) = self.milestone.take()
+        {
             self.celebrate(milestone);
         }
     }

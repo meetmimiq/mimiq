@@ -378,6 +378,11 @@ impl Bubble {
         self.y.to_with(BUBBLE_LEAVE, motion::QUICK);
     }
 
+    /// Or on its way out.
+    pub fn is_hidden(&self) -> bool {
+        self.opacity.target() == 0.
+    }
+
     fn step(&mut self, dt: f32) {
         if self.left > 0. {
             self.left -= dt;

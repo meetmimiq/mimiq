@@ -1,4 +1,4 @@
-use gpui::{Bounds, Pixels, Point, Window, point, px};
+use gpui::{Bounds, Pixels, Point, Size, Window, point, px};
 
 pub struct Overlay;
 
@@ -40,7 +40,18 @@ impl Overlay {
     pub fn set_visible(&self, _visible: bool) {}
 }
 
-pub fn drag_out(_what: &crate::DragOut) -> bool {
+#[derive(Clone, Copy)]
+pub struct DragPreview;
+
+impl DragPreview {
+    pub fn attach(_window: &Window, _size: Size<Pixels>) -> Self {
+        Self
+    }
+
+    pub fn hide(self) {}
+}
+
+pub fn drag_out(_what: &crate::DragOut, _preview: Option<DragPreview>) -> bool {
     false
 }
 

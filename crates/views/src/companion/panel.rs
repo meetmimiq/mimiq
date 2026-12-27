@@ -5,24 +5,24 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnimationExt, AnyElement, AppContext, Bounds, ClickEvent, Context, Div, DragMoveEvent,
-    ElementId, Entity, ExternalPaths, Focusable, FontWeight, Hsla, Image, ImageFormat, Img,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ObjectFit, ParentElement,
-    PathBuilder, Pixels, Point, Render, ScrollEvent, ScrollHandle, SharedString, SpringAnimation,
-    Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, canvas, deferred, div, img,
-    linear_color_stop, linear_gradient, point, prelude::FluentBuilder, px, rgba,
+    AnyElement, AppContext, Bounds, ClickEvent, Context, Div, DragMoveEvent, ElementId, Entity,
+    ExternalPaths, Focusable, FontWeight, Hsla, Image, ImageFormat, Img, InteractiveElement,
+    IntoElement, MouseButton, MouseDownEvent, ObjectFit, ParentElement, PathBuilder, Pixels, Point,
+    Render, ScrollEvent, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    StyledImage, Window, canvas, deferred, div, img, linear_color_stop, linear_gradient, point,
+    prelude::FluentBuilder, px, rgba,
 };
 use sound::{Sound, play};
 use state::{Clip, ClipId, ClipsView, Collection, CollectionId, Kind, Source, Tab, Wrapped};
 use ui::{ActiveTheme, IconName, TextInput, icon};
 
 use super::arrange::TabSlots;
+use super::carried::{Carried, DraggedClip};
 use super::details::{self, Details, Origin};
 use super::excerpt::{Excerpt, Excerpts};
 use super::filter;
 use super::layout::{Layout, SECTION_PITCH};
 use super::menu::{self, Menu, Target};
-use super::motion;
 use super::rig::{ClosedTab, Reveal, Rig};
 use super::unfold::Parting;
 use super::wrapped::{self, Show};
@@ -77,12 +77,6 @@ const PLUS_ONE_TEXT_SIZE: f32 = 12.;
 const NAMING_WIDTH: f32 = 120.;
 /// How much the + widens into the field for a new collection's name, narrowing the tabs.
 pub const NAMING_GROWTH: f32 = NAMING_WIDTH - CHIP_HEIGHT;
-const DRAGGED_MAX_WIDTH: f32 = 200.;
-/// The dragged clip's pill sits this far below and right of the cursor.
-const DRAGGED_NUDGE: f32 = 10.;
-// It comes out of the cursor as the clip comes unstuck.
-const DRAGGED_FROM: f32 = 0.6;
-const DRAGGED_BLUR: f32 = 3.;
 pub const LIST_TOP: f32 = CHIPS_TOP + CHIP_HEIGHT + 6.;
 pub const LIST_INSET: f32 = 6.;
 pub const ROW_PITCH: f32 = 50.;
@@ -432,11 +426,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
             let id = clip.id;
             let [aside, away] = parting.push(layout.spot(i, column_pitch));
             let (left, top) = (left + aside, top + away);
-            let dragged = DraggedClip {
-                id,
-                name: name(clip).into(),
-                grab: Point::default(),
-            };
+            let companion = cx.weak_entity();
             let filter = source.is_none().then_some((i, cx));
             let order = rig.pile.position(id);
             let shown = rig.hover.shown(id);
@@ -469,12 +459,10 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                         this.rig.hover.leave(id);
                     }
                 }))
-                .on_drag(dragged, |dragged, grab, _, cx| {
+                .on_drag(DraggedClip(id), move |_, grab, _, cx| {
                     play(Sound::Peel);
-                    cx.new(|_| DraggedClip {
-                        grab,
-                        ..dragged.clone()
-                    })
+                    let clip = companion.read_with(cx, |this, cx| this.clip_shown(id, cx));
+                    cx.new(|_| Carried::new(clip.ok().flatten(), grab))
                 })
                 .opacity(if sorted == Some(i) {
                     opacity(reveal) * SORTED_OPACITY
@@ -809,7 +797,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                     f32::from(at.x - event.bounds.left()),
                     f32::from(at.y - event.bounds.top()),
                 ];
-                let clip = event.drag(cx).id;
+                let clip = event.drag(cx).0;
                 this.sort_over(clip, over, event.bounds.contains(&at), cx);
             }),
         )
@@ -1696,54 +1684,6 @@ pub fn scrollbar(
     )
 }
 
-/// A clip on its way to a collection, and what follows the cursor.
-#[derive(Clone)]
-pub struct DraggedClip {
-    pub id: ClipId,
-    name: SharedString,
-    /// Where the row was grabbed: GPUI draws this from the row's corner, so the pill is put
-    /// back under the cursor.
-    grab: Point<Pixels>,
-}
-
-impl Render for DraggedClip {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let colors = theme.colors;
-        let pill = div()
-            .max_w(px(DRAGGED_MAX_WIDTH))
-            .h(px(CHIP_HEIGHT))
-            .px(px(CHIP_PADDING))
-            .flex()
-            .items_center()
-            .rounded_full()
-            .bg(colors.bubble)
-            .border_1()
-            .border_color(colors.bubble_border)
-            .font_family(theme.font_family)
-            .text_size(px(CHIP_TEXT_SIZE))
-            .text_color(colors.text)
-            .child(div().truncate().child(self.name.clone()))
-            .with_spring(
-                "out",
-                SpringAnimation::new(motion::HATCH).to(true).from(false),
-                |pill, phase| {
-                    let blur = DRAGGED_BLUR * (1. - phase.0);
-                    pill.opacity((phase.0 * 2.).clamp(0., 1.))
-                        .when((phase.0 - 1.).abs() > 0.001, |pill| {
-                            pill.layer_scale(DRAGGED_FROM + (1. - DRAGGED_FROM) * phase.0)
-                                .layer_scale_origin(point(0., 0.))
-                        })
-                        .when(blur > 0.2, |pill| pill.blur(px(blur)))
-                },
-            );
-        div()
-            .pl(self.grab.x + px(DRAGGED_NUDGE))
-            .pt(self.grab.y + px(DRAGGED_NUDGE))
-            .child(pill)
-    }
-}
-
 /// A collection's tab dragged to another place among the tabs. The tab itself slides along
 /// them: nothing else follows the cursor.
 pub struct DraggedTab;
@@ -2017,7 +1957,7 @@ fn chips(
             .drag_over::<DraggedClip>(move |chip, _, _, _| chip.bg(drop).text_color(text))
             .drag_over::<ExternalPaths>(move |chip, _, _, _| chip.bg(drop).text_color(text))
             .on_drop(cx.listener(move |this, dragged: &DraggedClip, _, cx| {
-                this.drop_clip(id, dragged.id, cx)
+                this.drop_clip(id, dragged.0, cx)
             }))
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
                 this.drop_files(Some(id), paths, cx)

@@ -18,7 +18,7 @@ pub use clipboard::{
     add_bitmap_to_clipboard, clipboard_is_private, clipboard_page, clipboard_sequence,
     clipboard_source, write_files_to_clipboard,
 };
-pub use drag::drag_out;
+pub use drag::{DragPreview, drag_out};
 pub(crate) use icon::app_icon;
 pub use icon::{file_icon, set_window_icon};
 pub use mouse::primary_button_down;

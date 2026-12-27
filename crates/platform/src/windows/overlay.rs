@@ -59,38 +59,12 @@ pub struct Overlay {
 
 impl Overlay {
     pub fn attach(window: &Window) -> Self {
-        let handle = HasWindowHandle::window_handle(window).expect("window handle");
-        let RawWindowHandle::Win32(raw) = handle.as_raw() else {
-            unreachable!("not a Win32 window")
-        };
-        let hwnd = HWND(raw.hwnd.get() as *mut c_void);
-        let this = Self { hwnd };
-        this.set_ex_style(WS_EX_NOACTIVATE.0, true);
-        // Windows 11 rounds and shadows every top-level window, a transparent one included.
-        unsafe {
-            let corners = DWMWCP_DONOTROUND;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE,
-                &corners as *const _ as *const c_void,
-                size_of_val(&corners) as u32,
-            );
-            let policy = DWMNCRP_DISABLED;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_NCRENDERING_POLICY,
-                &policy as *const _ as *const c_void,
-                size_of_val(&policy) as u32,
-            );
-        }
-        // Layered, so that WS_EX_TRANSPARENT lets clicks through; without attributes it is never shown.
-        this.set_ex_style(WS_EX_LAYERED.0, true);
-        let _ = unsafe { SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA) };
+        let hwnd = float(window);
         let gpui =
             unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, window_proc as *const () as isize) };
         GPUI_PROC.store(gpui, Ordering::Relaxed);
         OVERLAY.store(hwnd.0 as isize, Ordering::Relaxed);
-        this
+        Self { hwnd }
     }
 
     /// Gives the overlay its turn after the frame another of the app's windows is drawing. Windows
@@ -187,12 +161,12 @@ impl Overlay {
     /// Lets clicks through to the windows below. The caller polls the cursor against the
     /// companion's shape, since a click-through window gets no mouse events.
     pub fn set_click_through(&self, through: bool) {
-        self.set_ex_style(WS_EX_TRANSPARENT.0, through);
+        set_ex_style(self.hwnd, WS_EX_TRANSPARENT.0, through);
     }
 
     pub fn set_activatable(&self, activatable: bool) {
         NO_ACTIVATE.store(!activatable, Ordering::Relaxed);
-        self.set_ex_style(WS_EX_NOACTIVATE.0, !activatable);
+        set_ex_style(self.hwnd, WS_EX_NOACTIVATE.0, !activatable);
     }
 
     /// Brings the overlay to the foreground, so it gets the keyboard.
@@ -248,18 +222,50 @@ impl Overlay {
         let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
         let _ = unsafe { ShowWindow(self.hwnd, command) };
     }
+}
 
-    fn set_ex_style(&self, flag: u32, on: bool) {
-        unsafe {
-            let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
-            let next = if on {
-                style | flag as isize
-            } else {
-                style & !(flag as isize)
-            };
-            if next != style {
-                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, next);
-            }
+/// Makes a transparent window of the app one that is never activated, with nothing around what
+/// is drawn in it, and that `WS_EX_TRANSPARENT` lets clicks through.
+pub(super) fn float(window: &Window) -> HWND {
+    let handle = HasWindowHandle::window_handle(window).expect("window handle");
+    let RawWindowHandle::Win32(raw) = handle.as_raw() else {
+        unreachable!("not a Win32 window")
+    };
+    let hwnd = HWND(raw.hwnd.get() as *mut c_void);
+    set_ex_style(hwnd, WS_EX_NOACTIVATE.0, true);
+    // Windows 11 rounds and shadows every top-level window, a transparent one included.
+    unsafe {
+        let corners = DWMWCP_DONOTROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corners as *const _ as *const c_void,
+            size_of_val(&corners) as u32,
+        );
+        let policy = DWMNCRP_DISABLED;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_NCRENDERING_POLICY,
+            &policy as *const _ as *const c_void,
+            size_of_val(&policy) as u32,
+        );
+    }
+    // Without attributes, a layered window is never shown.
+    set_ex_style(hwnd, WS_EX_LAYERED.0, true);
+    let _ = unsafe { SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA) };
+    hwnd
+}
+
+pub(super) fn set_ex_style(hwnd: HWND, flag: u32, on: bool) {
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let next = if on {
+            style | flag as isize
+        } else {
+            style & !(flag as isize)
+        };
+        if next != style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
         }
     }
 }

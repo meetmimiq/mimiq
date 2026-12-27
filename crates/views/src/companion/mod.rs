@@ -4,6 +4,7 @@
 mod arrange;
 mod away;
 mod browse;
+mod carried;
 mod celebrate;
 mod christmas;
 mod copy;
@@ -64,6 +65,7 @@ use ui::{ActiveTheme, IconName, TextInput, TextInputEvent};
 use arrange::{TabSlots, TabSorting};
 use away::Away;
 use browse::Browsing;
+use carried::Follower;
 use details::{Details, Extra};
 use excerpt::Excerpts;
 use eye_shapes::EyeShape;
@@ -340,6 +342,8 @@ pub struct Companion {
     dragged: Option<ClipId>,
     /// The system's drag and drop has the clip, until it is dropped.
     dragging_out: bool,
+    /// What follows the cursor meanwhile, once a clip was dragged out.
+    follower: Option<Follower>,
     /// Files dragged from another app are over the window.
     carrying_files: bool,
     /// Since when files are held over the compact companion.
@@ -491,6 +495,7 @@ impl Companion {
             tab_slots: Rc::default(),
             dragged: None,
             dragging_out: false,
+            follower: None,
             carrying_files: false,
             files_held_since: None,
             opened_for_files: None,

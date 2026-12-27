@@ -29,6 +29,10 @@ const SHELL_CLASSES: [&str; 4] = [
     "TopLevelWindowForOverflowXamlIsland",
 ];
 
+/// The desktop, which takes the foreground when its wallpaper is clicked: the second one holds it
+/// instead for some wallpapers.
+const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
+
 /// App names by executable path: reading them takes a few file reads.
 static APP_NAMES: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
 
@@ -50,10 +54,19 @@ impl AppWindow {
         if pid == unsafe { GetCurrentProcessId() } {
             return false;
         }
+        !SHELL_CLASSES.contains(&self.class().as_str())
+    }
+
+    /// Whether this is the desktop: files can be pasted there, but it is always as large as the
+    /// display.
+    pub(super) fn is_desktop(self) -> bool {
+        DESKTOP_CLASSES.contains(&self.class().as_str())
+    }
+
+    fn class(self) -> String {
         let mut class = [0u16; 64];
         let len = unsafe { GetClassNameW(self.0, &mut class) }.max(0) as usize;
-        let class = String::from_utf16_lossy(&class[..len]);
-        !SHELL_CLASSES.contains(&class.as_str())
+        String::from_utf16_lossy(&class[..len])
     }
 
     pub fn activate(self) -> bool {
@@ -142,4 +155,22 @@ fn description(path: &str) -> Option<String> {
     let text = String::from_utf16_lossy(text);
     let text = text.trim_end_matches('\0').trim();
     (!text.is_empty()).then(|| text.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::UI::WindowsAndMessaging::GetShellWindow;
+
+    use super::*;
+
+    #[test]
+    fn the_desktop_takes_a_paste_but_is_no_full_screen_app() {
+        let desktop = unsafe { GetShellWindow() };
+        // No desktop without Explorer, as on a build server.
+        if desktop.is_invalid() {
+            return;
+        }
+        assert!(AppWindow(desktop).is_other_app());
+        assert!(AppWindow(desktop).is_desktop());
+    }
 }

@@ -182,7 +182,7 @@ impl Overlay {
     /// Whether another app fills the display the overlay is on, as a game or a video in full
     /// screen does: Windows says so, and its window covers the whole display.
     pub fn full_screen_app_in_front(&self) -> bool {
-        let Some(app) = self.foreground_app() else {
+        let Some(app) = self.foreground_app().filter(|app| !app.is_desktop()) else {
             return false;
         };
         let full_screen = unsafe { SHQueryUserNotificationState() }.is_ok_and(|state| {

@@ -17,6 +17,7 @@ ui = { path = "crates/ui" }
 views = { path = "crates/views" }
 
 dirs = "6"
+embed-resource = "3"
 futures = "0.3"
 rusqlite = { version = "0.40", features = ["bundled", "functions"] }
 

@@ -1,0 +1,2 @@
+// The app's icon, in File Explorer and on shortcuts. GPUI gives icon 1 to its windows.
+1 ICON "../../assets/app/mimiq.ico"

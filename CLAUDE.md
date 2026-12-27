@@ -30,7 +30,7 @@ Cargo workspace, edition 2024, resolver 3, toolchain pinned in `rust-toolchain.t
 
 ```
 crates/
-  mimiq/       binary: main, opens the companion's window
+  mimiq/       binary: main, opens the companion's window; its icon is embedded from assets/app
   views/       the companion, the clips panel it morphs into, and the settings window
   state/       GPUI entities shared by the views: the clips, kept in step with the clipboard,
                with their links' favicons fetched from the sites (ureq) and the text of their

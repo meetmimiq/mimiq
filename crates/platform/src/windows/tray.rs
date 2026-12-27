@@ -44,14 +44,13 @@ pub struct Tray {
 }
 
 impl Tray {
-    /// Adds the icon, drawn by `pixels` (RGBA, row by row) at the size the system asks for.
+    /// Adds the icon, at the size the system asks for.
     pub fn new(
         tooltip: &str,
-        pixels: impl FnOnce(u32) -> Vec<u8>,
         items: Vec<TrayItem>,
     ) -> Option<(Self, UnboundedReceiver<TrayEvent>)> {
         let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
-        let icon = icon::from_rgba(size, &pixels(size))?;
+        let icon = icon::embedded(size)?;
         let hwnd = window()?;
         let mut data = NOTIFYICONDATAW {
             cbSize: size_of::<NOTIFYICONDATAW>() as u32,

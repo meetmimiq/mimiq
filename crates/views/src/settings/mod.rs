@@ -122,7 +122,7 @@ pub fn open(cx: &mut App) {
         ..Default::default()
     };
     let window = cx.open_window(options, move |window, cx| {
-        platform::set_window_icon(window, |size| crate::companion::icon(size, cx));
+        platform::set_window_icon(window);
         cx.new(|cx| SettingsWindow::new(window, cx))
     });
     cx.spawn(async move |cx| match window.await {

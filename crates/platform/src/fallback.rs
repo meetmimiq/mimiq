@@ -143,7 +143,6 @@ pub struct Tray;
 impl Tray {
     pub fn new(
         _tooltip: &str,
-        _pixels: impl FnOnce(u32) -> Vec<u8>,
         _items: Vec<crate::TrayItem>,
     ) -> Option<(
         Self,
@@ -161,7 +160,7 @@ pub fn set_launch_at_startup(_launch: bool) -> bool {
     false
 }
 
-pub fn set_window_icon(_window: &Window, _pixels: impl Fn(u32) -> Vec<u8>) {}
+pub fn set_window_icon(_window: &Window) {}
 
 pub fn is_on_disk(path: &std::path::Path) -> bool {
     path.exists()

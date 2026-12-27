@@ -8,30 +8,33 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateCompatibleDC, CreateDIBSection,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits, HBITMAP, HGDIOBJ,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
+    DeleteObject, GetDIBits, HBITMAP, HGDIOBJ,
 };
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize, IBindCtx,
 };
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
     IShellItemImageFactory, SHCreateItemFromParsingName, SHDefExtractIconW, SIIGBF_ICONONLY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIconIndirect, DestroyIcon, GetIconInfo, HICON, ICON_BIG, ICON_SMALL, ICONINFO, SM_CXICON,
-    SM_CXSMICON, SendMessageW, WM_SETICON,
+    DestroyIcon, GetIconInfo, HICON, ICON_BIG, ICON_SMALL, ICONINFO, IMAGE_ICON, LR_DEFAULTCOLOR,
+    LoadImageW, SM_CXICON, SM_CXSMICON, SendMessageW, WM_SETICON,
 };
-use windows::core::HSTRING;
+use windows::core::{HSTRING, PCWSTR};
+
+/// The icon's number in the executable, given by `mimiq.rc`.
+const EMBEDDED_ID: usize = 1;
 
 // Icons by size, made once: a window icon must live as long as the window.
 thread_local! {
     static ICONS: RefCell<HashMap<u32, HICON>> = RefCell::new(HashMap::new());
 }
 
-/// Gives the window an icon, for the taskbar and Alt+Tab, drawn by `pixels` (RGBA, row by
-/// row) at each size Windows shows it.
-pub fn set_window_icon(window: &Window, pixels: impl Fn(u32) -> Vec<u8>) {
+/// Gives the window the app's icon, for the taskbar and Alt+Tab, at each size Windows shows it.
+pub fn set_window_icon(window: &Window) {
     let Ok(handle) = HasWindowHandle::window_handle(window) else {
         return;
     };
@@ -46,7 +49,7 @@ pub fn set_window_icon(window: &Window, pixels: impl Fn(u32) -> Vec<u8>) {
             if let Some(icon) = icons.get(&size) {
                 return Some(*icon);
             }
-            let icon = from_rgba(size, &pixels(size))?;
+            let icon = embedded(size)?;
             icons.insert(size, icon);
             Some(icon)
         });
@@ -63,49 +66,22 @@ pub fn set_window_icon(window: &Window, pixels: impl Fn(u32) -> Vec<u8>) {
     }
 }
 
-/// An icon from RGBA pixels, `size` by `size`.
-pub(super) fn from_rgba(size: u32, rgba: &[u8]) -> Option<HICON> {
+/// The app's own icon, embedded in the executable, `size` pixels square. The caller destroys it.
+pub(super) fn embedded(size: u32) -> Option<HICON> {
     let side = size as i32;
-    if rgba.len() != (size * size * 4) as usize {
-        return None;
+    let icon = unsafe {
+        let module = GetModuleHandleW(None).ok()?;
+        LoadImageW(
+            Some(module.into()),
+            PCWSTR(EMBEDDED_ID as *const u16),
+            IMAGE_ICON,
+            side,
+            side,
+            LR_DEFAULTCOLOR,
+        )
     }
-    let info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: side,
-            // Negative: rows from the top.
-            biHeight: -side,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    unsafe {
-        let mut bits = std::ptr::null_mut();
-        let color = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
-        let pixels = std::slice::from_raw_parts_mut(bits.cast::<u8>(), rgba.len());
-        for (to, [r, g, b, a]) in pixels
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(rgba.as_chunks::<4>().0)
-        {
-            *to = [*b, *g, *r, *a];
-        }
-        // With a 32-bit color bitmap the alpha decides, and the mask is ignored.
-        let mask = CreateBitmap(side, side, 1, 1, None);
-        let icon = CreateIconIndirect(&ICONINFO {
-            fIcon: true.into(),
-            hbmMask: mask,
-            hbmColor: color,
-            ..Default::default()
-        });
-        let _ = DeleteObject(HGDIOBJ(color.0));
-        let _ = DeleteObject(HGDIOBJ(mask.0));
-        icon.ok()
-    }
+    .ok()?;
+    Some(HICON(icon.0))
 }
 
 /// An app's icon, `size` pixels square, as RGBA rows: a packaged app's from its package, by

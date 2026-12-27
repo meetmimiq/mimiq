@@ -3,7 +3,7 @@ use std::future::ready;
 use futures::StreamExt;
 use gpui::{AsyncApp, WindowHandle};
 use platform::{Tray, TrayEvent, TrayItem};
-use views::companion::{self, Companion};
+use views::companion::Companion;
 
 const OPEN: usize = 0;
 const WRAPPED: usize = 1;
@@ -19,8 +19,7 @@ pub async fn run(companion: WindowHandle<Companion>, cx: &mut AsyncApp) {
         TrayItem::Separator,
         TrayItem::Action("Quit Mimiq"),
     ];
-    let tray = cx.update(|cx| Tray::new("Mimiq", |size| companion::icon(size, cx), menu));
-    let Some((tray, mut events)) = tray else {
+    let Some((tray, mut events)) = Tray::new("Mimiq", menu) else {
         eprintln!("mimiq: could not add the tray icon");
         return;
     };

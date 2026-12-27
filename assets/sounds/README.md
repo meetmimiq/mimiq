@@ -72,6 +72,7 @@ Times are in milliseconds from the start of the action. A sound with several bea
 | `remember` | In runs: two more echoes, 170 apart, for each longer time it keeps the clips |
 | `uh_oh`, `delete` | Asked to clear the history, and sure of it |
 | `hop`, `close` | Clicked where there is nothing to choose, and the window closed |
+| `hush` | It quits: the eyes shut, and the app is gone 500 later |
 
 Words that rise into place are silent, to leave room for what moves.
 

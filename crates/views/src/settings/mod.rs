@@ -56,6 +56,16 @@ const LIST_HOVER: f32 = 0.8;
 const MARKER_EYE: f32 = 7.2;
 const MARKER_GAP: f32 = 1.8;
 
+// Under the list, on the note's line. It can be clicked a little around its words.
+const QUIT: &str = "Quit Mimiq";
+const QUIT_TOP: f32 = 504.;
+const QUIT_HEIGHT: f32 = 30.;
+const QUIT_REACH: f32 = 10.;
+/// Its hum is under every poster's.
+const QUIT_NOTE: i32 = -5;
+/// Mimiq shuts its eyes, and is gone after this long.
+const GOODBYE_FOR: Duration = Duration::from_millis(500);
+
 // The controls, under it.
 const DECK_LEFT: f32 = 164.;
 const DECK_TOP: f32 = 452.;
@@ -142,6 +152,7 @@ pub struct SettingsWindow {
     confirm_clear: Option<Task<()>>,
     /// The period that was chosen, and how many clips it deletes once confirmed.
     confirm_period: Option<(usize, usize, Task<()>)>,
+    quitting: bool,
     last_frame: Instant,
 }
 
@@ -161,7 +172,9 @@ impl SettingsWindow {
         cx.on_release(|this, cx| {
             this.stop_recording(cx);
             this.let_go(cx);
-            play(Sound::Close);
+            if !this.quitting {
+                play(Sound::Close);
+            }
         })
         .detach();
 
@@ -196,12 +209,13 @@ impl SettingsWindow {
             shifts: Poster::ALL.map(|other| Spring::new(f32::from(other == poster), motion::POP)),
             confirm_clear: None,
             confirm_period: None,
+            quitting: false,
             last_frame: Instant::now(),
         }
     }
 
     fn show(&mut self, poster: Poster, cx: &mut Context<Self>) {
-        if poster == self.poster {
+        if poster == self.poster || self.quitting {
             return;
         }
         self.stop_recording(cx);
@@ -470,6 +484,27 @@ impl SettingsWindow {
         cx.notify();
     }
 
+    /// Mimiq shuts its eyes, the light goes out, and the app quits.
+    fn quit(&mut self, cx: &mut Context<Self>) {
+        if self.quitting {
+            return;
+        }
+        self.quitting = true;
+        self.stop_recording(cx);
+        self.confirm_clear = None;
+        self.confirm_period = None;
+        self.arriving = None;
+        self.stage.turn_off();
+        play(Sound::Hush);
+        // Closing the window meanwhile doesn't call it off.
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(GOODBYE_FOR).await;
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+        cx.notify();
+    }
+
     /// The giant word: what is chosen, in short.
     fn word(&self, cx: &App) -> SharedString {
         let settings = self.settings.read(cx);
@@ -667,6 +702,31 @@ impl SettingsWindow {
             .children(items)
     }
 
+    fn quit_button(&self, cx: &Context<Self>) -> impl IntoElement {
+        let text = cx.theme().colors.text;
+        div()
+            .id("quit")
+            .absolute()
+            .left(px(PADDING - QUIT_REACH))
+            .top(px(QUIT_TOP))
+            .flex()
+            .items_center()
+            .h(px(QUIT_HEIGHT))
+            .px(px(QUIT_REACH))
+            .cursor_pointer()
+            .text_size(px(TITLE_SIZE))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(text.opacity(LIST_FAINT))
+            .hover(|button| button.text_color(text.opacity(LIST_HOVER)))
+            .on_hover(cx.listener(|this, hovered: &bool, _, _| {
+                if *hovered && !this.quitting {
+                    play_run(Sound::Hover, [(0., QUIT_NOTE, HUM)]);
+                }
+            }))
+            .on_click(cx.listener(|this, _, _, cx| this.quit(cx)))
+            .child(QUIT)
+    }
+
     fn step(&mut self, window: &Window, cx: &App) {
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(MAX_FRAME);
@@ -749,6 +809,7 @@ impl Render for SettingsWindow {
             .child(self.stage.body(cx))
             .child(mimiq)
             .child(list)
+            .child(self.quit_button(cx))
             .child(deck)
             .when(self.poster == Poster::Shape, |poster| {
                 poster.child(self.shapes.draw(self.stage.halo(), cx))

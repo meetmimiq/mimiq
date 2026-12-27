@@ -200,15 +200,20 @@ impl Stage {
         }
     }
 
-    /// Shuts its eyes, and its light goes out.
+    /// Shuts its eyes, and its light goes out. It is back above the floor.
     pub fn shut(&mut self) {
-        self.settle();
+        self.turn_off();
         self.rig.body.y.to_with(0., motion::BODY);
+    }
+
+    /// Shuts its eyes, and its light goes out, wherever it is.
+    pub fn turn_off(&mut self) {
+        self.settle();
         self.power.to_with(0., LIGHT_OUT);
         self.close_eyes();
     }
 
-    /// From `shut` to `shine`. Its eyes stay shut: a blink or a sign on its way out would open them.
+    /// Until `shine`. Its eyes stay shut: a blink or a sign on its way out would open them.
     fn dark(&self) -> bool {
         self.power.target() == 0.
     }
@@ -597,6 +602,18 @@ mod tests {
                 assert!((0..2).all(|i| stage.rig.eyes[i].x.target() == homes[i][0]));
             }
         }
+    }
+
+    #[test]
+    fn turned_off_under_the_floor_it_stays_there() {
+        let mut stage = stage();
+        stage.hide(true);
+        play_on(&mut stage, 2.);
+        stage.turn_off();
+        play_on(&mut stage, 0.5);
+        assert!(stage.rig.body.y.value() > HIDDEN * SIDE - 1.);
+        assert!(stage.light().power < 0.01);
+        assert!(stage.rig.eyes.iter().all(|eye| eye.blink.value() < 0.2));
     }
 
     #[test]

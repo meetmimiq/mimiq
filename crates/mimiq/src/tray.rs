@@ -1,3 +1,5 @@
+use std::future::ready;
+
 use futures::StreamExt;
 use gpui::{AsyncApp, WindowHandle};
 use platform::{Tray, TrayEvent, TrayItem};
@@ -22,6 +24,15 @@ pub async fn run(companion: WindowHandle<Companion>, cx: &mut AsyncApp) {
         eprintln!("mimiq: could not add the tray icon");
         return;
     };
+    // Removed as the app quits, or a dead icon stays until the cursor passes over it.
+    let mut tray = Some(tray);
+    cx.update(|cx| {
+        cx.on_app_quit(move |_| {
+            tray.take();
+            ready(())
+        })
+        .detach();
+    });
     while let Some(event) = events.next().await {
         match event {
             TrayEvent::Click => {
@@ -36,12 +47,7 @@ pub async fn run(companion: WindowHandle<Companion>, cx: &mut AsyncApp) {
                 });
             }
             TrayEvent::Menu(SETTINGS) => cx.update(views::settings::open),
-            TrayEvent::Menu(QUIT) => {
-                // Removed before quitting, or a dead icon stays until the cursor passes over it.
-                drop(tray);
-                cx.update(|cx| cx.quit());
-                return;
-            }
+            TrayEvent::Menu(QUIT) => cx.update(|cx| cx.quit()),
             TrayEvent::Menu(_) => {}
         }
     }

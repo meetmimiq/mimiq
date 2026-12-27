@@ -144,7 +144,7 @@ No. Password managers mark the passwords they copy as private, and Mimiq skips t
 Only from that collection. A clip is deleted once it's in no tab at all.
 
 **How do I quit Mimiq?**
-Right-click its icon in the system tray and choose **Quit Mimiq**.
+Click **Quit Mimiq** at the bottom of the settings, or right-click its icon in the system tray and choose it there.
 
 ## Install
 

@@ -76,4 +76,4 @@ Times are in milliseconds from the start of the action. A sound with several bea
 
 Words that rise into place are silent, to leave room for what moves.
 
-Blinking, falling asleep, and diving when an app goes full screen are silent on purpose.
+Blinking, falling asleep, and slipping away when an app goes full screen are silent on purpose.

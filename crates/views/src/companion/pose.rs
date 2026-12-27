@@ -77,6 +77,7 @@ impl Pose {
         let [eye_size, eyes_lower] = rig.form.eyes(side);
         let sleep = rig.sleep.value();
         let depth = (BREATH_DEPTH + (SLEEP_BREATH_DEPTH - BREATH_DEPTH) * sleep) * (1. - panelness);
+        let size = rig.hiding.size();
         Self {
             anchor,
             width,
@@ -97,10 +98,14 @@ impl Pose {
             ],
             halo_width: (HALO_WIDTH * side).min(radius),
             halo: 1. - flatness,
-            offset: [body.x.value(), body.y.value()],
+            // It shrinks around its middle, not on its feet.
+            offset: [
+                body.x.value() + rig.hiding.aside(),
+                body.y.value() - (1. - size) * height / 2.,
+            ],
             scale: [
-                body.scale_x.value() * (1. - depth * 0.5 * breath),
-                body.scale_y.value() * (1. + depth * breath),
+                body.scale_x.value() * (1. - depth * 0.5 * breath) * size,
+                body.scale_y.value() * (1. + depth * breath) * size,
             ],
             sin_cos: body.rotation.value().to_radians().sin_cos(),
         }

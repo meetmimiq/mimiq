@@ -348,7 +348,7 @@ pub struct Companion {
     files_held_since: Option<f32>,
     /// The panel opened for files dragged in, not focused yet: whether some were dropped in it.
     opened_for_files: Option<bool>,
-    /// Whether it is out of sight, in the taskbar.
+    /// Whether it is out of sight.
     away: Away,
     full_screen_since: Option<f32>,
     presence: Presence,
@@ -383,6 +383,8 @@ pub struct Companion {
     /// clock, which stops while it is hidden.
     blurred_at: Option<Instant>,
     last_frame: Instant,
+    /// Device pixels to a point, as last drawn.
+    scale: f32,
     /// Holds back Ctrl+V while clips wait in the paste order.
     paste_key: Option<platform::PasteKey>,
     /// Where the button that cancels the paste order was drawn, while it shows.
@@ -516,6 +518,7 @@ impl Companion {
             view: settings.read(cx).clips_view(),
             blurred_at: None,
             last_frame: Instant::now(),
+            scale: window.scale_factor(),
             paste_key: None,
             cancel_paste_order_at: Default::default(),
         };
@@ -542,7 +545,11 @@ impl Companion {
     fn neutral(&mut self) {
         let lifted = self.hover && self.mode == Mode::Idle;
         let panel_eyes = self.panel_eyes();
+        let here = !self.away();
         let rig = &mut self.rig;
+        if here {
+            rig.hiding.out.to_with(0., motion::BODY);
+        }
         let geometry = rig.geometry;
         let (homes, radius) = match self.mode {
             Mode::Open => panel_eyes,
@@ -575,9 +582,9 @@ impl Companion {
         if self.mode == Mode::Open {
             return;
         }
-        let sunk = self.away();
-        if sunk {
-            self.come_back(cx);
+        if self.away() {
+            self.come_out(cx);
+            self.rig.hiding.come_in_open();
         }
         self.wake();
         self.search.update(cx, |search, cx| search.set_text("", cx));
@@ -630,16 +637,10 @@ impl Companion {
         body.rotation.to_with(0., motion::BODY);
         body.x.to_with(0., motion::BODY);
         body.y.to_with(0., motion::BODY);
-        if sunk {
-            // From nothing, jelly would make the whole panel wobble.
-            body.scale_x.to_with(1., motion::GULP);
-            body.scale_y.to_with(1., motion::GULP);
-        } else {
-            body.scale_x.to_with(1., motion::JELLY);
-            body.scale_x.kick(-1.);
-            body.scale_y.to_with(1., motion::JELLY);
-            body.scale_y.kick(2.5);
-        }
+        body.scale_x.to_with(1., motion::JELLY);
+        body.scale_x.kick(-1.);
+        body.scale_y.to_with(1., motion::JELLY);
+        body.scale_y.kick(2.5);
         body.width.to_with(geometry.panel[0], motion::PANEL);
         body.height.to_with(geometry.panel[1], motion::PANEL);
         body.radius.to_with(geometry.panel_radius, motion::PANEL);
@@ -708,7 +709,7 @@ impl Companion {
         }
         self.fold();
         if self.closes_out_of_sight() {
-            self.sink_with_panel(CLOSE_BODY_AT);
+            self.leave_with_panel(CLOSE_BODY_AT);
         } else {
             self.land(after);
         }
@@ -2346,6 +2347,9 @@ impl Companion {
         if self.away() {
             self.overlay.set_click_through(true);
             self.settle_away();
+            if let Some(look) = self.rig.look_override {
+                self.rig.look_toward(look, [0., 0.]);
+            }
             return;
         }
         let hit = cursor.is_some_and(|cursor| pose.contains(cursor));
@@ -2668,6 +2672,7 @@ impl Render for Companion {
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32().min(MAX_FRAME);
         self.last_frame = now;
+        self.scale = window.scale_factor();
         let sleep = self.rig.sleep.value();
         let period = BREATH_PERIOD + (SLEEP_BREATH_PERIOD - BREATH_PERIOD) * sleep;
         self.breath = (self.breath + dt * std::f32::consts::TAU / period) % std::f32::consts::TAU;
@@ -2750,15 +2755,20 @@ impl Render for Companion {
             colors.body_halo,
             &colors,
         ));
+        let mask = self.cut_by_screen(window);
         let eyes = canvas(|_, _, _| (), {
-            let figure = figure.clone();
-            move |_, _, window, _| figure.paint_eyes(window)
+            let (figure, mask) = (figure.clone(), mask);
+            move |_, _, window, _| {
+                window.with_content_mask(mask, |window| figure.paint_eyes(window));
+            }
         })
         .absolute()
         .size_full();
         let body = canvas(
             |_, _, _| (),
-            move |_, _, window, _| figure.paint_body(window),
+            move |_, _, window, _| {
+                window.with_content_mask(mask, |window| figure.paint_body(window));
+            },
         )
         .absolute()
         .size_full();

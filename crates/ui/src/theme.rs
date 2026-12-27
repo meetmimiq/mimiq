@@ -69,6 +69,9 @@ pub struct Metrics {
     pub panel_header: Pixels,
     /// Room around the panel in the companion's window, for springs that overshoot.
     pub overshoot: Pixels,
+    /// Next to a side of the screen, within this, the companion goes out by it: the room its
+    /// window keeps on the right.
+    pub side_reach: Pixels,
     /// From the companion's window to the right edge of the work area.
     pub right_gap: Pixels,
     /// From the companion's window to the taskbar.
@@ -149,6 +152,7 @@ impl Theme {
                 panel_radius: px(22.),
                 panel_header: px(52.),
                 overshoot: px(16.),
+                side_reach: px(48.),
                 right_gap: px(14.),
                 taskbar_gap: px(12.),
                 row_radius: px(10.),

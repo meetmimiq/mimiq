@@ -39,7 +39,7 @@ Or pick the outfit it always wears in the settings, its shape (a block, a jelly 
 and whether Mimiq is in 3D or in 2D.
 
 When nothing happens for a while, it falls asleep. When you play a game or watch a video full screen,
-it hides in the taskbar and comes back after.
+it slips behind the side of the screen and peeks back in after.
 If you'd rather keep your screen clear, it can stay there: it then only comes out when you copy, or never.
 
 ## Getting started

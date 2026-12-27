@@ -8,8 +8,9 @@ use views::companion::Companion;
 
 use crate::tray;
 
-/// Opens the companion's window, then its tray icon, sized for the open panel plus room for overshoot on every side, in the bottom-right corner of the
-/// primary display's work area (above the taskbar).
+/// Opens the companion's window, then its tray icon, in the bottom-right corner of the primary
+/// display's work area (above the taskbar). It is sized for the open panel, plus room for springs
+/// that overshoot and for the companion to go out by the side of the screen.
 pub fn open_companion(cx: &mut App) {
     let Some(display) = cx.primary_display() else {
         eprintln!("mimiq: no display to show the companion on");
@@ -18,7 +19,7 @@ pub fn open_companion(cx: &mut App) {
     let metrics = cx.theme().metrics;
     let work_area = display.visible_bounds();
     let window_size = size(
-        metrics.panel.width + metrics.overshoot * 2.,
+        metrics.panel.width + metrics.overshoot + metrics.side_reach,
         metrics.panel.height + metrics.overshoot * 2.,
     );
     // The margin is transparent and lets clicks through, so it may overlap the taskbar.

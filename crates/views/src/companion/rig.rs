@@ -7,6 +7,7 @@ use gpui::{Pixels, Point, SharedString};
 use state::{Clip, ClipId, Form};
 use ui::{Metrics, Spring};
 
+use super::away::Hiding;
 use super::celebrate::Confetti;
 use super::eye::Eye;
 use super::form::Morph;
@@ -63,6 +64,7 @@ pub struct Geometry {
     pub panel: [f32; 2],
     /// The body's bottom-right corner in the window, which also holds room for overshoot.
     pub anchor: [f32; 2],
+    pub side_reach: f32,
     pub panel_radius: f32,
     pub eyes: [[f32; 2]; 2],
     pub eye_radius: f32,
@@ -83,6 +85,7 @@ impl Geometry {
             companion_radius: CORNER * unit,
             panel,
             anchor: panel.map(|side| side + f32::from(metrics.overshoot)),
+            side_reach: f32::from(metrics.side_reach),
             panel_radius: f32::from(metrics.panel_radius),
             eyes: EYE_X.map(|x| [x * unit, EYE_Y * unit]),
             eye_radius: EYE_RADIUS * unit,
@@ -455,6 +458,7 @@ pub struct Rig {
     /// Moves the whole companion off its anchor, while the window moves to make room for the
     /// panel.
     pub shift: [Spring; 2],
+    pub hiding: Hiding,
     pub bubble: Bubble,
     pub pile: Pile,
     pub tint: Tint,
@@ -540,6 +544,7 @@ impl Rig {
             tab_sort: Vec::new(),
             sleep: spring(0., motion::SLOW),
             shift: [spring(0., motion::GLIDE), spring(0., motion::GLIDE)],
+            hiding: Hiding::new(),
             bubble: Bubble {
                 text: SharedString::default(),
                 clip: None,
@@ -641,6 +646,7 @@ impl Rig {
             &mut self.leaving.drop,
             &mut self.leaving.opacity,
             &mut self.sleep,
+            &mut self.hiding.out,
             &mut self.bubble.y,
             &mut self.bubble.scale,
             &mut self.bubble.opacity,

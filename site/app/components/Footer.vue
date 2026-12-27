@@ -48,7 +48,7 @@ const columns = [
           </Button>
 
           <p class="text-xs text-neutral-400">
-            © 2026 Mimiq - MIT License
+            © 2026 Mimiq - AGPL-3.0 License
           </p>
 
           <p class="font-medium text-xs">

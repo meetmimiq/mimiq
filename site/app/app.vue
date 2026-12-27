@@ -49,7 +49,7 @@ useHead({
         'Automatic updates',
         'Local-first: no account, no cloud, no telemetry'
       ],
-      'license': 'https://opensource.org/licenses/MIT',
+      'license': 'https://www.gnu.org/licenses/agpl-3.0.html',
       'isAccessibleForFree': true,
       'offers': { '@type': 'Offer', 'price': 0, 'priceCurrency': 'USD' },
       'author': { '@type': 'Person', 'name': 'David Abou', 'url': 'https://github.com/davidabou' },

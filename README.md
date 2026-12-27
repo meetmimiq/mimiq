@@ -9,7 +9,7 @@ A small companion lives above your taskbar: click it, and all your copies are ri
 
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)
 ![Local-first](https://img.shields.io/badge/data-stays%20on%20your%20PC-6E56CF)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 </div>
 
@@ -171,13 +171,21 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+Your first pull request also needs you to accept a short agreement: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Before this rewrite, the app was Micropaste, built with Tauri + Nuxt: it lives on in the git history, up to `v0.4.1`.
 
 </details>
 
 ## License
 
-[MIT](LICENSE). Icons by [Gravity UI](https://gravity-ui.com/icons), fonts [Outfit](https://fonts.google.com/specimen/Outfit) and [Geist Mono](https://vercel.com/font).
+Copyright (C) 2026 David Abou and contributors.
+
+Mimiq is free software under the [GNU Affero General Public License, version 3](LICENSE): you can use, change and
+share it. If you distribute it, changed or not, or let people use a changed version over a network, you have to offer
+them its source code under the same license. It comes without any warranty.
+
+Icons by [Gravity UI](https://gravity-ui.com/icons), fonts [Outfit](https://fonts.google.com/specimen/Outfit) and [Geist Mono](https://vercel.com/font).
 
 ---
 

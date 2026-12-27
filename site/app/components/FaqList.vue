@@ -2,7 +2,7 @@
 const questions = [
   {
     question: 'Is Mimiq free?',
-    answer: 'Yes. It\'s free and open source under the MIT license, with no account, no trial and no paid tier.'
+    answer: 'Yes. It\'s free and open source under the AGPL-3.0 license, with no account, no trial and no paid tier.'
   },
   {
     question: 'Where are my clips stored?',

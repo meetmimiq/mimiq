@@ -14,7 +14,7 @@ use gpui::{
     WindowBounds, WindowControlArea, WindowHandle, WindowKind, WindowOptions, canvas, div,
     prelude::*, px,
 };
-use platform::Shortcut;
+use platform::{Overlay, Shortcut};
 use sound::{Sound, play, play_note, play_run};
 use state::{Clips, Settings, Style, Wear};
 use ui::{ActiveTheme, Spring, button, segmented};
@@ -652,6 +652,7 @@ impl Render for SettingsWindow {
         self.step(window, cx);
         // Mimiq breathes, blinks and follows the cursor.
         window.request_animation_frame();
+        Overlay::draw_next();
         let theme = *cx.theme();
         let deck = self.deck(window, cx);
         let list = self.list(cx);

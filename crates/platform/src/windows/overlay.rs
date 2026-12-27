@@ -9,23 +9,27 @@ use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
-    MonitorFromWindow, ScreenToClient,
+    ClientToScreen, GetMonitorInfoW, GetUpdateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromPoint, MonitorFromWindow, ScreenToClient,
 };
 use windows::Win32::UI::Shell::{
     QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, GWL_EXSTYLE, GWLP_WNDPROC, GetCursorPos, GetWindowLongPtrW, GetWindowRect,
-    IsIconic, IsZoomed, LWA_ALPHA, MA_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, WM_MOUSEACTIVATE, WNDPROC, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TRANSPARENT,
+    IsIconic, IsZoomed, LWA_ALPHA, MA_NOACTIVATE, PostMessageW, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetLayeredWindowAttributes,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_APP, WM_MOUSEACTIVATE, WM_PAINT, WNDPROC,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
 };
 
 use super::AppWindow;
 
+/// Draws the overlay's next frame, if it waits for one.
+const DRAW: u32 = WM_APP + 1;
+
 // One overlay per process: the window procedure it installs reads these.
+static OVERLAY: AtomicIsize = AtomicIsize::new(0);
 static GPUI_PROC: AtomicIsize = AtomicIsize::new(0);
 static NO_ACTIVATE: AtomicBool = AtomicBool::new(true);
 
@@ -39,6 +43,10 @@ unsafe extern "system" fn window_proc(
     if msg == WM_MOUSEACTIVATE && NO_ACTIVATE.load(Ordering::Relaxed) {
         return LRESULT(MA_NOACTIVATE as isize);
     }
+    if msg == DRAW && !unsafe { GetUpdateRect(hwnd, None, false) }.as_bool() {
+        return LRESULT(0);
+    }
+    let msg = if msg == DRAW { WM_PAINT } else { msg };
     let gpui: WNDPROC = unsafe { std::mem::transmute(GPUI_PROC.load(Ordering::Relaxed)) };
     unsafe { CallWindowProcW(gpui, hwnd, msg, wparam, lparam) }
 }
@@ -81,7 +89,18 @@ impl Overlay {
         let gpui =
             unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, window_proc as *const () as isize) };
         GPUI_PROC.store(gpui, Ordering::Relaxed);
+        OVERLAY.store(hwnd.0 as isize, Ordering::Relaxed);
         this
+    }
+
+    /// Gives the overlay its turn after the frame another of the app's windows is drawing. Windows
+    /// only paints a window that lets clicks through when no other has anything left to paint: next
+    /// to one that takes longer to draw than the screen to refresh, that is never.
+    pub fn draw_next() {
+        let hwnd = HWND(OVERLAY.load(Ordering::Relaxed) as *mut c_void);
+        if !hwnd.is_invalid() {
+            let _ = unsafe { PostMessageW(Some(hwnd), DRAW, WPARAM(0), LPARAM(0)) };
+        }
     }
 
     /// The cursor relative to the window's client area, where GPUI draws, in logical pixels.

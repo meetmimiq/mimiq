@@ -7,6 +7,8 @@ impl Overlay {
         Self
     }
 
+    pub fn draw_next() {}
+
     pub fn cursor(&self, _scale: f32) -> Option<Point<Pixels>> {
         None
     }

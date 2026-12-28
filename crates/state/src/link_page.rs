@@ -127,7 +127,7 @@ fn ranked(metas: &[(&str, String)], names: &[&str]) -> Vec<String> {
 }
 
 /// HTML text with its character references written out: `&amp;`, `&#39;`, `&#x2014;`…
-fn decode(text: &str) -> String {
+pub(crate) fn decode(text: &str) -> String {
     let mut decoded = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('&') {

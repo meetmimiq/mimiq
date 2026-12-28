@@ -67,7 +67,7 @@ You can also **drag the companion** anywhere on your screen: it stays there, eve
 - **Links** show the site's icon and the page's title and image.
 - **Colors** show as a swatch, and you can copy them in another format (hex, `rgb()`, `hsl()` and more).
 - **Images and screenshots** show as pictures, with the text in them ready to copy from their details.
-- **Text and code** show as they are, with character, word and line counts.
+- **Text and code** show with character, word and line counts, and in their details as they looked where you copied them: bold, colors, titles, lists.
 - **Files and folders** show where they are, and open in one click.
 
 Right-click a clip and choose **Details** to see it larger, with when and where it was copied: the app,

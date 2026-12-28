@@ -16,7 +16,9 @@ use gpui::{
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use state::{Clip, Clips, Color, Kind, LargeImage, LinkPage, Source, Words, is_image_file};
+use state::{
+    Clip, Clips, Color, Kind, LargeImage, LinkPage, RichText, Source, Words, is_image_file,
+};
 use ui::{ActiveTheme, IconName, Spring, icon};
 
 use super::excerpt::{Excerpt, Marked};
@@ -25,7 +27,7 @@ use super::panel::{
     self, BORDER, COG, FOOTER_HEIGHT, HEADER_INSET, ROW_TEXT_SIZE, SMALL_TEXT_SIZE,
 };
 use super::rig::Rig;
-use super::{COPIED_FOR, Companion, lerp, motion};
+use super::{COPIED_FOR, Companion, lerp, motion, rich};
 
 /// What the row shows is gone by the time it is this far unfolded.
 const ROW_GONE_AT: f32 = 0.3;
@@ -113,6 +115,8 @@ pub struct Details {
     pub link_image: Option<LinkPreview>,
     /// A link's page title, once found.
     pub title: Option<String>,
+    /// A text as it looked where it was copied, when it did look like something.
+    rich_text: Option<RichText>,
     /// The files copied, as found on the disk when the details opened.
     pub files: Vec<CopiedFile>,
     /// Among several files, the one whose row was opened last. It may be folding back.
@@ -193,6 +197,7 @@ impl Details {
             }),
             link_image: (clip.kind == Kind::Link).then(|| LinkPreview::Loading(Instant::now())),
             title: None,
+            rich_text: None,
             files: if clip.kind == Kind::Files {
                 Kind::paths(&clip.content)
                     .take(SHOWN_FILES)
@@ -297,6 +302,12 @@ impl Details {
                     file.read_text = Some(Marked::new(&words, text));
                 }
             }
+        }
+    }
+
+    pub fn take_rich_text(&mut self, clips: &Clips) {
+        if matches!(self.clip.kind, Kind::Text | Kind::Code) {
+            self.rich_text = clips.rich_text(self.clip.id, &shown_text(&self.clip.content));
         }
     }
 
@@ -1427,7 +1438,7 @@ fn text_contents(details: &Details, width: f32, cx: &Context<Companion>) -> AnyE
     match clip.kind {
         Kind::Link => {}
         Kind::Files => return files(details, width - 2. * BORDER, cx).into_any_element(),
-        _ => return text_preview(clip, cx).into_any_element(),
+        _ => return text_preview(details, cx).into_any_element(),
     }
     let link = SharedString::from(unbroken(shown_link(clip.content.trim())));
     div()
@@ -1709,13 +1720,18 @@ fn ease_in_out(x: f32) -> f32 {
     x * x * (3. - 2. * x)
 }
 
-/// The clip's text, whole up to a point. Code is monospaced.
-fn text_preview(clip: &Clip, cx: &App) -> Div {
+/// The clip's text, whole up to a point, as it looked where it was copied. Code is monospaced.
+fn text_preview(details: &Details, cx: &App) -> Div {
+    let theme = cx.theme();
+    let clip = &details.clip;
     text_frame()
         .when(clip.kind == Kind::Code, |frame| {
-            frame.font_family(cx.theme().code_font_family)
+            frame.font_family(theme.code_font_family)
         })
-        .child(shown_text(&clip.content))
+        .map(|frame| match &details.rich_text {
+            Some(text) => frame.children(rich::render(text, theme)),
+            None => frame.child(shown_text(&clip.content)),
+        })
 }
 
 fn shown_text(text: &str) -> SharedString {

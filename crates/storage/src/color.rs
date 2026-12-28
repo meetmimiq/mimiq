@@ -4,6 +4,10 @@
 const OK_PERCENT: f32 = 0.4;
 /// Under this chroma, a color is a grey: its hue means nothing.
 const GREY_BELOW: f32 = 0.000_5;
+/// Under this one, a text is of its page's own color, black or white with a hint of another.
+const NEAR_GREY_BELOW: f32 = 0.05;
+/// How light a color is at least, in Oklch, to read on a dark background.
+const LIGHT_ON_DARK: f32 = 0.62;
 
 /// A color in sRGB, with its opacity.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -57,6 +61,28 @@ impl Color {
         ]
     }
 
+    /// The color a text of this one has on a dark background: the same hue, light enough to read.
+    /// `None` for a grey, or nearly, and for a see-through one.
+    pub fn on_dark(self) -> Option<Self> {
+        let [lightness, chroma, hue] = self.oklch();
+        if chroma < NEAR_GREY_BELOW || byte(self.alpha) == 0 {
+            return None;
+        }
+        if lightness >= LIGHT_ON_DARK {
+            return Some(self);
+        }
+        let (sin, cos) = hue.to_radians().sin_cos();
+        // As vivid as a screen can show it that light.
+        let rgb = (0..=20)
+            .map(|i| chroma * (1. - i as f32 / 20.))
+            .map(|chroma| oklab(LIGHT_ON_DARK, chroma * cos, chroma * sin))
+            .find(|rgb| rgb.iter().all(|channel| (0. ..=1.).contains(channel)))?;
+        Some(Self {
+            rgb,
+            alpha: self.alpha,
+        })
+    }
+
     fn bytes(self) -> [u32; 3] {
         self.rgb.map(byte)
     }
@@ -107,8 +133,22 @@ impl Color {
         )
     }
 
-    /// `oklch(0.628 0.2577 29.23)`, after Björn Ottosson's sRGB to Oklab.
+    /// `oklch(0.628 0.2577 29.23)`.
     fn css_oklch(self) -> String {
+        let [lightness, chroma, hue] = self.oklch();
+        self.function(
+            "oklch",
+            format!(
+                "{} {} {}",
+                number(lightness, 4),
+                number(chroma, 4),
+                angle(hue, 2)
+            ),
+        )
+    }
+
+    /// Its lightness, its chroma and its hue in degrees, after Björn Ottosson's sRGB to Oklab.
+    fn oklch(self) -> [f32; 3] {
         let [r, g, b] = self.rgb.map(|channel| f64::from(linear(channel)));
         let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
         let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
@@ -122,15 +162,7 @@ impl Color {
         } else {
             b.atan2(a).to_degrees() as f32
         };
-        self.function(
-            "oklch",
-            format!(
-                "{} {} {}",
-                number(lightness as f32, 4),
-                number(chroma, 4),
-                angle(hue, 2)
-            ),
-        )
+        [lightness as f32, chroma, hue]
     }
 
     /// `name(channels)`, and its opacity after a slash when it is see-through.
@@ -365,6 +397,35 @@ mod tests {
                 (channel(color) - channel(expected)).abs() <= 1
             })
         })
+    }
+
+    #[test]
+    fn a_text_s_color_is_light_enough_on_a_dark_background() {
+        let on_dark = |text| Color::parse(text).unwrap().on_dark();
+        // A page's own black, white or slate.
+        for page in [
+            "#000",
+            "#fff",
+            "#1f2328",
+            "#0f172a",
+            "#cccccc",
+            "rgba(255, 0, 0, 0)",
+        ] {
+            assert_eq!(on_dark(page), None, "{page}");
+        }
+        // Light already, as in a dark editor.
+        for light in ["#ce9178", "#569cd6", "#6a9955"] {
+            assert_eq!(on_dark(light), Color::parse(light), "{light}");
+        }
+        for dark in ["#0000ee", "#c00000", "#0969da", "#800080", "#008000"] {
+            let hue = |color: Color| color.oklch()[2];
+            let light = on_dark(dark).unwrap();
+            assert!((light.oklch()[0] - LIGHT_ON_DARK).abs() < 0.01, "{dark}");
+            assert!(
+                (hue(light) - hue(Color::parse(dark).unwrap())).abs() < 1.,
+                "{dark}"
+            );
+        }
     }
 
     #[test]

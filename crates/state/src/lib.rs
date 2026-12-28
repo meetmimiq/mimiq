@@ -5,6 +5,7 @@ mod favicon;
 mod image_text;
 mod link_page;
 mod milestone;
+mod rich_text;
 mod settings;
 mod wrapped;
 
@@ -24,6 +25,7 @@ use jiff::tz::TimeZone;
 pub use link_page::LinkPage;
 pub use milestone::Milestone;
 use platform::{DragOut, Formatting, SourceApp};
+pub use rich_text::{Block, BlockKind, Look as TextLook, RichText};
 pub use settings::{ClipsView, Form, Place, Presence, Settings, ShortcutPressed, Style, Wear};
 pub use storage::{
     Clip, ClipId, ClipImage, Collection, CollectionId, Color, Kind, LargeImage, Source, Words,
@@ -572,6 +574,11 @@ impl Clips {
             [None, None]
         });
         Formatting { html, rtf }
+    }
+
+    /// How `text`, a clip's or its start, looked where it was copied, when its app said so.
+    pub fn rich_text(&self, id: ClipId, text: &str) -> Option<RichText> {
+        RichText::read(&self.formatting(id).html?, text)
     }
 
     /// Puts a clip shown on the clipboard, as [`Self::write_clip`] does.

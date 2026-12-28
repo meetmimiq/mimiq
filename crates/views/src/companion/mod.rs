@@ -31,6 +31,7 @@ mod outfit;
 mod panel;
 mod pet;
 mod pose;
+mod rich;
 mod rig;
 mod sleep;
 mod solid;
@@ -1454,6 +1455,7 @@ impl Companion {
         let mut details = Details::new(clip, png, from, excerpt);
         let clips = self.clips.read(cx);
         details.take_file_texts(clips);
+        details.take_rich_text(clips);
         let found_row = details.found_row(clips.query());
         let mut files: Vec<_> = details.files.iter().map(|file| file.path.clone()).collect();
         // The one shown large first.

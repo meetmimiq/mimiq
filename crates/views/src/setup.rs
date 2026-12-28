@@ -44,10 +44,6 @@ const FULL: f32 = 0.995;
 /// As far as it gets before it is known to be done.
 const WAITS_AT: f32 = 0.88;
 
-// It follows how full the button is.
-const LOOK_AT_ENDS: [f32; 2] = [-0.7, 0.7];
-const LOOK_DOWN: f32 = 0.95;
-
 const CLOSE: Size<f32> = Size {
     width: 46.,
     height: 36.,
@@ -336,10 +332,8 @@ impl Setup {
             spring.step(dt);
         }
         if self.step == Step::Working {
-            let [left, right] = LOOK_AT_ENDS;
             let fill = self.fill.value().clamp(0., 1.);
-            self.stage
-                .look(Some([left + (right - left) * fill, LOOK_DOWN]));
+            self.stage.look_at_fill(fill);
             let [from, to] = self.job.filling();
             if self.worked && (fill - from) / (to - from) >= FULL {
                 self.finish();

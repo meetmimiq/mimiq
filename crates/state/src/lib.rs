@@ -33,7 +33,7 @@ pub use storage::{
     are_image_files, draw_svg, is_image_file,
 };
 use storage::{Picture, Recorded, Store};
-pub use update::{Stage, UpdateFailed, Updates, Version};
+pub use update::{Check, Stage, UpdateAsked, UpdateFailed, Updates, Version};
 pub use wrapped::{Wrapped, WrappedApp};
 
 /// How often the clipboard is checked for a new copy.

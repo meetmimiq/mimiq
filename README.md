@@ -157,8 +157,8 @@ then click **Install** and **Open Mimiq**. It doesn't need administrator rights.
 Windows may warn you that it doesn't know the app yet: click **More info**, then **Run anyway**.
 
 **When a new version is ready**, the companion tells you in a bubble. Click **Update**: it fills up, and a moment later
-the new Mimiq is there, where you left it. The × puts it off until the next version; you can still update from
-Mimiq's icon in the system tray.
+the new Mimiq is there, where you left it. The × puts it off for a week; you can still update from
+**Version** in the settings, where you can also look for a new version yourself, or from Mimiq's icon in the system tray.
 
 To uninstall it, go to **Settings › Apps** in Windows. Your copies stay on your PC, unless you choose to
 delete them too.

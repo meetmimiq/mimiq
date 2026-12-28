@@ -32,6 +32,8 @@ const FIRST_CHECK: Duration = Duration::from_secs(15);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// Offline, as when the computer has just started.
 const CHECK_AGAIN: Duration = Duration::from_secs(10 * 60);
+/// Asked by the user, it lasts at least this long: an answer at once looks like none.
+const CHECK_SEEN_FOR: Duration = Duration::from_millis(900);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const LARGEST_INSTALLER: u64 = 256 << 20;
@@ -43,8 +45,10 @@ const REPLACED_WITHIN: Duration = Duration::from_secs(20);
 
 /// The version that ran last.
 const VERSION: &str = "version";
-/// The newer version the user doesn't want to hear of.
+/// The newer version the user didn't want, and when, in ms: "1.1.0 1798457630000".
 const PUT_OFF: &str = "update_put_off";
+/// It is offered again after this long.
+const PUT_OFF_FOR: i64 = 7 * 24 * 60 * 60 * 1000;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Version([u32; 3]);
@@ -61,7 +65,8 @@ impl Version {
         parts.next().is_none().then_some(version)
     }
 
-    fn of_app() -> Self {
+    /// The version running.
+    pub fn of_app() -> Self {
         Self::read(env!("CARGO_PKG_VERSION")).expect("the app's version is three numbers")
     }
 
@@ -89,6 +94,32 @@ impl fmt::Display for Version {
             write!(f, ".{patch}")?;
         }
         Ok(())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct PutOff {
+    version: Version,
+    /// In ms since 1970.
+    at: i64,
+}
+
+impl PutOff {
+    fn read(text: &str) -> Option<Self> {
+        let (version, at) = text.split_once(' ')?;
+        Some(Self {
+            version: Version::read(version)?,
+            at: at.parse().ok()?,
+        })
+    }
+
+    fn written(self) -> String {
+        format!("{} {}", self.version.full(), self.at)
+    }
+
+    /// Whether `version` is still not to be offered. A clock set back doesn't make it longer.
+    fn holds(self, version: Version, now: i64) -> bool {
+        self.version == version && (0..PUT_OFF_FOR).contains(&(now - self.at))
     }
 }
 
@@ -145,16 +176,31 @@ pub enum Stage {
     Leaving,
 }
 
+/// The last time the user asked to look for a newer version.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Check {
+    Never,
+    Running,
+    Done,
+    Failed,
+}
+
 /// The update didn't work: the newer version can be tried again.
 pub struct UpdateFailed;
 
+/// The user asked for the update out of the companion, which is to start it.
+pub struct UpdateAsked;
+
 impl EventEmitter<UpdateFailed> for Updates {}
+impl EventEmitter<UpdateAsked> for Updates {}
 
 pub struct Updates {
     store: Store,
+    installed: bool,
     stage: Stage,
+    check: Check,
     release: Option<Release>,
-    put_off: Option<Version>,
+    put_off: Option<PutOff>,
     updated: Option<Version>,
 }
 
@@ -168,14 +214,16 @@ pub(crate) fn init(cx: &mut App) {
         let last = store.setting(VERSION).ok().flatten();
         let put_off = store.setting(PUT_OFF).ok().flatten();
         let updates = Updates {
+            installed: platform::is_installed(),
             stage: Stage::UpToDate,
+            check: Check::Never,
             release: None,
-            put_off: put_off.and_then(|version| Version::read(&version)),
+            put_off: put_off.and_then(|put_off| PutOff::read(&put_off)),
             updated: updated(last.as_deref(), Version::of_app()),
             store,
         };
-        updates.save(VERSION, Version::of_app());
-        if platform::is_installed() {
+        updates.save(VERSION, &Version::of_app().full());
+        if updates.installed {
             look_for_updates(cx);
         }
         updates
@@ -224,14 +272,65 @@ impl Updates {
         self.stage
     }
 
+    /// Whether this copy was installed: it is the only one an update can replace.
+    pub fn can_update(&self) -> bool {
+        self.installed
+    }
+
+    pub fn last_check(&self) -> Check {
+        self.check
+    }
+
+    /// Looks for a newer version now.
+    pub fn check(&mut self, cx: &mut Context<Self>) {
+        let idle = matches!(self.stage, Stage::UpToDate | Stage::Ready);
+        if !self.installed || !idle || self.check == Check::Running {
+            return;
+        }
+        self.check = Check::Running;
+        cx.notify();
+        let executor = cx.background_executor();
+        let seen = executor.timer(CHECK_SEEN_FOR);
+        let latest = executor.spawn(async { latest() });
+        cx.spawn(async move |this, cx| {
+            let latest = latest.await;
+            seen.await;
+            let _ = this.update(cx, |this, cx| {
+                match latest {
+                    Ok(release) => {
+                        this.check = Check::Done;
+                        if let Some(release) = release {
+                            this.found(release, cx);
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("mimiq: newer versions could not be looked for ({error})");
+                        this.check = Check::Failed;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Has the companion start the update.
+    pub fn ask(&self, cx: &mut Context<Self>) {
+        if self.stage == Stage::Ready {
+            cx.emit(UpdateAsked);
+        }
+    }
+
     /// The newer version, if there is one.
     pub fn version(&self) -> Option<Version> {
         self.release.as_ref().map(|release| release.version)
     }
 
-    /// Whether the user doesn't want to hear of the newer version.
+    /// Whether the user doesn't want to hear of the newer version for now.
     pub fn is_put_off(&self) -> bool {
-        self.put_off.is_some() && self.put_off == self.version()
+        self.put_off
+            .zip(self.version())
+            .is_some_and(|(put_off, version)| put_off.holds(version, crate::now()))
     }
 
     /// The version running, if this is its first launch, after an update.
@@ -248,13 +347,17 @@ impl Updates {
         }
     }
 
-    /// Not offered again until the next version.
+    /// Not offered again for a while, unless there is an even newer one.
     pub fn put_off(&mut self, cx: &mut Context<Self>) {
         let Some(version) = self.version() else {
             return;
         };
-        self.put_off = Some(version);
-        self.save(PUT_OFF, version);
+        let put_off = PutOff {
+            version,
+            at: crate::now(),
+        };
+        self.put_off = Some(put_off);
+        self.save(PUT_OFF, &put_off.written());
         cx.notify();
     }
 
@@ -325,8 +428,8 @@ impl Updates {
         cx.notify();
     }
 
-    fn save(&self, key: &str, version: Version) {
-        if let Err(error) = self.store.set_setting(key, &version.full()) {
+    fn save(&self, key: &str, value: &str) {
+        if let Err(error) = self.store.set_setting(key, value) {
             eprintln!("mimiq: the {key} setting was not saved ({error})");
         }
     }
@@ -453,6 +556,22 @@ mod tests {
         // The first launch, the same version again, and an older one put back.
         for last in [None, Some("1.1.0"), Some("1.2.0"), Some("?")] {
             assert_eq!(updated(last, now), None, "{last:?}");
+        }
+    }
+
+    #[test]
+    fn a_version_put_off_is_back_after_a_week() {
+        let put_off = PutOff {
+            version: version("1.1.0"),
+            at: 1_798_457_630_000,
+        };
+        assert_eq!(PutOff::read(&put_off.written()), Some(put_off));
+        let after = |ms| put_off.holds(version("1.1.0"), put_off.at + ms);
+        assert!(after(0) && after(PUT_OFF_FOR - 1));
+        assert!(!after(PUT_OFF_FOR) && !after(-1));
+        assert!(!put_off.holds(version("1.2.0"), put_off.at));
+        for wrong in ["", "1.1.0", "1.1.0 ", "1.1 5", "1.1.0 soon"] {
+            assert_eq!(PutOff::read(wrong), None, "{wrong}");
         }
     }
 

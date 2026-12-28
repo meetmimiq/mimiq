@@ -270,7 +270,7 @@ impl Companion {
         }
     }
 
-    /// The update was chosen in the tray icon's menu: it comes out for it, wherever it hides.
+    /// The update was chosen in the tray icon's menu, or in the settings: it comes out for it, wherever it hides.
     pub fn update(&mut self, cx: &mut Context<Self>) {
         if self.away() {
             self.come_out(cx);
@@ -286,6 +286,8 @@ impl Companion {
 
     fn put_off_update(&mut self, cx: &mut Context<Self>) {
         play(Sound::Tick);
+        // News again once it is back.
+        self.rig.offer.offered_at = None;
         Updates::global(cx).update(cx, |updates, cx| updates.put_off(cx));
     }
 

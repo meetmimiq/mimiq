@@ -3,7 +3,9 @@
 use gpui::{Context, Hsla};
 use state::{Form, Presence, Settings, Style, Wear};
 
-use crate::companion::mimic::{BLUE, CYAN, GREEN, LIME, ORANGE, PINK, PURPLE, RED, YELLOW, color};
+use crate::companion::mimic::{
+    BLUE, CYAN, GREEN, LIGHT_BLUE, LIME, ORANGE, PINK, PURPLE, RED, YELLOW, color,
+};
 
 /// The value of an option, what it is called, and its word.
 type Choice<T> = (T, &'static str, &'static str);
@@ -62,6 +64,7 @@ pub enum Poster {
     Shortcut,
     Startup,
     Memory,
+    Version,
 }
 
 /// An option as it is shown.
@@ -72,7 +75,7 @@ pub struct Shown {
 }
 
 impl Poster {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Style,
         Self::Shape,
         Self::Outfit,
@@ -82,6 +85,7 @@ impl Poster {
         Self::Shortcut,
         Self::Startup,
         Self::Memory,
+        Self::Version,
     ];
 
     pub fn name(self) -> &'static str {
@@ -95,6 +99,7 @@ impl Poster {
             Self::Shortcut => "Shortcut",
             Self::Startup => "Startup",
             Self::Memory => "Memory",
+            Self::Version => "Version",
         }
     }
 
@@ -109,6 +114,7 @@ impl Poster {
             Self::Shortcut => YELLOW,
             Self::Startup => GREEN,
             Self::Memory => RED,
+            Self::Version => LIGHT_BLUE,
         })
     }
 
@@ -137,7 +143,7 @@ impl Poster {
             Self::Sleep => shown(&SLEEP_DELAYS),
             Self::Startup => shown(&STARTUP),
             Self::Memory => shown(&HISTORY_PERIODS),
-            Self::Voice | Self::Shortcut => Vec::new(),
+            Self::Voice | Self::Shortcut | Self::Version => Vec::new(),
         }
     }
 
@@ -150,7 +156,7 @@ impl Poster {
             Self::Sleep => place(&SLEEP_DELAYS, settings.sleep_after()),
             Self::Startup => place(&STARTUP, settings.launch_at_startup()),
             Self::Memory => place(&HISTORY_PERIODS, settings.keep_history_days()),
-            Self::Voice | Self::Shortcut => None,
+            Self::Voice | Self::Shortcut | Self::Version => None,
         }
     }
 
@@ -163,7 +169,7 @@ impl Poster {
             Self::Sleep => settings.set_sleep_after(SLEEP_DELAYS[i].0, cx),
             Self::Startup => settings.set_launch_at_startup(STARTUP[i].0, cx),
             Self::Memory => settings.set_keep_history_days(HISTORY_PERIODS[i].0, cx),
-            Self::Voice | Self::Shortcut => {}
+            Self::Voice | Self::Shortcut | Self::Version => {}
         }
     }
 }

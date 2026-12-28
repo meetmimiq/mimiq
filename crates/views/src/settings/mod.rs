@@ -4,6 +4,7 @@
 mod poster;
 mod shapes;
 mod sheet;
+mod version;
 mod voice;
 
 use std::time::{Duration, Instant};
@@ -17,7 +18,7 @@ use gpui::{
 };
 use platform::{Overlay, Shortcut};
 use sound::{Sound, play, play_note, play_run};
-use state::{Clips, Presence, Settings, Style, Wear};
+use state::{Clips, Presence, Settings, Style, Updates, Version, Wear};
 use ui::{ActiveTheme, Spring, button, segmented};
 
 use crate::companion::motion;
@@ -25,6 +26,7 @@ use crate::companion::stage::{self, Stage};
 use poster::{Poster, history_period};
 use shapes::Shapes;
 use sheet::Sheet;
+use version::{Progress, Said};
 use voice::{Handle, Voice};
 
 /// In the taskbar and Alt+Tab.
@@ -55,6 +57,9 @@ const LIST_FAINT: f32 = 0.42;
 const LIST_HOVER: f32 = 0.8;
 const MARKER_EYE: f32 = 7.2;
 const MARKER_GAP: f32 = 1.8;
+/// After Version, when there is a newer one.
+const NEWS_DOT: f32 = 7.;
+const NEWS_DOT_GAP: f32 = 8.;
 
 // Under the list, on the note's line. It can be clicked a little around its words.
 const QUIT: &str = "Quit Mimiq";
@@ -62,7 +67,7 @@ const QUIT_TOP: f32 = 504.;
 const QUIT_HEIGHT: f32 = 30.;
 const QUIT_REACH: f32 = 10.;
 /// Its hum is under every poster's.
-const QUIT_NOTE: i32 = -5;
+const QUIT_NOTE: i32 = -6;
 /// Mimiq shuts its eyes, and is gone after this long.
 const GOODBYE_FOR: Duration = Duration::from_millis(500);
 
@@ -135,6 +140,8 @@ pub fn open(cx: &mut App) {
 pub struct SettingsWindow {
     settings: Entity<Settings>,
     clips: Entity<Clips>,
+    updates: Entity<Updates>,
+    progress: Progress,
     voice: Voice,
     shapes: Shapes,
     poster: Poster,
@@ -163,6 +170,9 @@ impl SettingsWindow {
         cx.observe(&settings, |this, _, cx| this.on_settings(cx))
             .detach();
         cx.observe(&clips, |_, _, cx| cx.notify()).detach();
+        let updates = Updates::global(cx);
+        cx.observe(&updates, |this, _, cx| this.on_updates(cx))
+            .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.stop_recording(cx);
@@ -201,6 +211,8 @@ impl SettingsWindow {
             shapes: Shapes::new(deck, chosen, &metrics),
             settings,
             clips,
+            progress: Progress::new(updates.read(cx)),
+            updates,
             voice: Voice::new(),
             poster,
             arriving: None,
@@ -263,6 +275,7 @@ impl SettingsWindow {
             Poster::Shortcut => self.stage.listen(settings.is_recording_shortcut()),
             Poster::Startup => self.stage.hide(!settings.launch_at_startup()),
             Poster::Memory => self.stage.remember(settings.keep_history_days().is_none()),
+            Poster::Version => self.stage.listen(self.progress.said == Said::Checking),
         }
     }
 
@@ -350,7 +363,7 @@ impl SettingsWindow {
                     echoes.map(|n| (n as f32 * ECHO_EVERY, 0, ECHO_FADE.powi(n as i32))),
                 );
             }
-            Poster::Sleep | Poster::Voice | Poster::Shortcut => {}
+            Poster::Sleep | Poster::Voice | Poster::Shortcut | Poster::Version => {}
         }
     }
 
@@ -454,6 +467,51 @@ impl SettingsWindow {
         cx.notify();
     }
 
+    /// Mimiq tells what became of the check, or of the update.
+    fn on_updates(&mut self, cx: &mut Context<Self>) {
+        let before = self.progress.follow(self.updates.read(cx));
+        cx.notify();
+        let Some(before) = before else {
+            return;
+        };
+        // On its way in, it acts out what is new as it arrives.
+        if self.poster != Poster::Version || self.arriving.is_some() || self.quitting {
+            return;
+        }
+        match self.progress.said {
+            // The companion says it, out loud.
+            Said::Ready if before == Said::Updating => self.stage.doubt(),
+            Said::Ready => {
+                self.stage.rejoice();
+                play(Sound::Notice);
+            }
+            Said::UpToDate => {
+                self.stage.rejoice();
+                play(Sound::Pop);
+            }
+            Said::CheckFailed => {
+                self.stage.doubt();
+                play(Sound::UhOh);
+            }
+            Said::Checking => self.stage.listen(true),
+            Said::Updating | Said::Unknown | Said::NotInstalled => self.stage.listen(false),
+        }
+    }
+
+    /// Looks for a newer version, or installs the one that is there.
+    fn update(&mut self, cx: &mut Context<Self>) {
+        if !self.progress.said.can_act() {
+            return;
+        }
+        self.stage.squash();
+        if self.progress.said == Said::Ready {
+            self.updates.update(cx, |updates, cx| updates.ask(cx));
+        } else {
+            play_note(Sound::Choose, 0);
+            self.updates.update(cx, |updates, cx| updates.check(cx));
+        }
+    }
+
     fn stop_recording(&self, cx: &mut App) {
         self.settings.update(cx, |settings, cx| {
             if settings.is_recording_shortcut() {
@@ -519,6 +577,10 @@ impl SettingsWindow {
                 Some(shortcut) => shortcut.to_string().replace(" + ", " ").into(),
                 None => "None".into(),
             },
+            Poster::Version => {
+                let newer = self.updates.read(cx).version();
+                newer.unwrap_or_else(Version::of_app).to_string().into()
+            }
             poster => match poster.chosen(settings) {
                 Some(chosen) => poster.options()[chosen].word.into(),
                 None => "?".into(),
@@ -564,6 +626,7 @@ impl SettingsWindow {
                 "Older clips would be deleted for good. Collections stay."
             }
             Poster::Memory => "How long clips are kept, since their last copy. Collections stay.",
+            Poster::Version => self.progress.note(),
         }
     }
 
@@ -606,6 +669,11 @@ impl SettingsWindow {
                             .update(cx, |settings, cx| settings.record_shortcut(!recording, cx));
                     }),
                 )),
+            Poster::Version => deck.children(self.progress.button(
+                self.updates.read(cx),
+                Self::update,
+                cx,
+            )),
             Poster::Shape => deck.child(self.shapes.row(cx, |i| {
                 div()
                     .id(("shape", i))
@@ -689,6 +757,18 @@ impl SettingsWindow {
                     }))
                     .on_click(cx.listener(move |this, _, _, cx| this.show(poster, cx)))
                     .child(poster.name())
+                    .when(
+                        poster == Poster::Version && self.progress.said == Said::Ready,
+                        |item| {
+                            item.child(
+                                div()
+                                    .ml(px(NEWS_DOT_GAP))
+                                    .size(px(NEWS_DOT))
+                                    .rounded_full()
+                                    .bg(text),
+                            )
+                        },
+                    )
             });
         div()
             .absolute()
@@ -744,6 +824,13 @@ impl SettingsWindow {
         self.marker.step(dt);
         for shift in &mut self.shifts {
             shift.step(dt);
+        }
+        self.progress.step(dt);
+        if self.poster == Poster::Version
+            && self.arriving.is_none()
+            && self.progress.said == Said::Updating
+        {
+            self.stage.look_at_fill(self.progress.fill());
         }
         self.stage.advance(window.mouse_position(), dt);
         let settings = self.settings.read(cx);

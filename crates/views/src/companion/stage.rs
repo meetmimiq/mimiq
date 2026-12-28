@@ -34,6 +34,9 @@ const LOOKS_AT: f32 = -0.7;
 const LOOKS_AT_IT_AT: f32 = 150.;
 const SEEN_AT: f32 = 480.;
 const WIDE_EYES: f32 = 1.16;
+// It follows how full a button under it is.
+const FILL_ENDS: [f32; 2] = [-0.7, 0.7];
+const FILL_BELOW: f32 = 0.95;
 // How far the eyes move away from each other, in the 200-unit design: wide, for them not to
 // touch, and as the two halves of a ∞, for them to overlap a little.
 const WIDE_APART: f32 = 5.;
@@ -244,9 +247,10 @@ impl Stage {
         self.timeline.cue(SEEN_AT, |rig| rig.look_override = None);
     }
 
-    /// Looks there, from -1 to 1 on each axis, or wherever it wants again.
-    pub fn look(&mut self, at: Option<[f32; 2]>) {
-        self.rig.look_override = at;
+    /// Looks at the end of what fills the button under it, from 0 to 1.
+    pub fn look_at_fill(&mut self, fill: f32) {
+        let [left, right] = FILL_ENDS;
+        self.rig.look_override = Some([left + (right - left) * fill, FILL_BELOW]);
     }
 
     /// It comes from the middle of its body.

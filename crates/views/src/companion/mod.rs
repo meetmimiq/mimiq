@@ -60,7 +60,7 @@ use platform::{AppWindow, Overlay};
 use sound::{Sound, play, play_with};
 use state::{
     ClipId, Clips, ClipsEvent, ClipsView, CollectionId, Kind, Milestone, Presence, Settings,
-    Source, Style, Tab, UpdateFailed, Updates, Wear,
+    Source, Style, Tab, UpdateAsked, UpdateFailed, Updates, Wear,
 };
 use ui::{ActiveTheme, IconName, TextInput, TextInputEvent};
 
@@ -453,6 +453,8 @@ impl Companion {
             this.update_failed()
         })
         .detach();
+        cx.subscribe(&updates, |this, _, _: &UpdateAsked, cx| this.update(cx))
+            .detach();
         let search = cx.new(|cx| TextInput::new("", cx));
         cx.subscribe(&search, |this, _, _: &TextInputEvent, cx| {
             this.on_search(cx)

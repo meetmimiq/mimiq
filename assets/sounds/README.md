@@ -47,6 +47,7 @@ Times are in milliseconds from the start of the action. A sound with several bea
 | **An update** | |
 | `notice` | A newer version is ready: the bubble offers it |
 | `choose`, `tick` | It is installed, or put off |
+| `choose`, `pop`, `uh_oh` | In the settings: it looks for one, there is none, or it could not look. `notice` when there is one |
 | `star` | The new version is there: the bubble empties into what's new, and it smiles |
 | **The installer and the uninstaller** | |
 | `notice` | Its window opens |

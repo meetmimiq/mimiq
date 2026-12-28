@@ -9,7 +9,7 @@ use crate::{Kind, Picture, are_image_files, is_image_file, search};
 
 /// Run in order, once each: `user_version` counts those that ran. Append only, never edit or
 /// reorder one.
-const MIGRATIONS: [&str; 20] = [
+const MIGRATIONS: [&str; 21] = [
     "
     CREATE TABLE clips (
         id INTEGER PRIMARY KEY,
@@ -181,6 +181,14 @@ const MIGRATIONS: [&str; 20] = [
     UPDATE clips SET files_read_at = NULL
         WHERE files_read_at IS NOT NULL AND instr(content, char(10)) > 0;
     ALTER TABLE clips DROP COLUMN files_text;
+",
+    // How a copied text looks, as its app wrote it, for pasting it the same.
+    "
+    CREATE TABLE formatting (
+        clip_id INTEGER PRIMARY KEY REFERENCES clips (id) ON DELETE CASCADE,
+        html BLOB,
+        rtf BLOB
+    );
 ",
 ];
 
@@ -445,14 +453,46 @@ impl Store {
     }
 
     /// Records a copy: a new clip on top, or the clip that already holds this content moved
-    /// back on top.
+    /// back on top. How it looks is the last copy's, for [`Store::set_formatting`] to save.
     pub fn record(
         &self,
         content: &str,
         source_app: Option<&str>,
         at: i64,
     ) -> rusqlite::Result<Recorded> {
-        self.insert(Kind::of(content), content, source_app, at, |_| Ok(()))
+        self.insert(Kind::of(content), content, source_app, at, |id| {
+            self.connection
+                .execute("DELETE FROM formatting WHERE clip_id = ?1", [id])?;
+            Ok(())
+        })
+    }
+
+    /// Saves how a clip's text looks, in HTML and in RTF, unless it was deleted meanwhile.
+    pub fn set_formatting(
+        &self,
+        id: ClipId,
+        html: Option<&[u8]>,
+        rtf: Option<&[u8]>,
+    ) -> rusqlite::Result<()> {
+        self.connection.execute(
+            "INSERT OR REPLACE INTO formatting (clip_id, html, rtf)
+             SELECT id, ?2, ?3 FROM clips WHERE id = ?1",
+            params![id.0, html, rtf],
+        )?;
+        Ok(())
+    }
+
+    /// How a clip's text looks, in HTML and in RTF, as it was copied.
+    pub fn formatting(&self, id: ClipId) -> rusqlite::Result<[Option<Vec<u8>>; 2]> {
+        let formatting = self
+            .connection
+            .query_row(
+                "SELECT html, rtf FROM formatting WHERE clip_id = ?1",
+                [id.0],
+                |row| Ok([row.get(0)?, row.get(1)?]),
+            )
+            .optional()?;
+        Ok(formatting.unwrap_or_default())
     }
 
     /// Records a copied image, like [`Store::record`] does text.
@@ -1262,6 +1302,31 @@ mod tests {
             .set_file_texts(&files, &[(0, "Menu".to_owned())])
             .unwrap();
         assert_eq!(store.file_texts(id).unwrap(), []);
+    }
+
+    #[test]
+    fn a_clip_looks_as_it_was_last_copied() {
+        let store = Store::in_memory().unwrap();
+        let copy = |at| store.record("Hello", None, at).unwrap().clip;
+        let id = copy(1).id;
+        assert_eq!(store.formatting(id).unwrap(), [None, None]);
+        store
+            .set_formatting(id, Some(b"<b>Hello</b>"), None)
+            .unwrap();
+        // Pasted, it is not a copy.
+        store.touch(id, 2).unwrap();
+        assert_eq!(
+            store.formatting(id).unwrap(),
+            [Some(b"<b>Hello</b>".to_vec()), None]
+        );
+        copy(3);
+        assert_eq!(store.formatting(id).unwrap(), [None, None]);
+
+        store.set_formatting(id, None, Some(b"{}")).unwrap();
+        store.remove_from_history(id).unwrap();
+        assert_eq!(store.formatting(id).unwrap(), [None, None]);
+        store.set_formatting(id, None, Some(b"{}")).unwrap();
+        assert_eq!(store.formatting(id).unwrap(), [None, None]);
     }
 
     #[test]

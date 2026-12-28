@@ -80,6 +80,12 @@ pub fn add_bitmap_to_clipboard(_width: u32, _height: u32, _rgba: &[u8]) {}
 
 pub fn write_files_to_clipboard<'a>(_paths: impl IntoIterator<Item = &'a std::path::Path>) {}
 
+pub fn write_text_to_clipboard(_text: &str, _formatting: &crate::Formatting) {}
+
+pub fn clipboard_formatting(_text: &str) -> Option<(crate::Formatting, u32)> {
+    None
+}
+
 pub fn clipboard_sequence() -> u32 {
     0
 }

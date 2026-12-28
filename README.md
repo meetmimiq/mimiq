@@ -75,7 +75,7 @@ and for a copy from a web page, its site, to open the page again or see everythi
 
 ### ⚡ Use it again
 
-- **Click** a clip to paste it where you were.
+- **Click** a clip to paste it where you were. Text looks as it did where you copied it: bold, colors, links, tables.
 - **Drag** a clip into any app: a document, an email, a chat, a folder.
 - **Right-click** a clip to copy it, see its details, add it to your favorites or remove it.
 - **Paste several in a row**: <kbd>Ctrl</kbd> + click clips (or right-click and choose *Add to paste order*)

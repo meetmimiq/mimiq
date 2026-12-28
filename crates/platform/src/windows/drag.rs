@@ -13,8 +13,8 @@ use windows::Win32::System::Com::{
     DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
 };
 use windows::Win32::System::Ole::{
-    CF_HDROP, CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, DoDragDrop,
-    IDropSource, IDropSource_Impl,
+    CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, DoDragDrop, IDropSource,
+    IDropSource_Impl,
 };
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HRESULT, implement};
 
-use super::clipboard::{drop_files, global, preferred_drop_effect};
+use super::clipboard::{drop_files, global, preferred_drop_effect, text_formats};
 use super::overlay::{float, set_ex_style};
 use crate::DragOut;
 
@@ -157,14 +157,9 @@ pub fn drag_out(what: &DragOut, preview: Option<DragPreview>) -> bool {
         return false;
     };
     let given = match what {
-        DragOut::Text(text) => {
-            let units: Vec<u8> = text
-                .encode_utf16()
-                .chain([0])
-                .flat_map(u16::to_le_bytes)
-                .collect();
-            give(&data, CF_UNICODETEXT.0, &units)
-        }
+        DragOut::Text(text, formatting) => text_formats(text, formatting)
+            .iter()
+            .all(|(format, bytes)| give(&data, *format as u16, bytes)),
         DragOut::Files(paths) => {
             give(
                 &data,

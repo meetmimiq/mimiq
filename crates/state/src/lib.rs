@@ -23,7 +23,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 pub use link_page::LinkPage;
 pub use milestone::Milestone;
-use platform::{DragOut, SourceApp};
+use platform::{DragOut, Formatting, SourceApp};
 pub use settings::{ClipsView, Form, Place, Presence, Settings, ShortcutPressed, Style, Wear};
 pub use storage::{
     Clip, ClipId, ClipImage, Collection, CollectionId, Color, Kind, LargeImage, Source, Words,
@@ -95,6 +95,8 @@ pub struct Clips {
     /// The clipboard change made by pasting a clip, which is not a copy.
     own_write: Option<u32>,
     read_tries: u8,
+    /// How the last copy looks is being read.
+    reading_formatting: bool,
     last_copy: Option<(ClipId, Instant)>,
     settings: Entity<Settings>,
     /// For how many days clips are kept, as last read in the settings.
@@ -185,6 +187,7 @@ impl Clips {
             sequence: platform::clipboard_sequence(),
             own_write: None,
             read_tries: 0,
+            reading_formatting: false,
             last_copy: None,
             settings,
             keep_days,
@@ -534,7 +537,7 @@ impl Clips {
     }
 
     /// What a shown clip gives when it is dragged out to another app: its files that are still
-    /// there, its image saved as a PNG file, or its text.
+    /// there, its image saved as a PNG file, or its text as it was copied.
     pub fn drag_out(&self, id: ClipId) -> Option<DragOut> {
         let clip = self.shown.iter().find(|clip| clip.id == id)?;
         match clip.kind {
@@ -543,7 +546,7 @@ impl Clips {
                 (!paths.is_empty()).then_some(DragOut::Files(paths))
             }
             Kind::Image => Some(DragOut::Files(vec![self.image_file(clip)?])),
-            _ => Some(DragOut::Text(clip.content.clone())),
+            _ => Some(DragOut::Text(clip.content.clone(), self.formatting(id))),
         }
     }
 
@@ -562,6 +565,15 @@ impl Clips {
         self.log(self.store.log_paste(id, now()));
     }
 
+    /// How a clip's text looks, as it was copied.
+    fn formatting(&self, id: ClipId) -> Formatting {
+        let [html, rtf] = self.store.formatting(id).unwrap_or_else(|error| {
+            eprintln!("mimiq: the text's formatting could not be read ({error})");
+            [None, None]
+        });
+        Formatting { html, rtf }
+    }
+
     /// Puts a clip shown on the clipboard, as [`Self::write_clip`] does.
     pub fn write_to_clipboard(&mut self, id: ClipId, cx: &mut Context<Self>) -> bool {
         let Some(clip) = self.shown.iter().find(|clip| clip.id == id).cloned() else {
@@ -571,6 +583,7 @@ impl Clips {
     }
 
     /// Puts a clip on the clipboard, ready to paste, and moves it back on top, shown or not.
+    /// Its text looks as it was copied.
     /// Of its files, only those still there: without any, the clipboard is left as it is.
     /// Whether it was put.
     pub fn write_clip(&mut self, clip: &Clip, cx: &mut Context<Self>) -> bool {
@@ -587,7 +600,12 @@ impl Clips {
             }
             platform::write_files_to_clipboard(paths.iter().map(PathBuf::as_path));
         } else {
-            cx.write_to_clipboard(ClipboardItem::new_string(clip.content.clone()));
+            let formatting = self.formatting(id);
+            if formatting == Formatting::default() {
+                cx.write_to_clipboard(ClipboardItem::new_string(clip.content.clone()));
+            } else {
+                platform::write_text_to_clipboard(&clip.content, &formatting);
+            }
         }
         let sequence = platform::clipboard_sequence();
         self.own_write = Some(sequence);
@@ -637,6 +655,10 @@ impl Clips {
             self.reload(cx);
             cx.notify();
         }
+        // Reading the formatting may change the sequence: it is not a copy.
+        if self.reading_formatting {
+            return;
+        }
         let sequence = platform::clipboard_sequence();
         if sequence == self.sequence || Some(sequence) == self.own_write {
             return;
@@ -679,7 +701,11 @@ impl Clips {
             self.read_image_texts(cx);
         } else if let Some(text) = item.text().filter(|text| !text.trim().is_empty()) {
             let recorded = self.store.record(&text, source.as_deref(), now());
+            let id = recorded.as_ref().ok().map(|recorded| recorded.clip.id);
             self.recorded(recorded, page, cx);
+            if let Some(id) = id {
+                self.read_formatting(id, text, cx);
+            }
         } else if let Some(bytes) = item.entries().iter().find_map(|entry| match entry {
             ClipboardEntry::Image(image) => Some(image.bytes().to_vec()),
             _ => None,
@@ -702,6 +728,34 @@ impl Clips {
             })
             .detach();
         }
+    }
+
+    /// Saves how the `text` just copied looks, read away from the UI thread.
+    fn read_formatting(&mut self, id: ClipId, text: String, cx: &mut Context<Self>) {
+        self.reading_formatting = true;
+        let read = cx
+            .background_executor()
+            .spawn(async move { platform::clipboard_formatting(&text) });
+        cx.spawn(async move |this, cx| {
+            let read = read.await;
+            let _ = this.update(cx, |this, _| {
+                this.reading_formatting = false;
+                // Another copy was made meanwhile, not read yet.
+                let Some((formatting, sequence)) = read else {
+                    return;
+                };
+                this.sequence = sequence;
+                if formatting == Formatting::default() {
+                    return;
+                }
+                this.log(this.store.set_formatting(
+                    id,
+                    formatting.html.as_deref(),
+                    formatting.rtf.as_deref(),
+                ));
+            });
+        })
+        .detach();
     }
 
     /// A copy recorded, from the web `page` the browser named, if any.

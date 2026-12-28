@@ -13,19 +13,19 @@ mod shortcut;
 #[cfg(not(windows))]
 pub use fallback::{
     AppWindow, DragPreview, Overlay, PasteKey, ShortcutKeys, Tray, add_bitmap_to_clipboard,
-    clipboard_is_private, clipboard_page, clipboard_sequence, clipboard_source, drag_out,
-    file_icon, is_on_disk, launches_at_startup, longest_readable_side, open, primary_button_down,
-    read_text, reveal, run_alone, send_paste, set_launch_at_startup, set_window_icon,
-    write_files_to_clipboard,
+    clipboard_formatting, clipboard_is_private, clipboard_page, clipboard_sequence,
+    clipboard_source, drag_out, file_icon, is_on_disk, launches_at_startup, longest_readable_side,
+    open, primary_button_down, read_text, reveal, run_alone, send_paste, set_launch_at_startup,
+    set_window_icon, write_files_to_clipboard, write_text_to_clipboard,
 };
 
 #[cfg(windows)]
 pub use crate::windows::{
     AppWindow, DragPreview, Overlay, PasteKey, ShortcutKeys, Tray, add_bitmap_to_clipboard,
-    clipboard_is_private, clipboard_page, clipboard_sequence, clipboard_source, drag_out,
-    file_icon, is_on_disk, launches_at_startup, longest_readable_side, open, primary_button_down,
-    read_text, reveal, run_alone, send_paste, set_launch_at_startup, set_window_icon,
-    write_files_to_clipboard,
+    clipboard_formatting, clipboard_is_private, clipboard_page, clipboard_sequence,
+    clipboard_source, drag_out, file_icon, is_on_disk, launches_at_startup, longest_readable_side,
+    open, primary_button_down, read_text, reveal, run_alone, send_paste, set_launch_at_startup,
+    set_window_icon, write_files_to_clipboard, write_text_to_clipboard,
 };
 #[cfg(windows)]
 use crate::windows::{app_icon, key_name};
@@ -36,9 +36,17 @@ pub use shortcut::{Shortcut, ShortcutEvent};
 /// What a clip dragged out to another app gives it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum DragOut {
-    Text(String),
+    Text(String, Formatting),
     /// Files where they are: dropped, they are copied, never moved.
     Files(Vec<std::path::PathBuf>),
+}
+
+/// How a copied text looks, as its app wrote it for the others: its bold, its colors, its tables.
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct Formatting {
+    /// Windows' HTML, with the header saying where the text is in it.
+    pub html: Option<Vec<u8>>,
+    pub rtf: Option<Vec<u8>>,
 }
 
 /// The app a copy came from.

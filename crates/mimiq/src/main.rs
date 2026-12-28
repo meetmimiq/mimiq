@@ -1,3 +1,6 @@
+// Else Windows opens a terminal next to the app. In debug, it is where the errors show.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod tray;
 mod window;
 

@@ -171,11 +171,55 @@ impl Tray {
     )> {
         None
     }
+
+    pub fn set_items(&self, _items: Vec<crate::TrayItem>) {}
 }
 
 /// Every one hears nothing, and runs.
-pub fn run_alone() -> Option<futures::channel::mpsc::UnboundedReceiver<()>> {
+pub fn run_alone() -> Option<futures::channel::mpsc::UnboundedReceiver<crate::Call>> {
     Some(futures::channel::mpsc::unbounded().1)
+}
+
+pub fn quit_running() -> bool {
+    true
+}
+
+pub fn is_installed() -> bool {
+    false
+}
+
+pub fn install_update(_installer: &std::path::Path) -> bool {
+    false
+}
+
+pub fn launch_update() -> bool {
+    false
+}
+
+pub fn delete_replaced() {}
+
+pub fn installed_app() -> Option<std::path::PathBuf> {
+    None
+}
+
+pub fn set_up(_installer: &std::path::Path, _launch_at_startup: bool) -> bool {
+    false
+}
+
+pub fn uninstall(
+    _uninstaller: &std::path::Path,
+    _folder: &std::path::Path,
+    _delete_clips: bool,
+) -> bool {
+    false
+}
+
+pub fn launch_installed() -> bool {
+    false
+}
+
+pub fn starts_at_sign_in(_app: &std::path::Path) -> bool {
+    false
 }
 
 pub fn launches_at_startup() -> bool {

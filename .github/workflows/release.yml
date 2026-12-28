@@ -1,0 +1,92 @@
+name: Release
+
+# Pushing a version tag (v1.0.0) builds the installer and drafts a GitHub release with it. Once the
+# release is published, the apps already installed find it on their own.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: App
+    uses: ./.github/workflows/app.yml
+
+  release:
+    name: Windows installer
+    needs: app
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The whole history and tags: the changelog lists the commits since the previous tag
+          fetch-depth: 0
+
+      - name: Check the tag matches the app version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match the version in Cargo.toml ($version)"
+            exit 1
+          fi
+          echo "INSTALLER=target/installer/Mimiq_${version}_x64-setup.exe" >> "$GITHUB_ENV"
+
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target/installer/build'
+
+      - name: Build the installer
+        shell: pwsh
+        run: ./installer/build.ps1
+
+      - name: Download minisign
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/minisign.zip" https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-win64.zip
+          echo "c96dba875b7b8ad9c0e5f1341182ee1854f03f8b0315dfd7faa39a9770297bf9 *$RUNNER_TEMP/minisign.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/minisign.zip" -d "$RUNNER_TEMP"
+          echo "MINISIGN=$RUNNER_TEMP/minisign-win64/x86_64/minisign.exe" >> "$GITHUB_ENV"
+
+      - name: Sign the installer
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$RUNNER_TEMP/mimiq.key"
+          # From its folder: the signature holds the file's name as it is given, and the app checks it
+          cd "$(dirname "$INSTALLER")"
+          "$MINISIGN" -S -s "$RUNNER_TEMP/mimiq.key" -m "$(basename "$INSTALLER")" < /dev/null
+          rm "$RUNNER_TEMP/mimiq.key"
+
+      # The app refuses an update signed with another key: better know it now
+      - name: Check the signature with the key the app trusts
+        run: |
+          key=$(sed -n '/^const PUBLIC_KEY/,/^};/s/.*None => "\(.*\)".*/\1/p' crates/state/src/update.rs)
+          "$MINISIGN" -V -P "$key" -m "$INSTALLER"
+
+      - name: Write the manifest the app looks for
+        run: |
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$(basename "$INSTALLER")"
+          node installer/manifest.mjs "$INSTALLER" "${GITHUB_REF_NAME#v}" "$url"
+
+      # Release notes from the feat: and fix: commits since the previous tag
+      - name: Write the changelog
+        run: |
+          npx --yes changelogithub@15.0.5 --to "$GITHUB_REF_NAME" --output changelog.md
+          printf '\nDownload `%s` below to install Mimiq.\n' "$(basename "$INSTALLER")" >> changelog.md
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "Mimiq $GITHUB_REF_NAME" --notes-file changelog.md \
+            "$INSTALLER" target/installer/mimiq.json

@@ -13,7 +13,8 @@ Built in Rust with GPUI around the Companion, a small animated character above t
 - **Do not launch the app**, nor screenshot or monitor it: the user tests it themself. Stick to static checks: `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test` (unit tests at the bottom of each file, the database ones on SQLite in memory).
 - The user often edits files themself: re-read before editing, and keep their changes.
 - Look at the code directly instead of guessing.
-- CI: `site.yml` type checks the showcase site (Vercel builds it). The app has no CI yet.
+- CI: `app.yml` runs the app's checks on Windows, `site.yml` type checks the showcase site (Vercel builds it).
+- To release: set the version in `Cargo.toml`, then push the tag `v<version>`. `release.yml` drafts a GitHub release with the signed installer and `mimiq.json`, which tells the installed apps there is a newer version once the release is published.
 - Commits that only touch the showcase site (`site/`) never use `feat:`, `fix:` or `perf:`: use `chore(site):`, `docs(site):` or `style(site):`, so they stay out of the app's release notes.
 
 ## Stack
@@ -31,10 +32,12 @@ Cargo workspace, edition 2024, resolver 3, toolchain pinned in `rust-toolchain.t
 ```
 crates/
   mimiq/       binary: main, opens the companion's window; its icon is embedded from assets/app
-  views/       the companion, the clips panel it morphs into, and the settings window
+  views/       the companion, the clips panel it morphs into, the settings window and the
+               installer's, which is the uninstaller's too
   state/       GPUI entities shared by the views: the clips, kept in step with the clipboard,
                with their links' favicons fetched from the sites (ureq) and the text of their
-               images and image files read in the background, the milestones, and the settings
+               images and image files read in the background, the milestones, the settings, and the
+               app's newer versions, looked for on GitHub, checked against our key and installed
   storage/     SQLite (no GPUI): schema and migrations, clips, how their texts look (the HTML
                and RTF copied with them), copied images (PNG, thumbnail and the text read in them),
                favicons (per host), collections (Favorites is the first), settings, kind detection
@@ -43,12 +46,17 @@ crates/
   sound/       the companion's sound effects (no GPUI), embedded from assets/sounds and
                played with rodio
   platform/    OS integration: the overlay window (click-through, no activation, moved,
-               hidden), the tray and window icons, launch at startup, one Mimiq at a time, the
-               foreground app and whether it is full screen, the clipboard, sending a paste,
-               dragging a clip out, the shortcut heard from any app (a keyboard hook: Windows
-               keeps Win+V for itself), reading the text in an image
+               hidden), the tray and window icons, launch at startup, one Mimiq at a time, running its
+               installer, the foreground app and whether it is full screen, the clipboard,
+               sending a paste, dragging a clip out, the shortcut heard from any app (a keyboard hook:
+               Windows keeps Win+V for itself), reading the text in an image
                (Win32 in src/windows/, no-ops elsewhere)
 ```
+
+`installer/` holds the installer (NSIS, for the current user only) and the script that builds it. Its window is the
+app's, launched from a temporary folder with `--setup`: it runs the same installer again, silent. The uninstaller does the
+same with `--uninstall`. The names of the files it installs and the options it launches the app with are shared with
+`platform`.
 
 Dependency direction is strict, no back edge: `mimiq → views → state → storage`, `views → ui`, `mimiq, views → sound`, and `views, state → platform`.
 

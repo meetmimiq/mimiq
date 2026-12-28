@@ -1,5 +1,5 @@
 //! The app's state, shared by the views: the clips, kept in step with the system clipboard,
-//! with the icons of the sites they link to, and the settings.
+//! with the icons of the sites they link to, the settings, and the app's newer versions.
 
 mod favicon;
 mod image_text;
@@ -7,6 +7,7 @@ mod link_page;
 mod milestone;
 mod rich_text;
 mod settings;
+mod update;
 mod wrapped;
 
 use std::collections::{HashMap, HashSet};
@@ -32,6 +33,7 @@ pub use storage::{
     are_image_files, draw_svg, is_image_file,
 };
 use storage::{Picture, Recorded, Store};
+pub use update::{Stage, UpdateFailed, Updates, Version};
 pub use wrapped::{Wrapped, WrappedApp};
 
 /// How often the clipboard is checked for a new copy.
@@ -128,6 +130,7 @@ pub fn init(cx: &mut App) {
     let settings = settings::init(cx);
     let clips = cx.new(|cx| Clips::new(settings, cx));
     cx.set_global(GlobalClips(clips));
+    update::init(cx);
 }
 
 /// Where image clips are saved as files, for other apps to read them: dropped on them or

@@ -531,6 +531,7 @@ mod tests {
         ];
         let color = Poster::Startup.color();
         let mut stage = Stage::new(
+            crate::companion::stage::SIDE,
             FEET,
             &metrics,
             Style::Solid,

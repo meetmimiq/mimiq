@@ -1,4 +1,4 @@
-//! The companion in the settings window, larger than life: it acts out what is chosen there.
+//! The companion in the app's own windows, larger than life: it acts out what is chosen there.
 
 use std::f32::consts::TAU;
 
@@ -19,6 +19,7 @@ use super::rig::{DESIGN, Geometry, Rig};
 use super::timeline::{BLINK_HOLD_MS, BLINK_SHUT, Timeline};
 use super::{BREATH_PERIOD, FOLLOW_FOR, SLEEP_BREATH_PERIOD, link, motion};
 
+/// Its side in the settings window.
 pub const SIDE: f32 = 178.;
 const GAZE_RANGE: f32 = 340.;
 /// Its halo is the poster's color, a little lighter. This much of it is left in the dark.
@@ -98,8 +99,9 @@ pub struct Stage {
 }
 
 impl Stage {
-    /// Its feet are at `feet`.
+    /// `side` large, its feet are at `feet`.
     pub fn new(
+        side: f32,
         feet: [f32; 2],
         metrics: &Metrics,
         style: Style,
@@ -108,7 +110,7 @@ impl Stage {
         color: Hsla,
     ) -> Self {
         let geometry = Geometry::new(&Metrics {
-            companion: px(SIDE),
+            companion: px(side),
             ..*metrics
         });
         let mut stage = Self {
@@ -116,7 +118,7 @@ impl Stage {
             timeline: Timeline::default(),
             idle: Idle::new(),
             breath: 0.,
-            anchor: [feet[0] + SIDE / 2., feet[1]],
+            anchor: [feet[0] + side / 2., feet[1]],
             outfit: None,
             cursor: Point::default(),
             cursor_moved_at: f32::NEG_INFINITY,
@@ -242,12 +244,18 @@ impl Stage {
         self.timeline.cue(SEEN_AT, |rig| rig.look_override = None);
     }
 
+    /// Looks there, from -1 to 1 on each axis, or wherever it wants again.
+    pub fn look(&mut self, at: Option<[f32; 2]>) {
+        self.rig.look_override = at;
+    }
+
     /// It comes from the middle of its body.
     pub fn light(&self) -> Light {
         let [right, bottom] = self.anchor;
-        let y = self.rig.body.y.value().min(HIDDEN * SIDE);
+        let side = self.rig.geometry.companion;
+        let y = self.rig.body.y.value().min(HIDDEN * side);
         Light {
-            center: [right - SIDE / 2., bottom - SIDE / 2. + y],
+            center: [right - side / 2., bottom - side / 2. + y],
             color: self.color,
             power: self.power.value().max(0.),
         }
@@ -391,9 +399,10 @@ impl Stage {
     /// Goes down through the floor, out of sight but for the top of its head, or comes back.
     pub fn hide(&mut self, hidden: bool) {
         self.settle();
+        let side = self.rig.geometry.companion;
         let y = &mut self.rig.body.y;
         if hidden {
-            y.to_with(HIDDEN * SIDE, motion::TRAVEL);
+            y.to_with(HIDDEN * side, motion::TRAVEL);
         } else if y.target() > 0. {
             y.to_with(0., motion::BODY);
             self.hop(SMALL_HOP);
@@ -406,7 +415,8 @@ impl Stage {
         if presence == Presence::Always {
             return;
         }
-        self.rig.body.y.to_with(GONE * SIDE, motion::TRAVEL);
+        let gone = GONE * self.rig.geometry.companion;
+        self.rig.body.y.to_with(gone, motion::TRAVEL);
         if presence == Presence::OnCopy {
             come_out(&mut self.timeline, FIRST_COPY_AT);
         }
@@ -497,7 +507,8 @@ fn come_out(timeline: &mut Timeline, after: f32) {
             rig.body.scale_y.kick(HOP_STRETCH);
             show(rig, timeline, [EyeShape::Arch; 2]);
             timeline.cue(SMILES_FOR, |rig| {
-                rig.body.y.to_with(GONE * SIDE, motion::TRAVEL);
+                let gone = GONE * rig.geometry.companion;
+                rig.body.y.to_with(gone, motion::TRAVEL);
             });
             come_out(timeline, SMILES_FOR + NEXT_COPY_AT);
         },
@@ -506,7 +517,7 @@ fn come_out(timeline: &mut Timeline, after: f32) {
 
 /// Moves each eye `apart` from its place, away from the other.
 fn spread(rig: &mut Rig, apart: f32) {
-    let apart = apart * SIDE / DESIGN;
+    let apart = apart * rig.geometry.companion / DESIGN;
     let [left, right] = rig.geometry.eyes;
     for (eye, x) in rig.eyes.iter_mut().zip([left[0] - apart, right[0] + apart]) {
         eye.x.to_with(x, motion::EYES);
@@ -544,6 +555,7 @@ mod tests {
         let metrics = ui::Theme::dark().metrics;
         let color = gpui::red();
         Stage::new(
+            SIDE,
             [452., 412.],
             &metrics,
             Style::Solid,

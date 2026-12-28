@@ -2,6 +2,7 @@ mod app_window;
 mod clipboard;
 mod drag;
 mod icon;
+mod install;
 mod instance;
 mod keyboard;
 mod mouse;
@@ -22,7 +23,11 @@ pub use clipboard::{
 pub use drag::{DragPreview, drag_out};
 pub(crate) use icon::app_icon;
 pub use icon::{file_icon, set_window_icon};
-pub use instance::run_alone;
+pub use install::{
+    delete_replaced, install_update, installed_app, is_installed, launch_installed, launch_update,
+    set_up, uninstall,
+};
+pub use instance::{quit_running, run_alone};
 pub use mouse::primary_button_down;
 pub use ocr::{longest_readable_side, read_text};
 pub use overlay::Overlay;
@@ -30,5 +35,5 @@ pub use paste::send_paste;
 pub use paste_key::PasteKey;
 pub use shell::{is_on_disk, open, reveal};
 pub use shortcut_keys::{ShortcutKeys, key_name};
-pub use startup::{launches_at_startup, set_launch_at_startup};
+pub use startup::{launches_at_startup, set_launch_at_startup, starts_at_sign_in};
 pub use tray::Tray;

@@ -151,10 +151,10 @@ impl Companion {
         }
     }
 
-    /// Moves the window so the panel about to open fits on the work area, while the companion
-    /// stays put on the screen, then slides with the panel growing.
-    pub(super) fn make_room(&mut self, scale: f32) {
-        let geometry = self.rig.geometry;
+    /// Moves the window so what is about to open fits on the work area, `needs` wide and tall from
+    /// the companion's bottom-right corner. The companion stays put on the screen, then slides as
+    /// it grows.
+    pub(super) fn make_room(&mut self, needs: [f32; 2], scale: f32) {
         let [right, bottom] = self.anchor();
         let Some(work) = self.work_area_here(scale) else {
             return;
@@ -166,8 +166,8 @@ impl Companion {
         };
         let shift = [self.rig.shift[0].value(), self.rig.shift[1].value()];
         let room = [
-            room(right, geometry.panel[0], work.left(), work.right()),
-            room(bottom, geometry.panel[1], work.top(), work.bottom()),
+            room(right, needs[0], work.left(), work.right()),
+            room(bottom, needs[1], work.top(), work.bottom()),
         ];
         // The window takes the companion's place, plus the room: the shift then goes to zero.
         let moved = self

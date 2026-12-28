@@ -188,6 +188,7 @@ impl Companion {
             && self.milestone.is_none()
             && self.rig.pile.next().is_none()
             && self.rig.bubble.is_hidden()
+            && !self.rig.offer.is_shown()
             && self.rig.confetti.is_over();
         if !done {
             self.needed_at = now;

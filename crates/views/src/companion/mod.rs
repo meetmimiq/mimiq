@@ -27,6 +27,7 @@ mod menu;
 pub(crate) mod mimic;
 pub(crate) mod mini;
 pub(crate) mod motion;
+pub(crate) mod offer;
 mod outfit;
 mod panel;
 mod pet;
@@ -59,7 +60,7 @@ use platform::{AppWindow, Overlay};
 use sound::{Sound, play, play_with};
 use state::{
     ClipId, Clips, ClipsEvent, ClipsView, CollectionId, Kind, Milestone, Presence, Settings,
-    Source, Style, Tab, Wear,
+    Source, Style, Tab, UpdateFailed, Updates, Wear,
 };
 use ui::{ActiveTheme, IconName, TextInput, TextInputEvent};
 
@@ -394,6 +395,9 @@ pub struct Companion {
     paste_key: Option<platform::PasteKey>,
     /// Where the button that cancels the paste order was drawn, while it shows.
     cancel_paste_order_at: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<Pixels>>>>,
+    /// The same for the update's bubble, and whether the cursor is over it.
+    offer_at: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<Pixels>>>>,
+    over_offer: bool,
 }
 
 impl Companion {
@@ -444,6 +448,11 @@ impl Companion {
         let clips = Clips::global(cx);
         cx.subscribe(&clips, |this, _, event, cx| this.on_clips(event, cx))
             .detach();
+        let updates = Updates::global(cx);
+        cx.subscribe(&updates, |this, _, _: &UpdateFailed, _| {
+            this.update_failed()
+        })
+        .detach();
         let search = cx.new(|cx| TextInput::new("", cx));
         cx.subscribe(&search, |this, _, _: &TextInputEvent, cx| {
             this.on_search(cx)
@@ -528,6 +537,8 @@ impl Companion {
             scale: window.scale_factor(),
             paste_key: None,
             cancel_paste_order_at: Default::default(),
+            offer_at: Default::default(),
+            over_offer: false,
         };
         companion.rig.flat.jump(flat(&settings, cx));
         companion.rig.form = Morph::new(settings.read(cx).form());
@@ -535,9 +546,10 @@ impl Companion {
         if let Some(place) = settings.read(cx).place() {
             companion.go_to(place.at);
         }
-        match companion.presence {
-            Presence::Always => companion.enter(),
-            Presence::OnCopy | Presence::Never => companion.start_hidden(),
+        match (updates.read(cx).updated(), companion.presence) {
+            (Some(version), _) => companion.enter_updated(version),
+            (None, Presence::Always) => companion.enter(),
+            (None, Presence::OnCopy | Presence::Never) => companion.start_hidden(),
         }
         companion
     }
@@ -613,7 +625,7 @@ impl Companion {
         self.mode = Mode::Open;
         self.flight = None;
         self.petting = Petting::default();
-        self.make_room(window.scale_factor());
+        self.make_room(self.rig.geometry.panel, window.scale_factor());
         play(Sound::Open);
         self.hover = false;
         self.selected = 0;
@@ -2355,6 +2367,7 @@ impl Companion {
             self.cursor_moved_at = now;
         }
         self.watch_full_screen(now);
+        self.follow_update(window, cx);
         if self.away() {
             self.overlay.set_click_through(true);
             self.settle_away();
@@ -2364,13 +2377,13 @@ impl Companion {
             return;
         }
         let hit = cursor.is_some_and(|cursor| pose.contains(cursor));
-        let on_cancel = cursor.is_some_and(|cursor| {
-            self.cancel_paste_order_at
-                .get()
-                .is_some_and(|button| button.contains(&cursor))
-        });
+        let over = |at: &std::cell::Cell<Option<gpui::Bounds<Pixels>>>| {
+            cursor.is_some_and(|cursor| at.get().is_some_and(|bounds| bounds.contains(&cursor)))
+        };
+        let on_cancel = over(&self.cancel_paste_order_at);
+        self.over_offer = over(&self.offer_at);
         self.overlay
-            .set_click_through(!hit && !on_cancel && !self.dragging);
+            .set_click_through(!hit && !on_cancel && !self.over_offer && !self.dragging);
         self.drag_out_if_left(hit, window, cx);
         self.hold_files(hit, window, cx);
         // The strokes of a hand petting it run past its sides, and a fast one carrying it gets
@@ -2877,14 +2890,16 @@ impl Render for Companion {
         let compact = (1. - self.rig.panelness() / BUBBLES_GONE_AT).clamp(0., 1.);
         let pixels = window.scale_factor();
         let pile = self.paste_order_bubble(above_head, compact, pixels, &colors, cx);
+        let above_pile = [above_head[0], above_head[1] + self.rig.pile.height()];
+        let offer = self.offer_bubble(above_pile, compact, pixels, &colors, cx);
         let bubble = &self.rig.bubble;
         let bubble_opacity = bubble.opacity.value().clamp(0., 1.) * compact;
         let bubble = (bubble_opacity > 0.01).then(|| {
             place_bubble(
                 bubble_pill(bubble.text.clone(), bubble.clip.as_ref(), &colors),
                 [
-                    above_head[0],
-                    above_head[1] + self.rig.pile.height() - bubble.y.value(),
+                    above_pile[0],
+                    above_pile[1] + self.rig.offer.height() - bubble.y.value(),
                 ],
                 bubble.scale.value(),
                 pixels,
@@ -2904,6 +2919,7 @@ impl Render for Companion {
             .child(eyes)
             .children(confetti)
             .children(pile)
+            .children(offer)
             .children(bubble)
     }
 }

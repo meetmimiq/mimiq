@@ -8,6 +8,7 @@ use gpui::{AssetSource, Hsla, Result, SharedString, Styled, Svg, svg};
 pub enum IconName {
     ArrowDownToSquare,
     ArrowLeft,
+    ArrowUpRight,
     ArrowUpRightFromSquare,
     Check,
     ChevronLeft,
@@ -48,6 +49,7 @@ macro_rules! icons {
 icons! {
     ArrowDownToSquare => "arrow-down-to-square.svg",
     ArrowLeft => "arrow-left.svg",
+    ArrowUpRight => "arrow-up-right.svg",
     ArrowUpRightFromSquare => "arrow-up-right-from-square.svg",
     Check => "check.svg",
     ChevronLeft => "chevron-left.svg",

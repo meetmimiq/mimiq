@@ -44,7 +44,7 @@ If you'd rather keep your screen clear, it can stay there: it then only comes ou
 
 ## Getting started
 
-1. **Launch Mimiq.** The companion pops up above your taskbar.
+1. **[Install Mimiq](#install).** The companion pops up above your taskbar.
 2. **Copy something**, anywhere, as usual (<kbd>Ctrl</kbd> + <kbd>C</kbd>).
 3. **Click the companion.** It opens into a panel with everything you copied.
 4. **Click a clip** to paste it into the app you were using. That's it.
@@ -132,7 +132,10 @@ Once the panel is open:
 Only on your computer, in `%APPDATA%\Mimiq`. Nothing is sent to an account or a cloud.
 
 **Does Mimiq go online at all?**
-Only to show a link's preview: it asks that site for its icon, title and image, like a chat app does when you paste a link.
+For two things only:
+
+- to show a link's preview: it asks that site for its icon, title and image, like a chat app does when you paste a link;
+- to look for a newer version of Mimiq on GitHub, a few times a day. Nothing about you or your copies is sent.
 
 **Is the text in my images read online?**
 No. Windows reads it, on your computer. It needs one of your Windows languages to have text recognition installed.
@@ -148,16 +151,17 @@ Click **Quit Mimiq** at the bottom of the settings, or right-click its icon in t
 
 ## Install
 
-Mimiq doesn't have an installer yet. Until it does, you can build it yourself:
+Download the file ending in `x64-setup.exe` from the [latest release](https://github.com/meetmimiq/mimiq/releases/latest) and open it,
+then click **Install** and **Open Mimiq**. It doesn't need administrator rights.
 
-1. Install [Rust](https://rustup.rs).
-2. Download this repository, open a terminal in its folder and run:
+Windows may warn you that it doesn't know the app yet: click **More info**, then **Run anyway**.
 
-   ```bash
-   cargo build --release
-   ```
+**When a new version is ready**, the companion tells you in a bubble. Click **Update**: it fills up, and a moment later
+the new Mimiq is there, where you left it. The × puts it off until the next version; you can still update from
+Mimiq's icon in the system tray.
 
-3. Mimiq is ready in `target\release\mimiq.exe`.
+To uninstall it, go to **Settings › Apps** in Windows. Your copies stay on your PC, unless you choose to
+delete them too.
 
 <details>
 <summary><b>For contributors</b></summary>
@@ -166,6 +170,9 @@ Mimiq doesn't have an installer yet. Until it does, you can build it yourself:
 
 Mimiq is written in Rust with [GPUI](https://github.com/meetmimiq/gpui), the UI framework behind [Zed](https://zed.dev).
 The code is split into crates under `crates/`; [CLAUDE.md](CLAUDE.md) describes how they fit together and the project's conventions.
+
+To build and run it, install [Rust](https://rustup.rs), then run `cargo run --release`. In PowerShell 7,
+`installer/build.ps1` makes the installer, in `target/installer`.
 
 Before sending a change:
 

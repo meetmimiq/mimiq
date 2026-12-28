@@ -35,6 +35,12 @@ pub const FALL: SpringConfig = spring(30., 0.);
 pub const DRIP: SpringConfig = spring(15., 0.);
 /// The instant flattening of an impact.
 pub const SPLAT: SpringConfig = spring(2200., 60.);
+/// The update's bubble taking another size, and settling on its last one.
+pub const STRETCH: SpringConfig = spring(330., 30.);
+pub const SETTLE: SpringConfig = spring(200., 24.);
+/// The update's bubble filling up, and emptying.
+pub const FILL: SpringConfig = spring(42., 13.);
+pub const DRAIN: SpringConfig = spring(90., 19.);
 /// Lights that race, and slow down.
 pub const RACE: SpringConfig = spring(8., 5.);
 /// Dozing off.

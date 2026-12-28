@@ -84,6 +84,15 @@ impl Tray {
         });
         Some((Self { hwnd, icon }, receiver))
     }
+
+    /// What the menu shows from the next time it opens.
+    pub fn set_items(&self, items: Vec<TrayItem>) {
+        STATE.with_borrow_mut(|state| {
+            if let Some(state) = state {
+                state.items = items;
+            }
+        });
+    }
 }
 
 impl Drop for Tray {
@@ -185,7 +194,7 @@ fn menu(hwnd: HWND, x: i32, y: i32) -> Option<usize> {
         for (index, item) in items.iter().enumerate() {
             let _ = match item {
                 TrayItem::Action(label) => {
-                    AppendMenuW(menu, MF_STRING, index + 1, &HSTRING::from(*label))
+                    AppendMenuW(menu, MF_STRING, index + 1, &HSTRING::from(label))
                 }
                 TrayItem::Separator => AppendMenuW(menu, MF_SEPARATOR, 0, None),
             };

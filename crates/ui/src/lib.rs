@@ -11,7 +11,7 @@ mod text_input;
 mod theme;
 
 pub use checkers::checkers;
-pub use controls::{button, segmented};
+pub use controls::{button, segmented, switch};
 pub use fonts::OUTFIT;
 pub use icons::{Assets, IconName, icon};
 pub use spring::Spring;

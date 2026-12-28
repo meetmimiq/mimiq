@@ -12,6 +12,7 @@ use super::celebrate::Confetti;
 use super::eye::Eye;
 use super::form::Morph;
 use super::mimic::Tint;
+use super::offer::Offer;
 use super::outfit::Wardrobe;
 use super::stack::Pile;
 use super::unfold::Unfold;
@@ -461,6 +462,7 @@ pub struct Rig {
     pub hiding: Hiding,
     pub bubble: Bubble,
     pub pile: Pile,
+    pub offer: Offer,
     pub tint: Tint,
     pub wardrobe: Wardrobe,
     pub confetti: Confetti,
@@ -554,6 +556,7 @@ impl Rig {
                 opacity: spring(0., motion::QUICK),
             },
             pile: Pile::new(),
+            offer: Offer::new(),
             tint: Tint::new(),
             wardrobe: Wardrobe::new(),
             confetti: Confetti::default(),
@@ -666,6 +669,7 @@ impl Rig {
         self.tab_sort.iter_mut().for_each(&mut *f);
         self.shift.iter_mut().for_each(&mut *f);
         self.pile.springs().into_iter().for_each(&mut *f);
+        self.offer.springs().for_each(&mut *f);
         for eye in &mut self.eyes {
             eye.for_each_spring(f);
         }

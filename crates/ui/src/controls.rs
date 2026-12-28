@@ -1,4 +1,4 @@
-//! The settings' controls, pills: a choice among a few and a button.
+//! The settings' controls, pills: a choice among a few and a button. And the installer's switch.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -15,6 +15,10 @@ use crate::{ActiveTheme, motion};
 const INSET: f32 = 5.;
 const PADDING: f32 = 16.;
 const TEXT: f32 = 15.;
+const SWITCH: [f32; 2] = [32., 18.];
+const SWITCH_INSET: f32 = 2.;
+const SWITCH_GAP: f32 = 9.;
+const SWITCH_TEXT: f32 = 14.;
 
 /// One choice among a few, side by side: `on_select` gets the chosen value.
 pub fn segmented<T: Copy + PartialEq + 'static>(
@@ -161,6 +165,58 @@ pub fn button(
         .bg(colors.control)
         .hover(move |button| button.bg(colors.control_hover))
         .on_click(move |_, window, cx| on_click(window, cx))
+        .child(label.into())
+}
+
+/// Something on or off, with what it is on its right. `on_toggle` gets the new value.
+pub fn switch(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    cx: &App,
+    on_toggle: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let colors = cx.theme().colors;
+    let [width, height] = SWITCH;
+    let knob = height - 2. * SWITCH_INSET;
+    let track = div()
+        .relative()
+        .flex_none()
+        .w(px(width))
+        .h(px(height))
+        .rounded_full()
+        .with_spring(
+            "knob",
+            SpringAnimation::new(motion::SLIDE).to(f32::from(on)),
+            move |track, phase| {
+                let shown = AnimationPhase(phase.clamp(0., 1.));
+                track
+                    .bg(shown.interpolate(colors.control_track, colors.switch_on))
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(SWITCH_INSET))
+                            .left(px(along(
+                                &[SWITCH_INSET, width - knob - SWITCH_INSET],
+                                phase,
+                            )))
+                            .size(px(knob))
+                            .rounded_full()
+                            .bg(colors.knob),
+                    )
+            },
+        );
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(SWITCH_GAP))
+        .cursor_pointer()
+        .text_size(px(SWITCH_TEXT))
+        .text_color(colors.control_text)
+        .hover(move |switch| switch.text_color(colors.text))
+        .on_click(move |_, window, cx| on_toggle(!on, window, cx))
+        .child(track)
         .child(label.into())
 }
 

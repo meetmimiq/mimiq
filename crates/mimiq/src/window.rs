@@ -6,6 +6,7 @@ use gpui::{
     App, AppContext, Bounds, PlatformDisplay, WindowBackgroundAppearance, WindowBounds,
     WindowHandle, WindowKind, WindowOptions, point, size,
 };
+use platform::Call;
 use state::{Settings, ShortcutPressed};
 use ui::ActiveTheme;
 use views::companion::Companion;
@@ -15,9 +16,8 @@ use crate::tray;
 /// Opens the companion's window, then its tray icon, in the bottom-right corner of the work area
 /// (above the taskbar) of the display it was left on, from where it goes to its place itself. It
 /// is sized for the open panel, plus room for springs that overshoot and for the companion to go
-/// out by the side of the screen. Each of the `calls`, when the app is launched again, opens the
-/// panel.
-pub fn open_companion(calls: UnboundedReceiver<()>, cx: &mut App) {
+/// out by the side of the screen. The `calls` come from the other launches of the app.
+pub fn open_companion(calls: UnboundedReceiver<Call>, cx: &mut App) {
     let Some(display) = display(cx) else {
         eprintln!("mimiq: no display to show the companion on");
         return;
@@ -55,7 +55,7 @@ pub fn open_companion(calls: UnboundedReceiver<()>, cx: &mut App) {
         Ok(companion) => {
             cx.update(|cx| {
                 open_with_shortcut(companion, cx);
-                open_when_launched_again(companion, calls, cx);
+                answer_calls(companion, calls, cx);
             });
             tray::run(companion, cx).await
         }
@@ -77,14 +77,21 @@ fn display(cx: &App) -> Option<Rc<dyn PlatformDisplay>> {
     left_on.or_else(|| cx.primary_display())
 }
 
-fn open_when_launched_again(
+/// Launched again, the app opens the panel. An update, or the uninstaller, makes it quit.
+fn answer_calls(
     companion: WindowHandle<Companion>,
-    mut calls: UnboundedReceiver<()>,
+    mut calls: UnboundedReceiver<Call>,
     cx: &mut App,
 ) {
     cx.spawn(async move |cx| {
-        while calls.next().await.is_some() {
-            let _ = companion.update(cx, |companion, window, cx| companion.show(window, cx));
+        while let Some(call) = calls.next().await {
+            match call {
+                Call::Open => {
+                    let _ =
+                        companion.update(cx, |companion, window, cx| companion.show(window, cx));
+                }
+                Call::Quit => cx.update(|cx| cx.quit()),
+            }
         }
     })
     .detach();

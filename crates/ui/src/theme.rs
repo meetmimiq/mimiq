@@ -49,6 +49,8 @@ pub struct Colors {
     /// An option left, and what is past the volume.
     pub control_text: Hsla,
     pub control_track: Hsla,
+    /// A switch that is on.
+    pub switch_on: Hsla,
     /// The option chosen, and the volume.
     pub knob: Hsla,
     pub danger: Hsla,
@@ -139,6 +141,7 @@ impl Theme {
                 control_on_text: rgb(0x0a0a0a).into(),
                 control_text: rgb(0xa3a3ad).into(),
                 control_track: rgb(0x4a4a52).into(),
+                switch_on: rgb(0x8f8fe0).into(),
                 knob: white(1.),
                 danger: rgb(0xf87171).into(),
                 danger_background: hsla(0., 0.9, 0.6, 0.12),

@@ -1,6 +1,6 @@
 //! OS integration: the companion's overlay window, the foreground app, the clipboard, sending
 //! a paste, dragging a clip out to another app, opening links and files, the shortcut heard from
-//! any app, and keeping to one Mimiq at a time.
+//! any app, keeping to one Mimiq at a time, and installing a newer one.
 //! Windows only for now; on other systems every call does nothing.
 
 #[cfg(not(windows))]
@@ -14,24 +14,45 @@ mod shortcut;
 pub use fallback::{
     AppWindow, DragPreview, Overlay, PasteKey, ShortcutKeys, Tray, add_bitmap_to_clipboard,
     clipboard_formatting, clipboard_is_private, clipboard_page, clipboard_sequence,
-    clipboard_source, drag_out, file_icon, is_on_disk, launches_at_startup, longest_readable_side,
-    open, primary_button_down, read_text, reveal, run_alone, send_paste, set_launch_at_startup,
-    set_window_icon, write_files_to_clipboard, write_text_to_clipboard,
+    clipboard_source, delete_replaced, drag_out, file_icon, install_update, installed_app,
+    is_installed, is_on_disk, launch_installed, launch_update, launches_at_startup,
+    longest_readable_side, open, primary_button_down, quit_running, read_text, reveal, run_alone,
+    send_paste, set_launch_at_startup, set_up, set_window_icon, starts_at_sign_in, uninstall,
+    write_files_to_clipboard, write_text_to_clipboard,
 };
 
 #[cfg(windows)]
 pub use crate::windows::{
     AppWindow, DragPreview, Overlay, PasteKey, ShortcutKeys, Tray, add_bitmap_to_clipboard,
     clipboard_formatting, clipboard_is_private, clipboard_page, clipboard_sequence,
-    clipboard_source, drag_out, file_icon, is_on_disk, launches_at_startup, longest_readable_side,
-    open, primary_button_down, read_text, reveal, run_alone, send_paste, set_launch_at_startup,
-    set_window_icon, write_files_to_clipboard, write_text_to_clipboard,
+    clipboard_source, delete_replaced, drag_out, file_icon, install_update, installed_app,
+    is_installed, is_on_disk, launch_installed, launch_update, launches_at_startup,
+    longest_readable_side, open, primary_button_down, quit_running, read_text, reveal, run_alone,
+    send_paste, set_launch_at_startup, set_up, set_window_icon, starts_at_sign_in, uninstall,
+    write_files_to_clipboard, write_text_to_clipboard,
 };
 #[cfg(windows)]
 use crate::windows::{app_icon, key_name};
 #[cfg(not(windows))]
 use fallback::{app_icon, key_name};
 pub use shortcut::{Shortcut, ShortcutEvent};
+
+/// Launched with this, the app takes the place of the Mimiq that runs. The installer uses it too.
+pub const REPLACE: &str = "--replace";
+/// Launched with this, the app only closes the Mimiq that runs, for the uninstaller.
+pub const QUIT: &str = "--quit";
+
+/// Launched with this and the installer's path, the app is the installer's window.
+pub const SETUP: &str = "--setup";
+/// Launched with this, its folder and the uninstaller's path, the app is the uninstaller's window.
+pub const UNINSTALL: &str = "--uninstall";
+
+/// What the Mimiq that runs is asked by another launch.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Call {
+    Open,
+    Quit,
+}
 
 /// What a clip dragged out to another app gives it.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -68,9 +89,9 @@ impl SourceApp {
 }
 
 /// An entry of the tray icon's menu.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum TrayItem {
-    Action(&'static str),
+    Action(String),
     Separator,
 }
 

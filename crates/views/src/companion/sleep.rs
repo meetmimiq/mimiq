@@ -32,7 +32,11 @@ impl Companion {
 
     /// Dozes off after a while without activity, and wakes when the cursor comes near.
     pub(super) fn doze(&mut self, now: f32) {
-        let active = self.hover || self.pressed || self.mode != Mode::Idle || self.timeline.busy();
+        let active = self.hover
+            || self.pressed
+            || self.mode != Mode::Idle
+            || self.timeline.busy()
+            || self.busy_updating();
         match self.asleep_since {
             None if active => self.active_at = now,
             None if self

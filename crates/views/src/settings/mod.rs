@@ -186,6 +186,7 @@ impl SettingsWindow {
             DECK_TOP + f32::from(metrics.control) / 2.,
         ];
         let mut stage = Stage::new(
+            stage::SIDE,
             FEET,
             &metrics,
             chosen.style(),

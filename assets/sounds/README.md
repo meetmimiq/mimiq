@@ -44,6 +44,16 @@ Times are in milliseconds from the start of the action. A sound with several bea
 | `purr` | Petted, every 800 |
 | `love` | Petted for long, or the most used clip of the year: heart eyes, that beat with it (0, 150, 560, 710) |
 | `cheer`, `cheer_again` | Milestone, birthday or new year: the two hops, 470 apart |
+| **An update** | |
+| `notice` | A newer version is ready: the bubble offers it |
+| `choose`, `tick` | It is installed, or put off |
+| `star` | The new version is there: the bubble empties into what's new, and it smiles |
+| **The installer and the uninstaller** | |
+| `notice` | Its window opens |
+| `choose` | It starts. Also the switch, a note higher when it turns on |
+| `hello`, `yawn` | It is installed, or uninstalled: its light goes out |
+| `uh_oh` | It didn't work, or it asks again before deleting the clips |
+| `hop` | A click on it |
 | **The year in review** | |
 | `hello` | The title |
 | `scene` | Each moment, a note higher than the one before |

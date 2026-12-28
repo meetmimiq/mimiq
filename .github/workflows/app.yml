@@ -1,0 +1,45 @@
+name: App
+
+on:
+  # The showcase site has its own workflow (site.yml)
+  push:
+    branches: [main]
+    paths-ignore: ['site/**']
+  pull_request:
+    paths-ignore: ['site/**']
+  # Run first by the release workflow
+  workflow_call:
+
+# A new push cancels the checks still running on the same branch
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check
+    # The app uses Windows APIs: checked on Windows only
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The one in rust-toolchain.toml
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked

@@ -163,6 +163,11 @@ impl Tray {
     }
 }
 
+/// Every one hears nothing, and runs.
+pub fn run_alone() -> Option<futures::channel::mpsc::UnboundedReceiver<()>> {
+    Some(futures::channel::mpsc::unbounded().1)
+}
+
 pub fn launches_at_startup() -> bool {
     false
 }

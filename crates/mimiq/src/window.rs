@@ -1,3 +1,5 @@
+use futures::StreamExt;
+use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, AppContext, Bounds, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
     WindowOptions, point, size,
@@ -10,8 +12,9 @@ use crate::tray;
 
 /// Opens the companion's window, then its tray icon, in the bottom-right corner of the primary
 /// display's work area (above the taskbar). It is sized for the open panel, plus room for springs
-/// that overshoot and for the companion to go out by the side of the screen.
-pub fn open_companion(cx: &mut App) {
+/// that overshoot and for the companion to go out by the side of the screen. Each of the
+/// `calls`, when the app is launched again, opens the panel.
+pub fn open_companion(calls: UnboundedReceiver<()>, cx: &mut App) {
     let Some(display) = cx.primary_display() else {
         eprintln!("mimiq: no display to show the companion on");
         return;
@@ -46,10 +49,26 @@ pub fn open_companion(cx: &mut App) {
     });
     cx.spawn(async move |cx| match window.await {
         Ok(companion) => {
-            cx.update(|cx| open_with_shortcut(companion, cx));
+            cx.update(|cx| {
+                open_with_shortcut(companion, cx);
+                open_when_launched_again(companion, calls, cx);
+            });
             tray::run(companion, cx).await
         }
         Err(error) => eprintln!("mimiq: could not open the companion: {error:#}"),
+    })
+    .detach();
+}
+
+fn open_when_launched_again(
+    companion: WindowHandle<Companion>,
+    mut calls: UnboundedReceiver<()>,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        while calls.next().await.is_some() {
+            let _ = companion.update(cx, |companion, window, cx| companion.show(window, cx));
+        }
     })
     .detach();
 }

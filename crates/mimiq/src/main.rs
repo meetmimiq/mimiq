@@ -8,6 +8,9 @@ use gpui::App;
 use state::Settings;
 
 fn main() {
+    let Some(calls) = platform::run_alone() else {
+        return;
+    };
     gpui_platform::application()
         .with_assets(ui::Assets)
         .run(|cx: &mut App| {
@@ -15,7 +18,7 @@ fn main() {
             sound::init();
             state::init(cx);
             apply_volume(cx);
-            window::open_companion(cx);
+            window::open_companion(calls, cx);
         });
 }
 

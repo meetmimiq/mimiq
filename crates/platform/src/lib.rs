@@ -1,6 +1,6 @@
 //! OS integration: the companion's overlay window, the foreground app, the clipboard, sending
 //! a paste, dragging a clip out to another app, opening links and files, the shortcut heard from
-//! any app.
+//! any app, and keeping to one Mimiq at a time.
 //! Windows only for now; on other systems every call does nothing.
 
 #[cfg(not(windows))]
@@ -15,7 +15,7 @@ pub use fallback::{
     AppWindow, DragPreview, Overlay, PasteKey, ShortcutKeys, Tray, add_bitmap_to_clipboard,
     clipboard_is_private, clipboard_page, clipboard_sequence, clipboard_source, drag_out,
     file_icon, is_on_disk, launches_at_startup, longest_readable_side, open, primary_button_down,
-    read_text, reveal, send_paste, set_launch_at_startup, set_window_icon,
+    read_text, reveal, run_alone, send_paste, set_launch_at_startup, set_window_icon,
     write_files_to_clipboard,
 };
 
@@ -24,7 +24,7 @@ pub use crate::windows::{
     AppWindow, DragPreview, Overlay, PasteKey, ShortcutKeys, Tray, add_bitmap_to_clipboard,
     clipboard_is_private, clipboard_page, clipboard_sequence, clipboard_source, drag_out,
     file_icon, is_on_disk, launches_at_startup, longest_readable_side, open, primary_button_down,
-    read_text, reveal, send_paste, set_launch_at_startup, set_window_icon,
+    read_text, reveal, run_alone, send_paste, set_launch_at_startup, set_window_icon,
     write_files_to_clipboard,
 };
 #[cfg(windows)]

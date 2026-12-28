@@ -1,4 +1,4 @@
-use gpui::{Bounds, Pixels, Point, Size, Window, point, px};
+use gpui::{Bounds, DisplayId, Pixels, Point, Size, Window, point, px};
 
 pub struct Overlay;
 
@@ -14,6 +14,10 @@ impl Overlay {
     }
 
     pub fn work_area(&self, _at: Point<Pixels>, _scale: f32) -> Option<Bounds<Pixels>> {
+        None
+    }
+
+    pub fn display(&self, _at: Point<Pixels>, _scale: f32) -> Option<DisplayId> {
         None
     }
 

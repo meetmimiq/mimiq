@@ -49,8 +49,8 @@ If you'd rather keep your screen clear, it can stay there: it then only comes ou
 3. **Click the companion.** It opens into a panel with everything you copied.
 4. **Click a clip** to paste it into the app you were using. That's it.
 
-You can also **drag the companion** anywhere on your screen, and **turn your mouse wheel over it** to flip
-through your copies, pictures and colors included, without opening anything.
+You can also **drag the companion** anywhere on your screen: it stays there, even after a restart.
+**Turn your mouse wheel over it** to flip through your copies, pictures and colors included, without opening anything.
 
 ## What you can do
 

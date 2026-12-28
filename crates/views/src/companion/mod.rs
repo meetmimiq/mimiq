@@ -304,6 +304,8 @@ pub struct Companion {
     /// Where the companion was pressed, in the window: it is dragged from there.
     grab: Option<Point<Pixels>>,
     dragging: bool,
+    /// It was moved: where it settles is yet to be saved.
+    newly_placed: bool,
     /// How fast it is dragged, smoothed, in pixels per second.
     pace: [f32; 2],
     /// Thrown, until it settles.
@@ -473,6 +475,7 @@ impl Companion {
             pressed: false,
             grab: None,
             dragging: false,
+            newly_placed: false,
             pace: [0., 0.],
             flight: None,
             petting: Petting::default(),
@@ -528,6 +531,9 @@ impl Companion {
         companion.rig.flat.jump(flat(&settings, cx));
         companion.rig.form = Morph::new(settings.read(cx).form());
         companion.listen_to_paste_key(cx);
+        if let Some(place) = settings.read(cx).place() {
+            companion.go_to(place.at);
+        }
         match companion.presence {
             Presence::Always => companion.enter(),
             Presence::OnCopy | Presence::Never => companion.start_hidden(),
@@ -2374,6 +2380,7 @@ impl Companion {
         }
         self.fly(scale, dt);
         self.settle_room(scale);
+        self.save_place(scale, cx);
         if self.pressed && !platform::primary_button_down() {
             self.release(window, cx);
         }

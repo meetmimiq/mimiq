@@ -17,6 +17,7 @@ const FLAT: &str = "2d";
 const FORM: &str = "shape";
 const OUTFIT: &str = "outfit";
 const PRESENCE: &str = "presence";
+const PLACE: &str = "place";
 const SHORTCUT: &str = "shortcut";
 const NO_SHORTCUT: &str = "none";
 const FOREVER: &str = "forever";
@@ -131,6 +132,36 @@ impl Presence {
     }
 }
 
+/// Where the companion was last left.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    /// The display's UUID.
+    pub display: String,
+    /// From the left and the top of where it can be on that display, at 0, to the right and the
+    /// bottom, at 1: it is still on it, and as near its sides, when its size changes.
+    pub at: [f32; 2],
+}
+
+impl Place {
+    fn read(saved: &str) -> Option<Self> {
+        let mut parts = saved.split(' ');
+        let display = parts.next()?.to_owned();
+        let mut share = || {
+            let share: f32 = parts.next()?.parse().ok()?;
+            (0. ..=1.).contains(&share).then_some(share)
+        };
+        Some(Self {
+            display,
+            at: [share()?, share()?],
+        })
+    }
+
+    fn saved(&self) -> String {
+        let [x, y] = self.at;
+        format!("{} {x} {y}", self.display)
+    }
+}
+
 pub struct Settings {
     store: Store,
     volume: f32,
@@ -142,6 +173,7 @@ pub struct Settings {
     form: Form,
     wear: Wear,
     presence: Presence,
+    place: Option<Place>,
     shortcut: Option<Shortcut>,
     recording_shortcut: bool,
     /// `None` when Windows did not let the app hear the keyboard.
@@ -208,6 +240,7 @@ impl Settings {
             presence: read(PRESENCE)
                 .and_then(|value| Presence::read(&value))
                 .unwrap_or_default(),
+            place: read(PLACE).and_then(|value| Place::read(&value)),
             shortcut: match read(SHORTCUT) {
                 Some(value) if value == NO_SHORTCUT => None,
                 value => Some(
@@ -283,6 +316,11 @@ impl Settings {
 
     pub fn presence(&self) -> Presence {
         self.presence
+    }
+
+    /// `None` until it is moved.
+    pub fn place(&self) -> Option<&Place> {
+        self.place.as_ref()
     }
 
     /// What opens the panel from any app, if anything does.
@@ -376,6 +414,11 @@ impl Settings {
         self.save(PRESENCE, presence.saved(), cx);
     }
 
+    pub fn set_place(&mut self, place: Place, cx: &mut Context<Self>) {
+        self.save(PLACE, &place.saved(), cx);
+        self.place = Some(place);
+    }
+
     fn save(&self, key: &str, value: &str, cx: &mut Context<Self>) {
         if let Err(error) = self.store.set_setting(key, value) {
             eprintln!("mimiq: the {key} setting was not saved ({error})");
@@ -410,5 +453,25 @@ mod tests {
             assert_eq!(Presence::read(presence.saved()), Some(presence));
         }
         assert_eq!(Presence::read("sometimes"), None);
+    }
+
+    #[test]
+    fn reads_back_a_place_exactly() {
+        for at in [[0., 1.], [0.123_456_79, 0.987_654_3], [1. / 3., 0.5]] {
+            let place = Place {
+                display: "0c5a1f6e-90f4-5b0e-8f8e-3a4c3b1d2e7f".into(),
+                at,
+            };
+            assert_eq!(Place::read(&place.saved()), Some(place));
+        }
+        for wrong in [
+            "",
+            "display",
+            "display 0.5",
+            "display 0.5 NaN",
+            "display 2 0",
+        ] {
+            assert_eq!(Place::read(wrong), None, "{wrong}");
+        }
     }
 }

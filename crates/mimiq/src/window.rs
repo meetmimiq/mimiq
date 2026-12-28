@@ -1,8 +1,10 @@
+use std::rc::Rc;
+
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    App, AppContext, Bounds, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
-    WindowOptions, point, size,
+    App, AppContext, Bounds, PlatformDisplay, WindowBackgroundAppearance, WindowBounds,
+    WindowHandle, WindowKind, WindowOptions, point, size,
 };
 use state::{Settings, ShortcutPressed};
 use ui::ActiveTheme;
@@ -10,12 +12,13 @@ use views::companion::Companion;
 
 use crate::tray;
 
-/// Opens the companion's window, then its tray icon, in the bottom-right corner of the primary
-/// display's work area (above the taskbar). It is sized for the open panel, plus room for springs
-/// that overshoot and for the companion to go out by the side of the screen. Each of the
-/// `calls`, when the app is launched again, opens the panel.
+/// Opens the companion's window, then its tray icon, in the bottom-right corner of the work area
+/// (above the taskbar) of the display it was left on, from where it goes to its place itself. It
+/// is sized for the open panel, plus room for springs that overshoot and for the companion to go
+/// out by the side of the screen. Each of the `calls`, when the app is launched again, opens the
+/// panel.
 pub fn open_companion(calls: UnboundedReceiver<()>, cx: &mut App) {
-    let Some(display) = cx.primary_display() else {
+    let Some(display) = display(cx) else {
         eprintln!("mimiq: no display to show the companion on");
         return;
     };
@@ -32,6 +35,7 @@ pub fn open_companion(calls: UnboundedReceiver<()>, cx: &mut App) {
     );
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(origin, window_size))),
+        display_id: Some(display.id()),
         titlebar: None,
         focus: false,
         kind: WindowKind::PopUp,
@@ -58,6 +62,19 @@ pub fn open_companion(calls: UnboundedReceiver<()>, cx: &mut App) {
         Err(error) => eprintln!("mimiq: could not open the companion: {error:#}"),
     })
     .detach();
+}
+
+/// The display the companion was left on, if it is still there, else the primary one.
+fn display(cx: &App) -> Option<Rc<dyn PlatformDisplay>> {
+    let settings = Settings::global(cx);
+    let left_on = settings.read(cx).place().and_then(|place| {
+        cx.displays().into_iter().find(|display| {
+            display
+                .uuid()
+                .is_ok_and(|uuid| uuid.to_string() == place.display)
+        })
+    });
+    left_on.or_else(|| cx.primary_display())
 }
 
 fn open_when_launched_again(

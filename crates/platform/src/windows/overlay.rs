@@ -1,7 +1,7 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
-use gpui::{Bounds, Pixels, Point, Window, point, px};
+use gpui::{Bounds, DisplayId, Pixels, Point, Window, point, px};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
@@ -9,8 +9,8 @@ use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    ClientToScreen, GetMonitorInfoW, GetUpdateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-    MonitorFromPoint, MonitorFromWindow, ScreenToClient,
+    ClientToScreen, GetMonitorInfoW, GetUpdateRect, HMONITOR, MONITOR_DEFAULTTONEAREST,
+    MONITORINFO, MonitorFromPoint, MonitorFromWindow, ScreenToClient,
 };
 use windows::Win32::UI::Shell::{
     QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
@@ -94,18 +94,12 @@ impl Overlay {
     /// to the window's client area, in logical pixels.
     pub fn work_area(&self, at: Point<Pixels>, scale: f32) -> Option<Bounds<Pixels>> {
         let origin = self.client_origin()?;
-        let at = POINT {
-            x: origin.x + (f32::from(at.x) * scale).round() as i32,
-            y: origin.y + (f32::from(at.y) * scale).round() as i32,
-        };
         let mut info = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };
-        unsafe {
-            let monitor = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
-            GetMonitorInfoW(monitor, &mut info).ok().ok()?;
-        }
+        let monitor = monitor(origin, at, scale);
+        unsafe { GetMonitorInfoW(monitor, &mut info).ok().ok()? };
         let work = info.rcWork;
         let logical = |x: i32, y: i32| {
             point(
@@ -117,6 +111,13 @@ impl Overlay {
             logical(work.left, work.top),
             logical(work.right, work.bottom),
         ))
+    }
+
+    /// The display nearest `at`, relative to the window's client area, in logical pixels.
+    pub fn display(&self, at: Point<Pixels>, scale: f32) -> Option<DisplayId> {
+        let monitor = monitor(self.client_origin()?, at, scale);
+        // GPUI's displays go by their monitor's handle.
+        (!monitor.is_invalid()).then(|| DisplayId::new(monitor.0 as u64))
     }
 
     /// Moves the window by `delta`, rounded to whole device pixels, and returns how far it
@@ -222,6 +223,15 @@ impl Overlay {
         let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
         let _ = unsafe { ShowWindow(self.hwnd, command) };
     }
+}
+
+/// The monitor nearest `at`, in logical pixels from `origin`, itself on the screen.
+fn monitor(origin: POINT, at: Point<Pixels>, scale: f32) -> HMONITOR {
+    let at = POINT {
+        x: origin.x + (f32::from(at.x) * scale).round() as i32,
+        y: origin.y + (f32::from(at.y) * scale).round() as i32,
+    };
+    unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST) }
 }
 
 /// Makes a transparent window of the app one that is never activated, with nothing around what

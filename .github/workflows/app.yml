@@ -1,12 +1,9 @@
 name: App
 
 on:
-  # The showcase site has its own workflow (site.yml)
   push:
     branches: [main]
-    paths-ignore: ['site/**']
   pull_request:
-    paths-ignore: ['site/**']
   # Run first by the release workflow
   workflow_call:
 

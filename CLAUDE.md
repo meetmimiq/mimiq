@@ -13,9 +13,9 @@ Built in Rust with GPUI around the Companion, a small animated character above t
 - **Do not launch the app**, nor screenshot or monitor it: the user tests it themself. Stick to static checks: `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test` (unit tests at the bottom of each file, the database ones on SQLite in memory).
 - The user often edits files themself: re-read before editing, and keep their changes.
 - Look at the code directly instead of guessing.
-- CI: `app.yml` runs the app's checks on Windows, `site.yml` type checks the showcase site (Vercel builds it).
+- CI: `app.yml` runs the app's checks on Windows.
 - To release: set the version in `Cargo.toml`, then push the tag `v<version>`. `release.yml` drafts a GitHub release with the signed installer and `mimiq.json`, which tells the installed apps there is a newer version once the release is published.
-- Commits that only touch the showcase site (`site/`) never use `feat:`, `fix:` or `perf:`: use `chore(site):`, `docs(site):` or `style(site):`, so they stay out of the app's release notes.
+- The showcase site lives in its own repo.
 
 ## Stack
 

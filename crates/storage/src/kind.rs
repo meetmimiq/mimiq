@@ -68,6 +68,12 @@ impl Kind {
         }
     }
 
+    /// Whether a link is written with its scheme. Without it, it may be `main.rs` or an API key.
+    pub fn is_web_address(text: &str) -> bool {
+        let text = text.trim();
+        (text.starts_with("https://") || text.starts_with("http://")) && is_link(text)
+    }
+
     /// The site of a `Link` clip, in lowercase: `github.com` for `https://GitHub.com/zed`.
     pub fn host(text: &str) -> Option<String> {
         let text = text.trim();
@@ -156,6 +162,23 @@ mod tests {
             Some("meetmimiq.com")
         );
         assert_eq!(Kind::host("hello world"), None);
+    }
+
+    #[test]
+    fn a_web_address_has_its_scheme() {
+        assert!(Kind::is_web_address(" https://github.com/zed\n"));
+        assert!(Kind::is_web_address("http://example.com"));
+        for text in [
+            "github.com/zed",
+            "main.rs",
+            "Summer.Holiday-42x",
+            "SG.abcDEF123.ghiJKL456",
+            "ftp://example.com",
+            "https://",
+            "see https://github.com",
+        ] {
+            assert!(!Kind::is_web_address(text), "{text}");
+        }
     }
 
     #[test]

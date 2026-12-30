@@ -957,6 +957,7 @@ impl Clips {
             .shown
             .iter()
             .filter(|clip| clip.kind == Kind::Link && clip.favicon.is_none())
+            .filter(|clip| Kind::is_web_address(&clip.content))
             .filter_map(|clip| {
                 let host = Kind::host(&clip.content)?;
                 Some((host, !clip.content.trim().starts_with("http://")))

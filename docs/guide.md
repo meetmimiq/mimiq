@@ -40,9 +40,14 @@ Your copies are kept on your computer, in `%APPDATA%\Mimiq`. They stay there for
 the settings, under **Memory**. The text in your images is read on your computer too, by Windows: it needs text
 recognition installed for one of your Windows languages.
 
-Mimiq goes online for two things only:
+Mimiq goes online for three things only:
 
-- to preview a link you copied, it asks that site for its icon, title and image, like a chat app does;
-- to look for a new version, it asks GitHub a few times a day. Nothing about you or your copies is sent.
+- **New versions**: it asks GitHub for them a few times a day. Nothing about you or your copies is sent.
+- **Site icons**: it asks for the icon of the site a link you copied goes to, and of the site you copied something from, even one on
+  your own network. A link without `https://` or `http://` is left alone.
+- **Link previews**: it opens a link to show its title and image, only when you click **Load preview** in its details.
 
-It never keeps the passwords you copy from a password manager.
+What it found is deleted with the last copy that shows it.
+
+It doesn't keep the copies an app marks as private, as most password managers do. A password copied from anywhere else is kept like
+any other text: remove it from the history yourself.

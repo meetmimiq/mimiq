@@ -53,11 +53,11 @@ crates/
                (Win32 in src/windows/, no-ops elsewhere)
 ```
 
-`installer/` holds the installer (NSIS, for the current user only) and the script that builds it. Its window is the
-app's, launched from a temporary folder with `--setup`: it runs the same installer again, silent. The uninstaller does the
-same with `--uninstall`. The releases' installer holds the app for x64 and for ARM64, and installs the one made for the
-PC. The names of the files it installs and the options it launches the app with are shared with
-`platform`.
+`installer/windows/` holds the installer (NSIS, for the current user only), the script that builds it in
+`target/installer`, and the one that writes `mimiq.json`, which the installed apps read. Its window is the app's, launched
+from a temporary folder with `--setup`: it runs the same installer again, silent. The uninstaller does the same with
+`--uninstall`. The releases' installer holds the app for x64 and for ARM64, and installs the one made for the PC. The
+names of the files it installs and the options it launches the app with are shared with `platform`.
 
 Dependency direction is strict, no back edge: `mimiq → views → state → storage`, `views → ui`, `mimiq, views → sound`, and `views, state → platform`.
 

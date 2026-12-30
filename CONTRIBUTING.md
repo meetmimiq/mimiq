@@ -18,8 +18,8 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-[CLAUDE.md](CLAUDE.md) explains how the code is organized. In PowerShell 7, `installer/build.ps1` makes the installer, in
-`target/installer`.
+[CLAUDE.md](CLAUDE.md) explains how the code is organized. In PowerShell 7, `installer/windows/build.ps1` makes the
+installer, in `target/installer`.
 
 Before it was rewritten, the app was called Micropaste: it lives on in the git history, up to `v0.4.1`.
 

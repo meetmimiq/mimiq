@@ -7,7 +7,7 @@ param([switch]$Arm64)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
-$root = Split-Path $PSScriptRoot
+$root = Split-Path (Split-Path $PSScriptRoot)
 # NSIS only knows backslashes.
 $out = Join-Path $root 'target\installer'
 New-Item -ItemType Directory -Force $out | Out-Null

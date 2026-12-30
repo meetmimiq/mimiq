@@ -7,7 +7,7 @@ use windows::core::{PCWSTR, w};
 use super::startup;
 use crate::REPLACE;
 
-// The names `installer/mimiq.nsi` gives.
+// The names `installer/windows/mimiq.nsi` gives.
 const APP: &str = "mimiq.exe";
 const UNINSTALLER: &str = "uninstall.exe";
 /// The version an update took the place of: it was still running.

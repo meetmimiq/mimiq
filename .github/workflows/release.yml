@@ -47,7 +47,7 @@ jobs:
 
       - name: Build the installer
         shell: pwsh
-        run: ./installer/build.ps1 -Arm64
+        run: ./installer/windows/build.ps1 -Arm64
 
       - name: Download minisign
         run: |
@@ -75,7 +75,7 @@ jobs:
       - name: Write the manifest the app looks for
         run: |
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$(basename "$INSTALLER")"
-          node installer/manifest.mjs "$INSTALLER" "${GITHUB_REF_NAME#v}" "$url"
+          node installer/windows/manifest.mjs "$INSTALLER" "${GITHUB_REF_NAME#v}" "$url"
 
       # Release notes from the feat: and fix: commits since the previous tag
       - name: Write the changelog

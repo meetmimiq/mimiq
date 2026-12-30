@@ -1,7 +1,7 @@
 // Writes mimiq.json next to an installer signed with minisign: what the app reads to know that there
 // is a newer version (crates/state/src/update.rs).
 //
-//   node installer/manifest.mjs <installer> <version> <url of the installer>
+//   node installer/windows/manifest.mjs <installer> <version> <url of the installer>
 import { readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 

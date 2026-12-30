@@ -21,7 +21,7 @@ SetCompressor /SOLID lzma
 !endif
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
-!define ICON "..\assets\app\mimiq.ico"
+!define ICON "..\..\assets\app\mimiq.ico"
 
 Name "${NAME}"
 OutFile "${OUT}"

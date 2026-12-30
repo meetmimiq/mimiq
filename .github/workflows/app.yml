@@ -20,9 +20,17 @@ env:
 
 jobs:
   check:
-    name: Check
-    # The app uses Windows APIs: checked on Windows only
-    runs-on: windows-latest
+    name: Check (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # The app uses Windows APIs: checked on Windows only
+        include:
+          - name: x64
+            os: windows-latest
+          - name: ARM64
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
 

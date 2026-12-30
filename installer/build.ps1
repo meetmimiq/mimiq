@@ -1,5 +1,9 @@
-# Builds Mimiq and its installer: target/installer/Mimiq_<version>_x64-setup.exe.
+# Builds Mimiq and its installer: target/installer/Mimiq_<version>_setup.exe.
+# With -Arm64, as for the releases, it also holds the app built for ARM PCs. That takes LLVM and
+# Visual Studio's C++ tools for ARM64.
 # NSIS is downloaded the first time, next to it.
+param([switch]$Arm64)
+
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
@@ -22,18 +26,30 @@ if (-not (Test-Path $makensis)) {
     Remove-Item $zip
 }
 
+$x64Target = 'x86_64-pc-windows-msvc'
+$arm64Target = 'aarch64-pc-windows-msvc'
+$targets = @($x64Target) + @(if ($Arm64) { $arm64Target })
+
 Push-Location $root
 try {
+    rustup target add $targets
     # Statically linked to the C runtime: Windows doesn't come with it. Built apart, so as not to
     # rebuild everything when going back to `cargo build`.
-    cargo build --release --locked --package mimiq --target-dir "$out/build" `
-        --config "target.x86_64-pc-windows-msvc.rustflags=['-C', 'target-feature=+crt-static']"
+    $options = foreach ($target in $targets) {
+        '--target', $target
+        '--config', "target.$target.rustflags=['-C', 'target-feature=+crt-static']"
+    }
+    cargo build --release --locked --package mimiq --target-dir "$out/build" $options
     $metadata = cargo metadata --no-deps --locked --format-version 1 | ConvertFrom-Json
 }
 finally {
     Pop-Location
 }
 $version = ($metadata.packages | Where-Object name -eq 'mimiq').version
-$installer = Join-Path $out "Mimiq_${version}_x64-setup.exe"
-& $makensis /V2 "/DVERSION=$version" "/DEXE=$out\build\release\mimiq.exe" "/DOUT=$installer" (Join-Path $PSScriptRoot 'mimiq.nsi')
+$installer = Join-Path $out "Mimiq_${version}_setup.exe"
+$defines = "/DVERSION=$version", "/DOUT=$installer", "/DEXE=$out\build\$x64Target\release\mimiq.exe"
+if ($Arm64) {
+    $defines += "/DEXE_ARM64=$out\build\$arm64Target\release\mimiq.exe"
+}
+& $makensis /V2 $defines (Join-Path $PSScriptRoot 'mimiq.nsi')
 Write-Output $installer

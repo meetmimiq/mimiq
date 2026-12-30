@@ -36,7 +36,7 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME doesn't match the version in Cargo.toml ($version)"
             exit 1
           fi
-          echo "INSTALLER=target/installer/Mimiq_${version}_x64-setup.exe" >> "$GITHUB_ENV"
+          echo "INSTALLER=target/installer/Mimiq_${version}_setup.exe" >> "$GITHUB_ENV"
 
       - name: Install Rust
         run: rustup toolchain install
@@ -47,7 +47,7 @@ jobs:
 
       - name: Build the installer
         shell: pwsh
-        run: ./installer/build.ps1
+        run: ./installer/build.ps1 -Arm64
 
       - name: Download minisign
         run: |
@@ -81,7 +81,7 @@ jobs:
       - name: Write the changelog
         run: |
           npx --yes changelogithub@15.0.5 --to "$GITHUB_REF_NAME" --output changelog.md
-          printf '\nDownload `%s` below to install Mimiq.\n' "$(basename "$INSTALLER")" >> changelog.md
+          printf '\nDownload `%s` below to install Mimiq, on any Windows 11 PC, ARM ones included.\n' "$(basename "$INSTALLER")" >> changelog.md
 
       - name: Draft the release
         env:

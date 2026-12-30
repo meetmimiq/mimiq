@@ -81,7 +81,7 @@ impl Version {
     }
 
     fn installer(self) -> String {
-        format!("Mimiq_{}_x64-setup.exe", self.full())
+        format!("Mimiq_{}_setup.exe", self.full())
     }
 }
 
@@ -501,7 +501,7 @@ mod tests {
     use super::*;
 
     // Made with a key of their own: `minisign -G -W`, then `minisign -S`.
-    const KEY: &str = "U0ypivf6XY7GUW/EjdjrM2T+aZvi6vd6uJeS+3VCvwVWZk9KwKp/ekhU";
+    const KEY: &str = "U0yaJXwOHxGV0gK7Fx8Z8djSc9RUHPoTwSa3UPINozGf/E7loFcEojwb";
     const INSTALLER: &[u8] = b"hello\n";
     const SIGNATURE: &str = include_str!("../fixtures/hello.minisig2");
 

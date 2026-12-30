@@ -1,5 +1,6 @@
 ; Mimiq's installer, for the current user only: no administrator rights. Built by build.ps1, which
-; defines VERSION, EXE (the app built) and OUT (the installer to write).
+; defines VERSION, EXE (the app built), OUT (the installer to write) and, for the installer to suit ARM
+; PCs too, EXE_ARM64 (the app built for them).
 ;
 ; Silent (/S), it is the app updating itself: Mimiq goes on running, and launches the new version
 ; when it is ready. The names of the files are also in crates/platform/src/windows/install.rs.
@@ -12,6 +13,7 @@ SetCompressor /SOLID lzma
 
 !include LogicLib.nsh
 !include FileFunc.nsh
+!include x64.nsh
 
 ; Another name keeps everything apart, to try the installer next to a real Mimiq.
 !ifndef NAME
@@ -40,6 +42,22 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "${NAME} Setup"
 VIAddVersionKey "LegalCopyright" "AGPL-3.0-only"
 
+; Writes the app made for this PC. An ARM one would run the other too, but slower.
+!macro WriteApp FILE
+  !ifdef EXE_ARM64
+    ${If} ${IsNativeARM64}
+      ClearErrors
+      File "/oname=${FILE}" "${EXE_ARM64}"
+    ${Else}
+      ClearErrors
+      File "/oname=${FILE}" "${EXE}"
+    ${EndIf}
+  !else
+    ClearErrors
+    File "/oname=${FILE}" "${EXE}"
+  !endif
+!macroend
+
 ; Only seen if Mimiq's own window could not open.
 Page instfiles
 UninstPage uninstConfirm
@@ -52,7 +70,7 @@ Function .onInit
   ${EndIf}
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
-  File "/oname=mimiq.exe" "${EXE}"
+  !insertmacro WriteApp "mimiq.exe"
   ; A folder something runs from can't be deleted.
   SetOutPath "$TEMP"
   ClearErrors
@@ -74,8 +92,7 @@ Section
 
   ; Whole and next to the old one first: whatever fails, a version that works is left.
   SetOverwrite try
-  ClearErrors
-  File "/oname=mimiq.new.exe" "${EXE}"
+  !insertmacro WriteApp "mimiq.new.exe"
   ${If} ${Errors}
     Delete "mimiq.new.exe"
     Call Fail

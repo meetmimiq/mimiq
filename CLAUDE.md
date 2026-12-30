@@ -13,7 +13,7 @@ Built in Rust with GPUI around the Companion, a small animated character above t
 - **Do not launch the app**, nor screenshot or monitor it: the user tests it themself. Stick to static checks: `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test` (unit tests at the bottom of each file, the database ones on SQLite in memory).
 - The user often edits files themself: re-read before editing, and keep their changes.
 - Look at the code directly instead of guessing.
-- CI: `app.yml` runs the app's checks on Windows.
+- CI: `app.yml` runs the app's checks on Windows, x64 and ARM64.
 - To release: set the version in `Cargo.toml`, then push the tag `v<version>`. `release.yml` drafts a GitHub release with the signed installer and `mimiq.json`, which tells the installed apps there is a newer version once the release is published.
 - The showcase site lives in its own repo.
 
@@ -55,7 +55,8 @@ crates/
 
 `installer/` holds the installer (NSIS, for the current user only) and the script that builds it. Its window is the
 app's, launched from a temporary folder with `--setup`: it runs the same installer again, silent. The uninstaller does the
-same with `--uninstall`. The names of the files it installs and the options it launches the app with are shared with
+same with `--uninstall`. The releases' installer holds the app for x64 and for ARM64, and installs the one made for the
+PC. The names of the files it installs and the options it launches the app with are shared with
 `platform`.
 
 Dependency direction is strict, no back edge: `mimiq → views → state → storage`, `views → ui`, `mimiq, views → sound`, and `views, state → platform`.

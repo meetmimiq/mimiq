@@ -29,5 +29,4 @@ Before your first pull request is merged, you need to accept the [CLA](CLA.md) b
 
 > I have read the Mimiq CLA, version 1.0, and I accept it for all my contributions, past and future.
 
-It's one page, please read it first: it says what you keep, and what you allow the project to do with your work.
-If it isn't for you, bug reports and ideas are just as welcome.
+It's one page: it says what you keep, and what you allow the project to do with your work.

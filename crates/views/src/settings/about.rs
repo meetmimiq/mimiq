@@ -1,4 +1,4 @@
-//! The Version poster's button: it looks for a newer version, then fills up as it installs it.
+//! The About poster's update button: it looks for a newer version, then fills up as it installs it.
 
 use gpui::{Context, Div, FontWeight, SharedString, Stateful, div, prelude::*, px};
 use state::{Check, Stage, Updates};
@@ -6,6 +6,9 @@ use ui::{ActiveTheme, Spring};
 
 use crate::companion::motion;
 use crate::companion::offer::filled_pill;
+
+/// Where its code is.
+pub const SOURCE: &str = "https://github.com/meetmimiq/mimiq";
 
 const WIDTH: f32 = 184.;
 const TEXT: f32 = 15.;

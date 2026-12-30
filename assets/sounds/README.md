@@ -40,7 +40,7 @@ Times are in milliseconds from the start of the action. A sound with several bea
 | `sprout`, `wake`, `hello` | Launch: out of the taskbar (250), the eyes open 80 apart (1420), it says its name (2950): an eye bounces on each syllable, 20 and 185 later, with a hop on the second |
 | `wake` | Also when it is woken: the right eye opens, then the left 80 later |
 | `notice` | Files are carried over it |
-| `marvel` | Something opened from the app: "ooh", and a smile 380 later |
+| `marvel` | Something opened from the app, or a link in the settings: "ooh", and a smile 380 later |
 | `purr` | Petted, every 800 |
 | `love` | Petted for long, or the most used clip of the year: heart eyes, that beat with it (0, 150, 560, 710) |
 | `cheer`, `cheer_again` | Milestone, birthday or new year: the two hops, 470 apart |

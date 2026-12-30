@@ -1,12 +1,13 @@
 //! The settings window: a regular window, opened from the panel's cog or the tray icon. Each
 //! setting is a poster, a giant word that says what is chosen, lit by Mimiq, who acts it out.
 
+mod about;
 mod poster;
 mod shapes;
 mod sheet;
-mod version;
 mod voice;
 
+use std::ffi::OsStr;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -23,10 +24,10 @@ use ui::{ActiveTheme, Spring, button, segmented};
 
 use crate::companion::motion;
 use crate::companion::stage::{self, Stage};
+use about::{Progress, SOURCE, Said};
 use poster::{Poster, history_period};
 use shapes::Shapes;
 use sheet::Sheet;
-use version::{Progress, Said};
 use voice::{Handle, Voice};
 
 /// In the taskbar and Alt+Tab.
@@ -57,7 +58,7 @@ const LIST_FAINT: f32 = 0.42;
 const LIST_HOVER: f32 = 0.8;
 const MARKER_EYE: f32 = 7.2;
 const MARKER_GAP: f32 = 1.8;
-/// After Version, when there is a newer one.
+/// After About, when there is a newer one.
 const NEWS_DOT: f32 = 7.;
 const NEWS_DOT_GAP: f32 = 8.;
 
@@ -275,7 +276,7 @@ impl SettingsWindow {
             Poster::Shortcut => self.stage.listen(settings.is_recording_shortcut()),
             Poster::Startup => self.stage.hide(!settings.launch_at_startup()),
             Poster::Memory => self.stage.remember(settings.keep_history_days().is_none()),
-            Poster::Version => self.stage.listen(self.progress.said == Said::Checking),
+            Poster::About => self.stage.listen(self.progress.said == Said::Checking),
         }
     }
 
@@ -363,7 +364,7 @@ impl SettingsWindow {
                     echoes.map(|n| (n as f32 * ECHO_EVERY, 0, ECHO_FADE.powi(n as i32))),
                 );
             }
-            Poster::Sleep | Poster::Voice | Poster::Shortcut | Poster::Version => {}
+            Poster::Sleep | Poster::Voice | Poster::Shortcut | Poster::About => {}
         }
     }
 
@@ -475,7 +476,7 @@ impl SettingsWindow {
             return;
         };
         // On its way in, it acts out what is new as it arrives.
-        if self.poster != Poster::Version || self.arriving.is_some() || self.quitting {
+        if self.poster != Poster::About || self.arriving.is_some() || self.quitting {
             return;
         }
         match self.progress.said {
@@ -509,6 +510,13 @@ impl SettingsWindow {
         } else {
             play_note(Sound::Choose, 0);
             self.updates.update(cx, |updates, cx| updates.check(cx));
+        }
+    }
+
+    fn open_link(&mut self, url: &str) {
+        if platform::open(OsStr::new(url)) && self.progress.said != Said::Updating {
+            self.stage.rejoice();
+            play(Sound::Marvel);
         }
     }
 
@@ -577,7 +585,7 @@ impl SettingsWindow {
                 Some(shortcut) => shortcut.to_string().replace(" + ", " ").into(),
                 None => "None".into(),
             },
-            Poster::Version => {
+            Poster::About => {
                 let newer = self.updates.read(cx).version();
                 newer.unwrap_or_else(Version::of_app).to_string().into()
             }
@@ -626,7 +634,7 @@ impl SettingsWindow {
                 "Older clips would be deleted for good. Collections stay."
             }
             Poster::Memory => "How long clips are kept, since their last copy. Collections stay.",
-            Poster::Version => self.progress.note(),
+            Poster::About => self.progress.note(),
         }
     }
 
@@ -669,11 +677,18 @@ impl SettingsWindow {
                             .update(cx, |settings, cx| settings.record_shortcut(!recording, cx));
                     }),
                 )),
-            Poster::Version => deck.children(self.progress.button(
-                self.updates.read(cx),
-                Self::update,
-                cx,
-            )),
+            Poster::About => {
+                let link = |id: &'static str, label: &'static str, url: String| {
+                    let open = act_on(cx, move |this, _| this.open_link(&url));
+                    button(id, label, cx, open)
+                };
+                deck.children(
+                    self.progress
+                        .button(self.updates.read(cx), Self::update, cx),
+                )
+                .child(link("news", "What's new", Version::of_app().notes()))
+                .child(link("source", "GitHub", SOURCE.to_owned()))
+            }
             Poster::Shape => deck.child(self.shapes.row(cx, |i| {
                 div()
                     .id(("shape", i))
@@ -758,7 +773,7 @@ impl SettingsWindow {
                     .on_click(cx.listener(move |this, _, _, cx| this.show(poster, cx)))
                     .child(poster.name())
                     .when(
-                        poster == Poster::Version && self.progress.said == Said::Ready,
+                        poster == Poster::About && self.progress.said == Said::Ready,
                         |item| {
                             item.child(
                                 div()
@@ -826,7 +841,7 @@ impl SettingsWindow {
             shift.step(dt);
         }
         self.progress.step(dt);
-        if self.poster == Poster::Version
+        if self.poster == Poster::About
             && self.arriving.is_none()
             && self.progress.said == Said::Updating
         {

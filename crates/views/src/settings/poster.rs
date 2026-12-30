@@ -64,7 +64,7 @@ pub enum Poster {
     Shortcut,
     Startup,
     Memory,
-    Version,
+    About,
 }
 
 /// An option as it is shown.
@@ -85,7 +85,7 @@ impl Poster {
         Self::Shortcut,
         Self::Startup,
         Self::Memory,
-        Self::Version,
+        Self::About,
     ];
 
     pub fn name(self) -> &'static str {
@@ -99,7 +99,7 @@ impl Poster {
             Self::Shortcut => "Shortcut",
             Self::Startup => "Startup",
             Self::Memory => "Memory",
-            Self::Version => "Version",
+            Self::About => "About",
         }
     }
 
@@ -114,7 +114,7 @@ impl Poster {
             Self::Shortcut => YELLOW,
             Self::Startup => GREEN,
             Self::Memory => RED,
-            Self::Version => LIGHT_BLUE,
+            Self::About => LIGHT_BLUE,
         })
     }
 
@@ -143,7 +143,7 @@ impl Poster {
             Self::Sleep => shown(&SLEEP_DELAYS),
             Self::Startup => shown(&STARTUP),
             Self::Memory => shown(&HISTORY_PERIODS),
-            Self::Voice | Self::Shortcut | Self::Version => Vec::new(),
+            Self::Voice | Self::Shortcut | Self::About => Vec::new(),
         }
     }
 
@@ -156,7 +156,7 @@ impl Poster {
             Self::Sleep => place(&SLEEP_DELAYS, settings.sleep_after()),
             Self::Startup => place(&STARTUP, settings.launch_at_startup()),
             Self::Memory => place(&HISTORY_PERIODS, settings.keep_history_days()),
-            Self::Voice | Self::Shortcut | Self::Version => None,
+            Self::Voice | Self::Shortcut | Self::About => None,
         }
     }
 
@@ -169,7 +169,7 @@ impl Poster {
             Self::Sleep => settings.set_sleep_after(SLEEP_DELAYS[i].0, cx),
             Self::Startup => settings.set_launch_at_startup(STARTUP[i].0, cx),
             Self::Memory => settings.set_keep_history_days(HISTORY_PERIODS[i].0, cx),
-            Self::Voice | Self::Shortcut | Self::Version => {}
+            Self::Voice | Self::Shortcut | Self::About => {}
         }
     }
 }

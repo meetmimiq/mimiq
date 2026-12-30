@@ -373,6 +373,9 @@ impl Store {
                 .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         }
         let store = Self::setup(Connection::open(path)?)?;
+        if let Err(error) = store.forget_unused_sites() {
+            eprintln!("mimiq: the unused link previews could not be deleted ({error})");
+        }
         // The clips are all there without it: the next launch tries again.
         if let Err(error) = store.compact() {
             eprintln!("mimiq: the database could not be compacted ({error})");
@@ -422,6 +425,18 @@ impl Store {
                     .as_deref()
                     .and_then(crate::site))
             },
+        )?;
+        connection.create_scalar_function(
+            "host_of",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| Ok(Kind::host(&context.get::<String>(0)?)),
+        )?;
+        connection.create_scalar_function(
+            "trimmed",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| Ok(context.get::<String>(0)?.trim().to_owned()),
         )?;
         connection.create_scalar_function(
             "has_words",
@@ -965,12 +980,29 @@ impl Store {
 
     /// Deletes the clips out of the history and of every collection.
     fn delete_unkept(&self) -> rusqlite::Result<()> {
-        self.connection.execute(
+        let deleted = self.connection.execute(
             "DELETE FROM clips
              WHERE in_history = 0 AND id NOT IN (SELECT clip_id FROM collection_clips)",
             [],
         )?;
+        if deleted > 0 {
+            self.forget_unused_sites()?;
+        }
         Ok(())
+    }
+
+    /// Deletes the link previews and the sites' icons no clip left shows.
+    fn forget_unused_sites(&self) -> rusqlite::Result<()> {
+        self.connection.execute_batch(
+            "DELETE FROM link_images
+             WHERE link NOT IN (SELECT trimmed(content) FROM clips WHERE kind = 'link');
+             DELETE FROM favicons WHERE host NOT IN (
+                 SELECT host_of(content) FROM clips
+                 WHERE kind = 'link' AND host_of(content) IS NOT NULL
+                 UNION
+                 SELECT site_of(source_page) FROM clips WHERE site_of(source_page) IS NOT NULL
+             );",
+        )
     }
 
     pub fn get(&self, id: ClipId) -> rusqlite::Result<Option<Clip>> {
@@ -1039,7 +1071,8 @@ impl Store {
             .optional()
     }
 
-    /// Saves a link's page title and image, or that it has none.
+    /// Saves a link's page title and image, or that it has none, unless its clip was deleted
+    /// while it was looked at.
     pub fn set_link_page(
         &self,
         link: &str,
@@ -1048,7 +1081,9 @@ impl Store {
         at: i64,
     ) -> rusqlite::Result<()> {
         self.connection.execute(
-            "INSERT INTO link_images (link, title, image, checked_at) VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO link_images (link, title, image, checked_at)
+             SELECT ?1, ?2, ?3, ?4
+             WHERE EXISTS (SELECT 1 FROM clips WHERE kind = 'link' AND trimmed(content) = ?1)
              ON CONFLICT (link) DO UPDATE SET
                  title = excluded.title,
                  image = excluded.image,
@@ -1123,11 +1158,14 @@ impl Store {
     /// Deletes the clips last copied before `before` (Unix milliseconds). The clips in a
     /// collection are always kept.
     pub fn forget_before(&self, before: i64) -> rusqlite::Result<()> {
-        self.connection.execute(
+        let deleted = self.connection.execute(
             "DELETE FROM clips
              WHERE copied_at < ?1 AND id NOT IN (SELECT clip_id FROM collection_clips)",
             [before],
         )?;
+        if deleted > 0 {
+            self.forget_unused_sites()?;
+        }
         Ok(())
     }
 
@@ -1975,6 +2013,7 @@ mod tests {
     #[test]
     fn a_link_page_is_saved_or_known_empty() {
         let store = Store::in_memory().unwrap();
+        store.record("https://a.com", None, 1).unwrap();
         assert_eq!(store.link_page("https://a.com").unwrap(), None);
         store
             .set_link_page("https://a.com", Some("A"), Some(&[1, 2]), 5)
@@ -1996,6 +2035,38 @@ mod tests {
                 checked_at: 9
             })
         );
+    }
+
+    #[test]
+    fn what_was_found_online_goes_with_its_last_clip() {
+        let store = Store::in_memory().unwrap();
+        let (gone, kept) = ("https://a.com/?token=1", "https://b.com");
+        store.record(gone, None, 1).unwrap();
+        let clip = store.record(&format!("{kept}\n"), None, 2).unwrap().clip;
+        store
+            .set_source_page(clip.id, "https://c.com/page")
+            .unwrap();
+        for link in [gone, kept] {
+            store.set_link_page(link, Some("Title"), None, 3).unwrap();
+        }
+        for host in ["a.com", "b.com", "c.com"] {
+            store.set_favicon(host, None, 3).unwrap();
+        }
+
+        store.forget_before(2).unwrap();
+        assert_eq!(store.link_page(gone).unwrap(), None);
+        assert_eq!(store.favicon_checked_at("a.com").unwrap(), None);
+        assert!(store.link_page(kept).unwrap().is_some());
+        assert!(store.favicon_checked_at("b.com").unwrap().is_some());
+        assert!(store.favicon_checked_at("c.com").unwrap().is_some());
+
+        store.clear_history().unwrap();
+        assert_eq!(store.link_page(kept).unwrap(), None);
+        assert_eq!(store.favicon_checked_at("b.com").unwrap(), None);
+        assert_eq!(store.favicon_checked_at("c.com").unwrap(), None);
+
+        store.set_link_page(kept, Some("Late"), None, 4).unwrap();
+        assert_eq!(store.link_page(kept).unwrap(), None);
     }
 
     #[test]

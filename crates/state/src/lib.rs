@@ -1000,7 +1000,12 @@ impl Clips {
                     continue;
                 };
                 let updated = this.update(cx, |this, cx| {
-                    this.log(this.store.set_favicon(&host, png.as_deref(), now()));
+                    let saved = this.store.set_favicon(&host, png.as_deref(), now());
+                    if saved.is_ok() {
+                        // Deleted with its last clip, it is looked for again with the next one.
+                        this.favicons_tried.remove(&host);
+                    }
+                    this.log(saved);
                     let Some(png) = png.map(Arc::<[u8]>::from) else {
                         return;
                     };

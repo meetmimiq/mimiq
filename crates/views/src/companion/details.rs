@@ -111,7 +111,7 @@ pub struct Details {
     pub clip: Clip,
     /// An image clip's full image, and its size as PNG.
     pub image: Option<(Arc<Image>, usize)>,
-    /// A web address's page image: looked for or not, found or not.
+    /// A link's page image, when its page can be opened: looked for, found or not.
     pub link_image: Option<LinkPreview>,
     /// A link's page title, once found.
     pub title: Option<String>,
@@ -195,7 +195,8 @@ impl Details {
                 let size = png.len();
                 (Arc::new(Image::from_bytes(ImageFormat::Png, png)), size)
             }),
-            link_image: Kind::is_web_address(&clip.content).then_some(LinkPreview::Offered),
+            link_image: (clip.kind == Kind::Link && Kind::has_preview(&clip.content))
+                .then(|| LinkPreview::Loading(Instant::now())),
             title: None,
             rich_text: None,
             files: if clip.kind == Kind::Files {
@@ -268,9 +269,8 @@ impl CopiedFile {
     }
 }
 
-/// A link's page image, before it is looked for, while it is and once it is found.
+/// A link's page image, while it is looked for and once it is found.
 pub enum LinkPreview {
-    Offered,
     /// Looked for since then.
     Loading(Instant),
     Found {
@@ -1649,8 +1649,8 @@ fn unbroken(link: &str) -> String {
         .collect()
 }
 
-/// A link's page image, `width` wide, or where it will be while it loads, or the line that
-/// loads it: the top of the link's box, over a divider.
+/// A link's page image, `width` wide, or where it will be while it loads: the top of the
+/// link's box, over a divider.
 fn link_image(details: &Details, width: f32, cx: &Context<Companion>) -> Option<AnyElement> {
     let colors = cx.theme().colors;
     let frame = div().w_full().border_b_1().border_color(colors.tile_border);
@@ -1673,23 +1673,6 @@ fn link_image(details: &Details, width: f32, cx: &Context<Companion>) -> Option<
             )
     };
     match details.link_image.as_ref()? {
-        LinkPreview::Offered => Some(
-            frame
-                .id("details-load-preview")
-                .h(px(INFO_ROW_HEIGHT))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(SMALL_TEXT_SIZE))
-                .text_color(colors.text_muted)
-                .when(!details.closing, |line| {
-                    line.cursor_pointer()
-                        .hover(|line| line.text_color(colors.text))
-                        .on_click(cx.listener(|this, _, _, cx| this.load_link_page(cx)))
-                })
-                .child("Load preview")
-                .into_any_element(),
-        ),
         LinkPreview::Loading(since) => Some(
             frame
                 .relative()

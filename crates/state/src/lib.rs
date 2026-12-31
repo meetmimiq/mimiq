@@ -471,25 +471,22 @@ impl Clips {
         self.in_history
     }
 
-    /// The title and image a link's page shows when it is shared, as last found. `None` when
-    /// there is nothing to show and it can be looked for.
-    pub fn saved_link_page(&self, link: &str) -> Option<LinkPage> {
-        let saved = self.store.link_page(link.trim()).unwrap_or_else(|error| {
+    /// The title and image a link's page shows when it is shared: those saved, else looked
+    /// for away from the UI thread, then saved.
+    pub fn link_page(&self, link: &str, cx: &mut Context<Self>) -> Task<LinkPage> {
+        let link = link.trim().to_owned();
+        let saved = self.store.link_page(&link).unwrap_or_else(|error| {
             eprintln!("mimiq: the link's page could not be read ({error})");
             None
-        })?;
-        let recent = now().saturating_sub(saved.checked_at) < LINK_PAGE_RECHECK_MS;
-        let page = LinkPage {
+        });
+        let checked_at = saved.as_ref().map_or(i64::MIN, |saved| saved.checked_at);
+        let page = saved.map_or_else(LinkPage::default, |saved| LinkPage {
             title: saved.title,
             image: saved.image.and_then(LargeImage::saved),
-        };
-        (recent || page.title.is_some() || page.image.is_some()).then_some(page)
-    }
-
-    /// Looks for a link's page title and image away from the UI thread, then saves them. Only
-    /// when asked to: opening the page may use up a link that works once.
-    pub fn fetch_link_page(&self, link: &str, cx: &mut Context<Self>) -> Task<LinkPage> {
-        let link = link.trim().to_owned();
+        });
+        if now().saturating_sub(checked_at) < LINK_PAGE_RECHECK_MS {
+            return Task::ready(page);
+        }
         let fetch = cx.background_executor().spawn({
             let link = link.clone();
             async move { link_page::fetch(&link) }
@@ -497,7 +494,7 @@ impl Clips {
         cx.spawn(async move |this, cx| {
             // Unreachable now, maybe not later: nothing is saved.
             let Ok(found) = fetch.await else {
-                return LinkPage::default();
+                return page;
             };
             let _ = this.update(cx, |this, _| {
                 let bytes = found.image.as_ref().map(|image| image.bytes.as_slice());

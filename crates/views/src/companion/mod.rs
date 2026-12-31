@@ -68,7 +68,7 @@ use arrange::{TabSlots, TabSorting};
 use away::Away;
 use browse::Browsing;
 use carried::Follower;
-use details::{Details, Extra, LinkPreview};
+use details::{Details, Extra};
 use excerpt::Excerpts;
 use eye_shapes::EyeShape;
 use figure::Figure;
@@ -1438,29 +1438,6 @@ impl Companion {
         }
     }
 
-    /// Looks for what the open link's page shows.
-    fn load_link_page(&mut self, cx: &mut Context<Self>) {
-        let Some(details) = &mut self.details else {
-            return;
-        };
-        details.link_image = Some(LinkPreview::Loading(Instant::now()));
-        let id = details.clip.id;
-        let found = self.clips.update(cx, |clips, cx| {
-            clips.fetch_link_page(&details.clip.content, cx)
-        });
-        cx.spawn(async move |this, cx| {
-            let page = found.await;
-            let _ = this.update(cx, |this, _| {
-                if let Some(details) = &mut this.details
-                    && details.clip.id == id
-                {
-                    details.set_link_page(page);
-                }
-            });
-        })
-        .detach();
-    }
-
     /// Shows a clip's details over the list.
     fn open_details(&mut self, id: ClipId, cx: &mut Context<Self>) {
         let clips = self.clips.read(cx);
@@ -1473,13 +1450,24 @@ impl Companion {
         let png = (clip.kind == Kind::Image)
             .then(|| clips.image(id))
             .flatten();
-        let link_page = (clip.kind == Kind::Link)
-            .then(|| clips.saved_link_page(&clip.content))
-            .flatten();
-        let mut details = Details::new(clip, png, from, excerpt);
-        if let Some(page) = link_page {
-            details.set_link_page(page);
+        if clip.kind == Kind::Link && Kind::has_preview(&clip.content) {
+            let found = self
+                .clips
+                .update(cx, |clips, cx| clips.link_page(&clip.content, cx));
+            cx.spawn(async move |this, cx| {
+                let page = found.await;
+                let _ = this.update(cx, |this, _| {
+                    if let Some(details) = &mut this.details
+                        && details.clip.id == id
+                    {
+                        details.set_link_page(page);
+                    }
+                });
+            })
+            .detach();
         }
+        let mut details = Details::new(clip, png, from, excerpt);
+        let clips = self.clips.read(cx);
         details.take_file_texts(clips);
         details.take_rich_text(clips);
         let found_row = details.found_row(clips.query());

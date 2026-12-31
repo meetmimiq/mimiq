@@ -3,6 +3,29 @@ use std::path::Path;
 use crate::code;
 use crate::color::Color;
 
+/// How most sites' names end, without the endings files have too: `.rs`, `.sh`, `.md`, `.app`…
+const COMMON_TLDS: [&str; 22] = [
+    "ai", "be", "ca", "ch", "co", "com", "de", "dev", "edu", "es", "eu", "fr", "gg", "gov", "io",
+    "it", "net", "nl", "org", "tv", "uk", "us",
+];
+/// How the words of a link made for one person begin: `verif` for `verify` and `verification`.
+const PRIVATE_WORDS: [&str; 10] = [
+    "activat",
+    "confirm",
+    "invit",
+    "login",
+    "magic",
+    "reset",
+    "signin",
+    "token",
+    "unsubscribe",
+    "verif",
+];
+/// The parameters holding a secret, whose names say nothing elsewhere in a link.
+const PRIVATE_PARAMETERS: [&str; 3] = ["code", "key", "otp"];
+/// How many random characters make a secret: more than a video's or a song's id.
+const SECRET_LENGTH: usize = 24;
+
 /// What a clip holds: an image, files, or text whose kind is guessed when it is copied.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -68,10 +91,24 @@ impl Kind {
         }
     }
 
-    /// Whether a link is written with its scheme. Without it, it may be `main.rs` or an API key.
+    /// Whether a link surely goes to a site: written with its scheme, or ending as most sites do.
+    /// Any other may be `main.rs` or an API key.
     pub fn is_web_address(text: &str) -> bool {
         let text = text.trim();
-        (text.starts_with("https://") || text.starts_with("http://")) && is_link(text)
+        let has_scheme = text.starts_with("https://") || text.starts_with("http://");
+        is_link(text)
+            && (has_scheme
+                || host(text).rsplit('.').next().is_some_and(|tld| {
+                    COMMON_TLDS
+                        .iter()
+                        .any(|common| tld.eq_ignore_ascii_case(common))
+                }))
+    }
+
+    /// Whether a link's page can be opened to preview it. One that looks private never is: it may
+    /// work only once.
+    pub fn has_preview(text: &str) -> bool {
+        Self::is_web_address(text) && !looks_private(text.trim())
     }
 
     /// The site of a `Link` clip, in lowercase: `github.com` for `https://GitHub.com/zed`.
@@ -118,11 +155,50 @@ fn is_link(text: &str) -> bool {
 }
 
 fn host(link: &str) -> &str {
-    let rest = link
-        .strip_prefix("https://")
+    without_scheme(link).split('/').next().unwrap_or_default()
+}
+
+fn without_scheme(link: &str) -> &str {
+    link.strip_prefix("https://")
         .or_else(|| link.strip_prefix("http://"))
-        .unwrap_or(link);
-    rest.split('/').next().unwrap_or_default()
+        .unwrap_or(link)
+}
+
+/// Whether what follows a link's site reads as made for one person: a password to reset, an
+/// invitation, a secret.
+fn looks_private(link: &str) -> bool {
+    let Some((_, rest)) = without_scheme(link).split_once('/') else {
+        return false;
+    };
+    let rest_lower = rest.to_ascii_lowercase();
+    let private_word = rest_lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| {
+            word.ends_with("token")
+                || PRIVATE_WORDS
+                    .iter()
+                    .any(|private| word.starts_with(private))
+        });
+    let private_parameter = rest_lower
+        .split(['?', '&', '#'])
+        .skip(1)
+        .filter_map(|parameter| parameter.split('=').next())
+        .any(|name| PRIVATE_PARAMETERS.contains(&name));
+    private_word || private_parameter || has_secret(rest)
+}
+
+/// Whether a part of a link is mostly random. Its words are told apart, for a title ending with
+/// a short id not to be taken for a secret.
+fn has_secret(text: &str) -> bool {
+    let is_random = |word: &&str| {
+        word.contains(|c: char| c.is_ascii_digit())
+            && word.contains(|c: char| c.is_ascii_alphabetic())
+    };
+    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
+        .any(|part| {
+            let random = part.split(['-', '_']).filter(is_random);
+            random.map(str::len).sum::<usize>() >= SECRET_LENGTH
+        })
 }
 
 #[cfg(test)]
@@ -165,12 +241,21 @@ mod tests {
     }
 
     #[test]
-    fn a_web_address_has_its_scheme() {
-        assert!(Kind::is_web_address(" https://github.com/zed\n"));
-        assert!(Kind::is_web_address("http://example.com"));
+    fn a_web_address_has_its_scheme_or_a_common_ending() {
         for text in [
-            "github.com/zed",
+            " https://github.com/zed\n",
+            "http://example.com",
+            "https://docs.rs/gpui",
+            "nuxt.com",
+            "GitHub.COM/zed",
+            "youtu.be/dQw4w9WgXcQ",
+        ] {
+            assert!(Kind::is_web_address(text), "{text}");
+        }
+        for text in [
             "main.rs",
+            "README.md",
+            "Mimiq.app",
             "Summer.Holiday-42x",
             "SG.abcDEF123.ghiJKL456",
             "ftp://example.com",
@@ -178,6 +263,36 @@ mod tests {
             "see https://github.com",
         ] {
             assert!(!Kind::is_web_address(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_private_link_has_no_preview() {
+        for link in [
+            "https://nuxt.com",
+            "nuxt.com",
+            "https://nuxt.com/docs/getting-started/introduction",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+            "https://medium.com/@someone/a-title-that-is-rather-long-3f2a1b4c5d6e",
+            "https://example.com/iphone15-vs-iphone16-vs-pixel9",
+            "https://example.com/presets",
+        ] {
+            assert!(Kind::has_preview(link), "{link}");
+        }
+        for link in [
+            "main.rs",
+            "https://site.com/reset?token=abc123",
+            "site.com/reset?token=abc123",
+            "https://site.com/account/verify-email/42",
+            "https://site.com/Invitation/42",
+            "https://site.com/hello?accessToken=42",
+            "https://site.com/callback?state=1&code=123456",
+            "https://site.com/s/9f86d081884c7d659a2feaa0c55ad015",
+            "https://site.com/s/3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+            "https://site.com/s/pX27zsMN2ViQKta1bGfLmVJE_kT93x-Qa81LmPz04cd",
+        ] {
+            assert!(!Kind::has_preview(link), "{link}");
         }
     }
 

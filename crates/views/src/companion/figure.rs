@@ -14,6 +14,8 @@ use super::{goo, link, panel};
 
 /// The border's light comes from the top left.
 const BORDER_ANGLE: f32 = 135.;
+/// How much of its eyes and of its border is still seen without any light.
+const SEEN_IN_SHADE: f32 = 0.4;
 
 pub struct Figure {
     pose: Pose,
@@ -68,6 +70,20 @@ impl Figure {
             shades: rig.wardrobe.shades_shown(),
             flowing: !rig.eyes.iter().any(Eye::is_sign),
         }
+    }
+
+    /// `lit` is how much of the light around it reaches it, from 0 to 1.
+    pub fn in_light(mut self, lit: f32) -> Self {
+        let seen = SEEN_IN_SHADE + (1. - SEEN_IN_SHADE) * lit;
+        self.halo = self.halo.opacity(lit);
+        self.border = self.border.map(|color| color.opacity(seen));
+        self.eyes_color = self.body.blend(self.eyes_color.opacity(seen));
+        self
+    }
+
+    pub fn moved(mut self, by: [f32; 2]) -> Self {
+        self.pose = self.pose.moved(by);
+        self
     }
 
     pub fn paint_body(&self, window: &mut Window) {

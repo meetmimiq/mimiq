@@ -81,13 +81,36 @@ pub struct Light {
     pub power: f32,
 }
 
+/// Where it stands, next to its place.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Spot {
+    /// How far its feet are.
+    pub offset: [f32; 2],
+    /// How large it looks from there, 1 being its size.
+    pub size: f32,
+    /// How much of the light reaches it, from 0 to 1.
+    pub lit: f32,
+    /// Where it looks left alone, instead of around it.
+    pub looks: Option<[f32; 2]>,
+}
+
+impl Spot {
+    const PLACE: Self = Self {
+        offset: [0., 0.],
+        size: 1.,
+        lit: 1.,
+        looks: None,
+    };
+}
+
 pub struct Stage {
     rig: Rig,
     timeline: Timeline,
     idle: Idle,
     breath: f32,
-    /// Its bottom-right corner when it stands still.
+    /// Its bottom-right corner when it stands still, at its place.
     anchor: [f32; 2],
+    pub spot: Spot,
     outfit: Option<Outfit>,
     cursor: Point<Pixels>,
     cursor_moved_at: f64,
@@ -122,6 +145,7 @@ impl Stage {
             idle: Idle::new(),
             breath: 0.,
             anchor: [feet[0] + side / 2., feet[1]],
+            spot: Spot::PLACE,
             outfit: None,
             cursor: Point::default(),
             cursor_moved_at: f64::NEG_INFINITY,
@@ -147,7 +171,10 @@ impl Stage {
         let toward = if let Some(look) = self.rig.look_override {
             look
         } else if now - self.cursor_moved_at < FOLLOW_FOR {
-            self.rig.gaze(self.anchor, cursor, GAZE_RANGE)
+            let anchor = [0, 1].map(|axis| self.anchor[axis] + self.spot.offset[axis]);
+            self.rig.gaze(anchor, cursor, GAZE_RANGE)
+        } else if let Some(look) = self.spot.looks {
+            look
         } else {
             self.idle.saccade(now)
         };
@@ -164,14 +191,7 @@ impl Stage {
             }
         }
 
-        let Rig { wardrobe, eyes, .. } = &mut self.rig;
-        let rest = match self.outfit {
-            Some(Outfit::Pumpkin) => EyeShape::Triangle,
-            Some(Outfit::Sunglasses) => EyeShape::Lens,
-            _ => EyeShape::Circle,
-        };
-        wardrobe.dress(self.outfit, eyes, rest, true);
-
+        self.rig.model(self.outfit);
         self.sing_on(dt);
         let sleep = self.rig.sleep.value();
         let period = BREATH_PERIOD + (SLEEP_BREATH_PERIOD - BREATH_PERIOD) * sleep;
@@ -253,7 +273,7 @@ impl Stage {
         self.rig.look_override = Some([left + (right - left) * fill, FILL_BELOW]);
     }
 
-    /// It comes from the middle of its body.
+    /// It comes from the middle of its body, when it is at its place.
     pub fn light(&self) -> Light {
         let [right, bottom] = self.anchor;
         let side = self.rig.geometry.companion;
@@ -308,14 +328,8 @@ impl Stage {
         self.rig.flat.to(flat);
     }
 
-    /// Takes another shape, in a blink.
-    pub fn form(&mut self, form: Form) {
-        self.settle();
-        if form != self.rig.form.form() {
-            self.rig.form.to(form);
-            self.timeline.blink(0, 0.);
-            self.timeline.blink(1, 0.);
-        }
+    pub fn form(&self) -> Form {
+        self.rig.form.form()
     }
 
     pub fn wear(&mut self, wear: Wear) {
@@ -473,13 +487,15 @@ impl Stage {
     /// Cut by the floor as it goes through.
     pub fn body(&self, cx: &App) -> Div {
         let look = [0, 1].map(|axis| self.rig.look[axis].value());
+        let pose = Pose::new(&self.rig, self.anchor, self.breath.sin());
         let figure = Figure::new(
             &self.rig,
-            Pose::new(&self.rig, self.anchor, self.breath.sin()),
+            pose.zoomed(self.spot.size).moved(self.spot.offset),
             link::offsets(&self.rig, look),
             self.halo(),
             &cx.theme().colors,
-        );
+        )
+        .in_light(self.spot.lit);
         div()
             .absolute()
             .top_0()
@@ -587,14 +603,13 @@ mod tests {
     #[test]
     fn whatever_comes_next_it_is_itself_again() {
         let mut stage = stage();
-        let acts: [fn(&mut Stage); 9] = [
+        let acts: [fn(&mut Stage); 8] = [
             |stage| stage.doze(true),
             |stage| stage.sing(0.7),
             |stage| stage.hide(true),
             |stage| stage.remember(true),
             Stage::doubt,
             Stage::forget,
-            |stage| stage.form(Form::Onigiri),
             |stage| stage.attend(Presence::OnCopy),
             |stage| stage.attend(Presence::Never),
         ];

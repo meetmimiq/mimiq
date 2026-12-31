@@ -174,6 +174,18 @@ impl Wardrobe {
     }
 }
 
+impl Rig {
+    /// Puts `outfit` on a compact body that shows what it looks like, whatever it does.
+    pub fn model(&mut self, outfit: Option<Outfit>) {
+        let rest = match outfit {
+            Some(Outfit::Pumpkin) => EyeShape::Triangle,
+            Some(Outfit::Sunglasses) => EyeShape::Lens,
+            _ => EyeShape::Circle,
+        };
+        self.wardrobe.dress(outfit, &mut self.eyes, rest, true);
+    }
+}
+
 impl Companion {
     /// Puts on what was chosen, or what the day calls for. A pumpkin's eyes stay. Sunglasses come off
     /// to open, and for its eyes to show how it feels.

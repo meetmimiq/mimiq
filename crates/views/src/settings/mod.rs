@@ -2,32 +2,34 @@
 //! setting is a poster, a giant word that says what is chosen, lit by Mimiq, who acts it out.
 
 mod about;
+mod outfits;
 mod poster;
-mod shapes;
 mod sheet;
+mod turntable;
 mod voice;
 
 use std::ffi::OsStr;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, AppContext, Bounds, Context, DispatchPhase, Div, Entity, FontWeight, Global, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
-    Render, SharedString, Styled, Task, TitlebarOptions, Window, WindowBackgroundAppearance,
+    AnyElement, App, AppContext, Bounds, Context, DispatchPhase, Div, Entity, FontWeight, Global,
+    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
+    Point, Render, SharedString, Styled, Task, TitlebarOptions, Window, WindowBackgroundAppearance,
     WindowBounds, WindowControlArea, WindowHandle, WindowKind, WindowOptions, canvas, div,
     prelude::*, px,
 };
 use platform::{Overlay, Shortcut};
 use sound::{Sound, play, play_note, play_run};
-use state::{Clips, Presence, Settings, Style, Updates, Version, Wear};
+use state::{Clips, Form, Presence, Settings, Style, Updates, Version, Wear};
 use ui::{ActiveTheme, Spring, button, segmented};
 
 use crate::companion::motion;
 use crate::companion::stage::{self, Stage};
 use about::{Progress, SOURCE, Said};
-use poster::{Poster, history_period};
-use shapes::Shapes;
+use outfits::Outfits;
+use poster::{Poster, Setting, history_period};
 use sheet::Sheet;
+use turntable::Turntable;
 use voice::{Handle, Voice};
 
 /// In the taskbar and Alt+Tab.
@@ -68,7 +70,7 @@ const QUIT_TOP: f32 = 504.;
 const QUIT_HEIGHT: f32 = 30.;
 const QUIT_REACH: f32 = 10.;
 /// Its hum is under every poster's.
-const QUIT_NOTE: i32 = -6;
+const QUIT_NOTE: i32 = -5;
 /// Mimiq shuts its eyes, and is gone after this long.
 const GOODBYE_FOR: Duration = Duration::from_millis(500);
 
@@ -144,8 +146,14 @@ pub struct SettingsWindow {
     updates: Entity<Updates>,
     progress: Progress,
     voice: Voice,
-    shapes: Shapes,
+    /// Mimiq stands at the front of it, whatever the poster.
+    table: Turntable,
+    outfits: Outfits,
     poster: Poster,
+    /// What was last picked on the look's poster: its word tells it.
+    look: Setting,
+    /// What the option hovered is called, when only a picture shows it.
+    hovered: Option<&'static str>,
     /// Where the current poster's word is about to come from, below at 1 and above at -1, and in
     /// how long.
     arriving: Option<(f32, f32)>,
@@ -192,10 +200,6 @@ impl SettingsWindow {
         let poster = Poster::Style;
         let chosen = settings.read(cx);
         let metrics = cx.theme().metrics;
-        let deck = [
-            (DECK_LEFT + f32::from(metrics.settings_window.width)) / 2.,
-            DECK_TOP + f32::from(metrics.control) / 2.,
-        ];
         let mut stage = Stage::new(
             stage::SIDE,
             FEET,
@@ -209,7 +213,10 @@ impl SettingsWindow {
         play_note(Sound::Poster, poster.note());
         Self {
             shortcut: (chosen.shortcut(), chosen.is_recording_shortcut()),
-            shapes: Shapes::new(deck, chosen, &metrics),
+            table: Turntable::new(chosen, &metrics, poster.color()),
+            outfits: Outfits::new(chosen, &metrics),
+            look: Setting::Shape,
+            hovered: None,
             settings,
             clips,
             progress: Progress::new(updates.read(cx)),
@@ -235,6 +242,11 @@ impl SettingsWindow {
         self.stop_recording(cx);
         self.confirm_clear = None;
         self.confirm_period = None;
+        self.hovered = None;
+        self.table.close();
+        for other in &mut self.table.others {
+            other.shut();
+        }
         let from = if poster.index() > self.poster.index() {
             1.
         } else {
@@ -254,8 +266,18 @@ impl SettingsWindow {
 
     /// Mimiq opens its eyes: the light is back, and the poster's word comes in it.
     fn arrive(&mut self, from: f32, cx: &App) {
-        if self.poster == Poster::Voice {
-            self.voice.pour();
+        match self.poster {
+            Poster::Voice => self.voice.pour(),
+            Poster::Look => {
+                self.look = Setting::Shape;
+                self.table.open();
+                let wear = self.settings.read(cx).wear();
+                for other in &mut self.table.others {
+                    other.shine(self.poster.color());
+                    other.wear(wear);
+                }
+            }
+            _ => {}
         }
         self.sheet.enter(self.poster, self.word(cx), from);
         self.stage.shine(self.poster.color());
@@ -268,8 +290,7 @@ impl SettingsWindow {
         let settings = self.settings.read(cx);
         match self.poster {
             Poster::Style => self.stage.style(settings.style()),
-            Poster::Shape => self.stage.form(settings.form()),
-            Poster::Outfit => self.stage.wear(settings.wear()),
+            Poster::Look => self.stage.wear(settings.wear()),
             Poster::Presence => self.stage.attend(settings.presence()),
             Poster::Sleep => self.stage.doze(settings.sleep_after().is_some()),
             Poster::Voice => self.stage.sing(settings.volume()),
@@ -280,11 +301,10 @@ impl SettingsWindow {
         }
     }
 
-    fn choose(&mut self, i: usize, cx: &mut Context<Self>) {
-        let poster = self.poster;
+    fn choose(&mut self, setting: Setting, i: usize, cx: &mut Context<Self>) {
         self.confirm_clear = None;
         self.confirm_period = None;
-        if poster == Poster::Memory {
+        if setting == Setting::Memory {
             let lost = self.clips.read(cx).lost_if_kept(history_period(i));
             if lost > 0 {
                 self.ask_period(i, lost, cx);
@@ -292,14 +312,30 @@ impl SettingsWindow {
             }
         }
         self.settings
-            .update(cx, |settings, cx| poster.choose(i, settings, cx));
-        self.stage.squash();
-        self.act(cx);
-        if poster == Poster::Shape {
-            self.shapes.picked(i);
+            .update(cx, |settings, cx| setting.choose(i, settings, cx));
+        if self.poster == Poster::Look {
+            self.look = setting;
         }
+        let settings = self.settings.read(cx);
+        let mimiqs = std::iter::once(&mut self.stage).chain(&mut self.table.others);
+        match setting {
+            Setting::Style => mimiqs.for_each(|mimiq| mimiq.style(settings.style())),
+            Setting::Outfit => {
+                mimiqs.for_each(|mimiq| mimiq.wear(settings.wear()));
+                self.outfits.picked(i);
+            }
+            Setting::Shape => {
+                self.table.turn_to(Form::ALL[i]);
+                self.table.bring_forward(&mut self.stage);
+                self.hovered = None;
+            }
+            Setting::Presence | Setting::Sleep | Setting::Startup | Setting::Memory => {
+                self.act(cx);
+            }
+        }
+        self.stage.squash();
         play_note(Sound::Choose, i as i32);
-        self.sound_out(i, cx);
+        self.sound_out(setting, i, cx);
         cx.notify();
     }
 
@@ -324,65 +360,69 @@ impl SettingsWindow {
             return;
         };
         self.settings
-            .update(cx, |settings, cx| Poster::Memory.choose(i, settings, cx));
+            .update(cx, |settings, cx| Setting::Memory.choose(i, settings, cx));
         self.stage.forget();
         play(Sound::Delete);
         cx.notify();
     }
 
     /// What was chosen has its own sound, over the knob's.
-    fn sound_out(&self, i: usize, cx: &App) {
+    fn sound_out(&self, setting: Setting, i: usize, cx: &App) {
         let settings = self.settings.read(cx);
-        match self.poster {
-            Poster::Style => play(match settings.style() {
+        match setting {
+            Setting::Style => play(match settings.style() {
                 Style::Solid => Sound::Inflate,
                 Style::Flat => Sound::Flatten,
             }),
-            Poster::Shape => play(Sound::Pop),
-            Poster::Outfit => play(match settings.wear() {
+            Setting::Shape => play(Sound::Pop),
+            Setting::Outfit => play(match settings.wear() {
                 Wear::Pumpkin => Sound::Boo,
                 Wear::Sunglasses => Sound::Shades,
                 Wear::Lights => Sound::Twinkle,
                 Wear::Automatic | Wear::Nothing => Sound::Pop,
             }),
-            Poster::Presence => play(match settings.presence() {
+            Setting::Presence => play(match settings.presence() {
                 Presence::Always => Sound::Sprout,
                 Presence::OnCopy => Sound::Peek,
                 Presence::Never => Sound::CardOut,
             }),
             // Else it yawns, then wakes.
-            Poster::Sleep if settings.sleep_after().is_none() => play(Sound::Notice),
-            Poster::Startup => play(if settings.launch_at_startup() {
+            Setting::Sleep if settings.sleep_after().is_none() => play(Sound::Notice),
+            Setting::Sleep => {}
+            Setting::Startup => play(if settings.launch_at_startup() {
                 Sound::Sprout
             } else {
                 Sound::CardOut
             }),
-            Poster::Memory => {
+            Setting::Memory => {
                 let echoes = 0..=2 * i;
                 play_run(
                     Sound::Remember,
                     echoes.map(|n| (n as f32 * ECHO_EVERY, 0, ECHO_FADE.powi(n as i32))),
                 );
             }
-            Poster::Sleep | Poster::Voice | Poster::Shortcut | Poster::About => {}
         }
     }
 
-    /// Clicked, Mimiq hops to the next option.
+    /// Clicked, Mimiq hops to the next option, or the next outfit.
     fn poke(&mut self, cx: &mut Context<Self>) {
-        self.stage.poke();
-        let options = match self.poster {
-            // A stray click must not shorten its memory.
-            Poster::Memory => 0,
-            poster => poster.options().len(),
-        };
-        match options {
-            0 => play(Sound::Hop),
-            count => {
-                let chosen = self.poster.chosen(self.settings.read(cx));
-                self.choose(chosen.map_or(0, |chosen| (chosen + 1) % count), cx);
-            }
+        if self.table.was_turned() {
+            return;
         }
+        self.stage.poke();
+        let setting = match self.poster {
+            Poster::Look => Some(Setting::Outfit),
+            // A stray click must not shorten its memory.
+            Poster::Memory => None,
+            poster => poster.setting(),
+        };
+        let Some(setting) = setting else {
+            play(Sound::Hop);
+            return;
+        };
+        let chosen = setting.chosen(self.settings.read(cx));
+        let next = chosen.map_or(0, |chosen| (chosen + 1) % setting.options().len());
+        self.choose(setting, next, cx);
     }
 
     fn grab(&mut self, handle: Handle, at: Point<Pixels>, cx: &mut Context<Self>) {
@@ -391,6 +431,12 @@ impl SettingsWindow {
     }
 
     fn drag(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.table.drag(at.x.into()) {
+            self.look = Setting::Shape;
+            self.hovered = None;
+            self.come_forward();
+            cx.notify();
+        }
         let Some(handle) = self.voice.held else {
             return;
         };
@@ -414,6 +460,23 @@ impl SettingsWindow {
                 .update(cx, |settings, cx| settings.save_volume(cx));
             // A sample at the new level.
             play(Sound::Copy);
+        }
+        if self.table.let_go() {
+            self.come_forward();
+            self.stage.squash();
+            let form = self.table.form();
+            self.settings.update(cx, |settings, cx| {
+                if settings.form() != form {
+                    settings.set_form(form, cx);
+                }
+            });
+        }
+    }
+
+    /// The shape the turntable brought to its front, if it is another one, acts from now on.
+    fn come_forward(&mut self) {
+        if self.table.bring_forward(&mut self.stage) {
+            play_note(Sound::Choose, self.table.chosen() as i32);
         }
     }
 
@@ -562,6 +625,9 @@ impl SettingsWindow {
         self.confirm_period = None;
         self.arriving = None;
         self.stage.turn_off();
+        for other in &mut self.table.others {
+            other.turn_off();
+        }
         play(Sound::Hush);
         // Closing the window meanwhile doesn't call it off.
         cx.spawn(async move |_, cx| {
@@ -589,23 +655,40 @@ impl SettingsWindow {
                 let newer = self.updates.read(cx).version();
                 newer.unwrap_or_else(Version::of_app).to_string().into()
             }
-            poster => match poster.chosen(settings) {
-                Some(chosen) => poster.options()[chosen].word.into(),
-                None => "?".into(),
-            },
+            // It isn't saved before the hand lets go.
+            Poster::Look if self.look == Setting::Shape => {
+                self.look.options()[self.table.chosen()].word.into()
+            }
+            Poster::Style
+            | Poster::Look
+            | Poster::Presence
+            | Poster::Sleep
+            | Poster::Startup
+            | Poster::Memory => {
+                let setting = self.poster.setting().unwrap_or(self.look);
+                match setting.chosen(settings) {
+                    Some(chosen) => setting.options()[chosen].word.into(),
+                    None => "?".into(),
+                }
+            }
         }
     }
 
     /// What the word leaves out.
     fn note(&self, cx: &App) -> &'static str {
+        if let Some(name) = self.hovered {
+            return name;
+        }
         let settings = self.settings.read(cx);
         match self.poster {
             Poster::Style => "In 3D it turns its head, in 2D only its eyes move.",
-            Poster::Shape => "What it looks like when it is closed.",
-            Poster::Outfit if settings.wear() == Wear::Automatic => {
-                "Dresses up for Halloween, Christmas and summer naps."
-            }
-            Poster::Outfit => "Until you choose another.",
+            Poster::Look => match (self.look, settings.wear()) {
+                (Setting::Outfit, Wear::Automatic) => {
+                    "Dresses up for Halloween, Christmas and summer naps."
+                }
+                (Setting::Outfit, _) => "Until you choose another.",
+                _ => "What it looks like when it is closed. Drag to turn it.",
+            },
             Poster::Presence => match (settings.presence(), settings.shortcut()) {
                 (Presence::Always, _) => "Stays above the taskbar while it is closed.",
                 (Presence::OnCopy, Some(_)) => {
@@ -636,6 +719,53 @@ impl SettingsWindow {
             Poster::Memory => "How long clips are kept, since their last copy. Collections stay.",
             Poster::About => self.progress.note(),
         }
+    }
+
+    fn hover(&mut self, name: &'static str, hovered: bool, cx: &mut Context<Self>) {
+        if hovered {
+            self.hovered = Some(name);
+        } else if self.hovered == Some(name) {
+            self.hovered = None;
+        }
+        cx.notify();
+    }
+
+    /// Where the turntable is taken hold of, and the shapes that wait on it.
+    fn turntable(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let title_bar = cx.theme().metrics.title_bar;
+        let ground = div()
+            .absolute()
+            .left(px(DECK_LEFT))
+            .right_0()
+            .top(title_bar)
+            .h(px(DECK_TOP) - title_bar)
+            .cursor_ew_resize()
+            .on_mouse_down(MouseButton::Left, take_hold(cx))
+            .into_any_element();
+        let waiting = self.table.waiting().map(|(i, bounds)| {
+            let name = Setting::Shape.options()[i].label;
+            div()
+                .id(("shape", i))
+                .absolute()
+                .left(bounds.left())
+                .top(bounds.top())
+                .w(bounds.size.width)
+                .h(bounds.size.height)
+                .cursor_pointer()
+                .occlude()
+                .on_mouse_down(MouseButton::Left, take_hold(cx))
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    let hovered = this.table.hover(Form::ALL[i], *hovered);
+                    this.hover(name, hovered, cx);
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.table.was_turned() {
+                        this.choose(Setting::Shape, i, cx);
+                    }
+                }))
+                .into_any_element()
+        });
+        std::iter::once(ground).chain(waiting).collect()
     }
 
     fn deck(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -689,17 +819,27 @@ impl SettingsWindow {
                 .child(link("news", "What's new", Version::of_app().notes()))
                 .child(link("source", "GitHub", SOURCE.to_owned()))
             }
-            Poster::Shape => deck.child(self.shapes.row(cx, |i| {
-                div()
-                    .id(("shape", i))
-                    .size_full()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| this.choose(i, cx)))
-            })),
+            Poster::Look => {
+                let names = Setting::Outfit.options();
+                deck.child(self.outfits.row(self.stage.halo(), cx, |i| {
+                    let name = names[i].label;
+                    div()
+                        .id(("outfit", i))
+                        .cursor_pointer()
+                        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                            this.hover(name, *hovered, cx);
+                        }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.choose(Setting::Outfit, i, cx);
+                        }))
+                }))
+            }
             poster => {
-                let chosen = poster.chosen(settings);
-                let options: Vec<(Option<usize>, SharedString)> = poster
+                let Some(setting) = poster.setting() else {
+                    return deck;
+                };
+                let chosen = setting.chosen(settings);
+                let options: Vec<(Option<usize>, SharedString)> = setting
                     .options()
                     .into_iter()
                     .enumerate()
@@ -708,7 +848,9 @@ impl SettingsWindow {
                 let this = cx.entity().downgrade();
                 let choice = segmented(poster.name(), &options, chosen, window, cx, {
                     move |i, _, cx| {
-                        let _ = this.update(cx, |this, cx| this.choose(i.unwrap_or_default(), cx));
+                        let _ = this.update(cx, |this, cx| {
+                            this.choose(setting, i.unwrap_or_default(), cx);
+                        });
                     }
                 });
                 let deck = deck.child(choice);
@@ -847,12 +989,12 @@ impl SettingsWindow {
         {
             self.stage.look_at_fill(self.progress.fill());
         }
-        self.stage.advance(window.mouse_position(), dt);
+        let cursor = window.mouse_position();
+        self.stage.advance(cursor, dt);
+        self.table.step(&mut self.stage, cursor, dt);
         let settings = self.settings.read(cx);
         self.voice.step(settings.volume(), self.stage.on_beat(), dt);
-        if self.poster == Poster::Shape {
-            self.shapes.step(settings, window.mouse_position(), dt);
-        }
+        self.outfits.step(settings, self.table.form(), cursor, dt);
     }
 }
 
@@ -873,6 +1015,9 @@ impl Render for SettingsWindow {
             .size(px(stage::SIDE))
             .cursor_pointer()
             .occlude()
+            .when(self.poster == Poster::Look, |mimiq| {
+                mimiq.on_mouse_down(MouseButton::Left, take_hold(cx))
+            })
             .on_click(cx.listener(|this, _, _, cx| this.poke(cx)));
         let number = div()
             .absolute()
@@ -909,17 +1054,29 @@ impl Render for SettingsWindow {
             .when(self.poster == Poster::Voice, |poster| {
                 poster.child(number).child(self.follow_hand(cx))
             })
-            .child(self.stage.body(cx))
+            .when(self.table.is_shown(), |poster| {
+                poster.child(self.table.marks(self.stage.light()))
+            })
+            .children(self.table.bodies(&self.stage, cx))
+            .when(self.poster == Poster::Look, |poster| {
+                poster
+                    .children(self.turntable(cx))
+                    .child(self.follow_hand(cx))
+            })
             .child(mimiq)
             .child(list)
             .child(self.quit_button(cx))
             .child(deck)
-            .when(self.poster == Poster::Shape, |poster| {
-                poster.child(self.shapes.draw(self.stage.halo(), cx))
-            })
             .child(note)
             .child(title_bar(cx))
     }
+}
+
+/// Pressed, the turntable follows the hand.
+fn take_hold(
+    cx: &Context<SettingsWindow>,
+) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    cx.listener(|this, event: &MouseDownEvent, _, _| this.table.grab(event.position.x.into()))
 }
 
 /// A click that changes the window.

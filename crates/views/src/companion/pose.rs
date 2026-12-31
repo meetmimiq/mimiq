@@ -54,6 +54,8 @@ pub struct Pose {
     halo: f32,
     offset: [f32; 2],
     scale: [f32; 2],
+    /// How much of its scale is not its own: it is drawn from further away.
+    zoom: f32,
     sin_cos: (f32, f32),
 }
 
@@ -107,8 +109,22 @@ impl Pose {
                 body.scale_x.value() * (1. - depth * 0.5 * breath) * size,
                 body.scale_y.value() * (1. + depth * breath) * size,
             ],
+            zoom: 1.,
             sin_cos: body.rotation.value().to_radians().sin_cos(),
         }
+    }
+
+    /// Drawn `zoom` times as large, its feet staying where they are.
+    pub fn zoomed(mut self, zoom: f32) -> Self {
+        self.zoom *= zoom;
+        self.offset = self.offset.map(|offset| offset * zoom);
+        self.scale = self.scale.map(|scale| scale * zoom);
+        self
+    }
+
+    pub fn moved(mut self, [x, y]: [f32; 2]) -> Self {
+        self.anchor = [self.anchor[0] + x, self.anchor[1] + y];
+        self
     }
 
     fn origin(&self) -> [f32; 2] {
@@ -175,7 +191,8 @@ impl Pose {
     /// What fills the body, `inset` inside its edge, from the back to the front, and how strong
     /// the halo is on each.
     pub fn fills(&self, inset: f32) -> Vec<(Path, f32)> {
-        let steps = HALO_STEPS.max(self.halo_width.ceil() as usize);
+        let inset = inset / self.zoom;
+        let steps = HALO_STEPS.max((self.halo_width * self.zoom).ceil() as usize);
         let shown = if self.halo > 0. { steps } else { 0 };
         let seen = self.solid.seen();
         (0..=shown)
@@ -198,13 +215,13 @@ impl Pose {
     /// What the light of `lamps` adds to the body, `inset` inside its edge: each path, its color
     /// and how much of it.
     pub fn glows(&self, lamps: &[Lamp], inset: f32) -> Vec<(Path, Hsla)> {
-        let edge = self.solid.seen().silhouette(inset);
+        let edge = self.solid.seen().silhouette(inset / self.zoom);
         lamps
             .iter()
             .filter(|lamp| lamp.strength > DARK)
             .flat_map(|lamp| {
                 let strength = lamp.strength;
-                let steps = (strength * GLOW_STEPS).min(lamp.reach / GLOW_STEP);
+                let steps = (strength * GLOW_STEPS).min(lamp.reach * self.zoom / GLOW_STEP);
                 let steps = steps.ceil().max(4.) as usize;
                 let share = move |step: usize| step as f32 / steps as f32;
                 let radii = (0..steps).map(move |step| lamp.reach * (1. - share(step)));
@@ -320,6 +337,20 @@ mod tests {
                 .any(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]) > 0.01)
         };
         assert!(far(facing, turned) && !far(facing, flat));
+    }
+
+    #[test]
+    fn from_further_away_it_is_smaller_on_the_same_feet() {
+        let metrics = ui::Theme::dark().metrics;
+        let mut rig = Rig::compact(Geometry::new(&metrics), 0);
+        rig.body.y.jump(-10.);
+        let pose = Pose::new(&rig, [328., 440.], 0.).zoomed(0.5);
+        let bounds = pose.shape().bounds;
+        assert_eq!(bounds.size.width, metrics.companion / 2.);
+        assert_eq!(bounds.bottom(), px(435.));
+        assert_eq!(bounds.center().x, px(328.) - metrics.companion / 2.);
+        let moved = pose.moved([10., -5.]).shape().bounds;
+        assert_eq!(moved.origin, bounds.origin + point(px(10.), px(-5.)));
     }
 
     #[test]

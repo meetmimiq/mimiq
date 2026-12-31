@@ -1,10 +1,10 @@
-//! What each poster is about: its color, the options to pick from, and the word it is told by.
+//! What each poster is about: its color, the settings on it, and the word each option is told by.
 
 use gpui::{Context, Hsla};
 use state::{Form, Presence, Settings, Style, Wear};
 
 use crate::companion::mimic::{
-    BLUE, CYAN, GREEN, LIGHT_BLUE, LIME, ORANGE, PINK, PURPLE, RED, YELLOW, color,
+    BLUE, CYAN, GREEN, LIGHT_BLUE, LIME, PINK, PURPLE, RED, YELLOW, color,
 };
 
 /// The value of an option, what it is called, and its word.
@@ -17,7 +17,7 @@ const SHAPES: [Choice<Form>; 3] = [
     (Form::Jelly, "Jelly", "Jelly"),
     (Form::Onigiri, "Onigiri", "Onigiri"),
 ];
-const OUTFITS: [Choice<Wear>; 5] = [
+pub const OUTFITS: [Choice<Wear>; 5] = [
     (Wear::Automatic, "Automatic", "Auto"),
     (Wear::Nothing, "None", "Bare"),
     (Wear::Pumpkin, "Pumpkin", "Boo!"),
@@ -45,7 +45,7 @@ const HISTORY_PERIODS: [Choice<Option<u32>>; 5] = [
     (None, "Forever", "Ever"),
 ];
 
-/// The days clips are kept for with the option `i` of `Poster::Memory`.
+/// The days clips are kept for with the option `i` of `Setting::Memory`.
 pub fn history_period(i: usize) -> Option<u32> {
     HISTORY_PERIODS[i].0
 }
@@ -56,8 +56,7 @@ const HIGHEST_NOTE: i32 = 4;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Poster {
     Style,
-    Shape,
-    Outfit,
+    Look,
     Presence,
     Sleep,
     Voice,
@@ -67,18 +66,10 @@ pub enum Poster {
     About,
 }
 
-/// An option as it is shown.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Shown {
-    pub label: &'static str,
-    pub word: &'static str,
-}
-
 impl Poster {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 9] = [
         Self::Style,
-        Self::Shape,
-        Self::Outfit,
+        Self::Look,
         Self::Presence,
         Self::Sleep,
         Self::Voice,
@@ -91,8 +82,7 @@ impl Poster {
     pub fn name(self) -> &'static str {
         match self {
             Self::Style => "Style",
-            Self::Shape => "Shape",
-            Self::Outfit => "Outfit",
+            Self::Look => "Look",
             Self::Presence => "Presence",
             Self::Sleep => "Sleep",
             Self::Voice => "Voice",
@@ -106,8 +96,7 @@ impl Poster {
     pub fn color(self) -> Hsla {
         color(match self {
             Self::Style => PURPLE,
-            Self::Shape => CYAN,
-            Self::Outfit => ORANGE,
+            Self::Look => CYAN,
             Self::Presence => LIME,
             Self::Sleep => BLUE,
             Self::Voice => PINK,
@@ -133,7 +122,39 @@ impl Poster {
         matches!(self, Self::Presence | Self::Startup)
     }
 
-    /// Its options side by side, for those that have some.
+    /// The one it is about, for those with a single one that is picked among a few options.
+    pub fn setting(self) -> Option<Setting> {
+        match self {
+            Self::Style => Some(Setting::Style),
+            Self::Presence => Some(Setting::Presence),
+            Self::Sleep => Some(Setting::Sleep),
+            Self::Startup => Some(Setting::Startup),
+            Self::Memory => Some(Setting::Memory),
+            Self::Look | Self::Voice | Self::Shortcut | Self::About => None,
+        }
+    }
+}
+
+/// What is picked among a few options.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Setting {
+    Style,
+    Shape,
+    Outfit,
+    Presence,
+    Sleep,
+    Startup,
+    Memory,
+}
+
+/// An option as it is shown.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Shown {
+    pub label: &'static str,
+    pub word: &'static str,
+}
+
+impl Setting {
     pub fn options(self) -> Vec<Shown> {
         match self {
             Self::Style => shown(&STYLES),
@@ -143,7 +164,6 @@ impl Poster {
             Self::Sleep => shown(&SLEEP_DELAYS),
             Self::Startup => shown(&STARTUP),
             Self::Memory => shown(&HISTORY_PERIODS),
-            Self::Voice | Self::Shortcut | Self::About => Vec::new(),
         }
     }
 
@@ -156,7 +176,6 @@ impl Poster {
             Self::Sleep => place(&SLEEP_DELAYS, settings.sleep_after()),
             Self::Startup => place(&STARTUP, settings.launch_at_startup()),
             Self::Memory => place(&HISTORY_PERIODS, settings.keep_history_days()),
-            Self::Voice | Self::Shortcut | Self::About => None,
         }
     }
 
@@ -169,7 +188,6 @@ impl Poster {
             Self::Sleep => settings.set_sleep_after(SLEEP_DELAYS[i].0, cx),
             Self::Startup => settings.set_launch_at_startup(STARTUP[i].0, cx),
             Self::Memory => settings.set_keep_history_days(HISTORY_PERIODS[i].0, cx),
-            Self::Voice | Self::Shortcut | Self::About => {}
         }
     }
 }
@@ -183,4 +201,14 @@ fn shown<T>(choices: &[Choice<T>]) -> Vec<Shown> {
 
 fn place<T: PartialEq>(choices: &[Choice<T>], value: T) -> Option<usize> {
     choices.iter().position(|(choice, ..)| *choice == value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shapes_are_in_the_order_of_the_turntable() {
+        assert_eq!(SHAPES.map(|(form, ..)| form), Form::ALL);
+    }
 }

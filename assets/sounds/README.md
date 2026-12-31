@@ -75,6 +75,7 @@ Times are in milliseconds from the start of the action. A sound with several bea
 | `hover` | The cursor goes over the list, on the notes of the posters |
 | `choose` | The knob slides to an option (80), a note higher for each |
 | `inflate`, `flatten` | 3D, 2D |
+| `tick`, `choose` | The turntable of the shapes: each mark that goes by, high and quiet, and each shape that comes to the front |
 | `boo`, `shades`, `twinkle`, `pop` | The pumpkin, the sunglasses, the fairy lights, the other outfits |
 | `yawn`, `wake`, `notice` | When it sleeps: it dozes off at 700, wakes at 5200. Never: its eyes widen |
 | `la`, `copy` | The volume, a note higher every 10%, then the sample |

@@ -90,7 +90,7 @@ pub struct Stage {
     anchor: [f32; 2],
     outfit: Option<Outfit>,
     cursor: Point<Pixels>,
-    cursor_moved_at: f32,
+    cursor_moved_at: f64,
     color: Hsla,
     power: Spring,
     /// How loud it sings, while it does.
@@ -124,7 +124,7 @@ impl Stage {
             anchor: [feet[0] + side / 2., feet[1]],
             outfit: None,
             cursor: Point::default(),
-            cursor_moved_at: f32::NEG_INFINITY,
+            cursor_moved_at: f64::NEG_INFINITY,
             color,
             power: Spring::new(1., LIGHT_ON),
             singing: None,

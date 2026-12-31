@@ -39,10 +39,10 @@ const LOOK_AT_OFFER_FOR: f32 = 1300.;
 const LOOK_AT_ENDS: [f32; 2] = [-0.6, 0.5];
 const LOOK_UP: f32 = -0.8;
 /// When it is not there to stay, how long it stays out to offer the update, in seconds.
-const OFFERED_FOR: f32 = 8.;
+const OFFERED_FOR: f64 = 8.;
 /// Launched by the update, the bubble is still full this long, in seconds: as it was left.
-const FULL_FOR: f32 = 0.45;
-const NEWS_FOR: f32 = 9.;
+const FULL_FOR: f64 = 0.45;
+const NEWS_FOR: f64 = 9.;
 const SMILE_FOR: f32 = 1550.;
 const PROUD_SQUASH: [f32; 2] = [0.9, -1.2];
 
@@ -83,8 +83,8 @@ impl Said {
 struct News {
     version: Version,
     /// When its bubble was first seen, still full, and when it began to empty.
-    seen_at: Option<f32>,
-    told_at: Option<f32>,
+    seen_at: Option<f64>,
+    told_at: Option<f64>,
 }
 
 pub struct Offer {
@@ -101,7 +101,7 @@ pub struct Offer {
     drain: Spring,
     news: Option<News>,
     /// When it was offered since the launch.
-    offered_at: Option<f32>,
+    offered_at: Option<f64>,
 }
 
 impl Offer {
@@ -387,7 +387,7 @@ impl Companion {
 
     /// Whether the newer version may be offered now: when nothing else goes on. Out for a copy
     /// only, it does it once, for a while; never seen, the tray icon's menu does it instead.
-    fn may_offer(&self, now: f32) -> bool {
+    fn may_offer(&self, now: f64) -> bool {
         let offer = &self.rig.offer;
         let offered = offer.is_shown() && offer.said == Said::Ready;
         let in_time = match self.presence {
@@ -403,7 +403,7 @@ impl Companion {
         in_time && !self.asleep() && (offered || (self.free() && self.rig.bubble.is_hidden()))
     }
 
-    fn show_offer(&mut self, now: f32) {
+    fn show_offer(&mut self, now: f64) {
         // It may be back after a nap: only the first time is news.
         if self.rig.offer.offered_at.replace(now).is_some() {
             return;
@@ -418,7 +418,7 @@ impl Companion {
     }
 
     /// The full bubble empties into what's new, then leaves after a while.
-    fn tell_news(&mut self, now: f32) -> Option<Said> {
+    fn tell_news(&mut self, now: f64) -> Option<Said> {
         let over = self.over_offer;
         let news = self.rig.offer.news.as_mut()?;
         let seen_at = *news.seen_at.get_or_insert(now);

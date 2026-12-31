@@ -27,7 +27,7 @@ pub(super) struct Browsing {
     pub row: usize,
     /// How far the wheel turned towards older clips since the last one shown.
     travel: f32,
-    turned_at: f32,
+    turned_at: f64,
 }
 
 impl Companion {
@@ -80,11 +80,11 @@ impl Companion {
     }
 
     /// Stops once the cursor leaves the companion, or the wheel rests a while.
-    pub(super) fn linger_browsing(&mut self, now: f32) {
+    pub(super) fn linger_browsing(&mut self, now: f64) {
         if self
             .browsing
             .as_ref()
-            .is_some_and(|browsing| !self.hover || now - browsing.turned_at > LINGER)
+            .is_some_and(|browsing| !self.hover || now - browsing.turned_at > f64::from(LINGER))
         {
             self.stop_browsing();
         }

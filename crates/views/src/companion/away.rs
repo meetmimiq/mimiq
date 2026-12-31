@@ -15,11 +15,11 @@ use super::rig::Rig;
 use super::timeline::Timeline;
 use super::{Companion, HEAVY_PITCH, Mode, lerp, motion};
 
-const CHECK_EVERY: f32 = 0.5;
+const CHECK_EVERY: f64 = 0.5;
 /// While it is hidden, nothing is drawn: a timer looks for the screen to clear, and at the app used.
 pub(super) const RETURN_CHECK: Duration = Duration::from_millis(500);
 /// Brief full screens, such as a window flashing by, are let be.
-const FULL_SCREEN_FOR: f32 = 1.;
+const FULL_SCREEN_FOR: f64 = 1.;
 /// How far out it is taken for gone, from 0 to 1, and the panel for folded, in pixels.
 const GONE_FROM: f32 = 0.98;
 const FOLDED_WITHIN: f32 = 2.;
@@ -41,7 +41,7 @@ const SWELLS: f32 = -0.07;
 const SHRINKS_AT: f32 = 110.;
 const RETURN_BLINKS_AT: f32 = 260.;
 /// Out for a copy, it stays this long once it is done, in seconds: enough to catch it.
-const LINGERS_FOR: f32 = 0.8;
+const LINGERS_FOR: f64 = 0.8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Away {
@@ -120,7 +120,7 @@ impl Companion {
     }
 
     /// Leaves once another app has filled the screen a while, if it is not busy with you.
-    pub(super) fn watch_full_screen(&mut self, now: f32) {
+    pub(super) fn watch_full_screen(&mut self, now: f64) {
         if now - self.full_screen_checked_at < CHECK_EVERY {
             return;
         }
@@ -181,7 +181,7 @@ impl Companion {
     }
 
     /// Leaves once there is nothing left to see, if it is not to stay.
-    pub(super) fn leave_when_done(&mut self, now: f32) {
+    pub(super) fn leave_when_done(&mut self, now: f64) {
         let done = self.presence != Presence::Always
             && self.free()
             && !self.hover
@@ -292,7 +292,7 @@ impl Companion {
         let now = self.timeline.now();
         (self.active_at, self.needed_at) = (now, now);
         // Its clock stopped while it was hidden: the day may have changed.
-        self.calendar_seen_at = f32::NEG_INFINITY;
+        self.calendar_seen_at = f64::NEG_INFINITY;
         cx.notify();
     }
 }

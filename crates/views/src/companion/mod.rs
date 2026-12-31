@@ -98,7 +98,7 @@ pub(super) const COPIED_FOR: Duration = Duration::from_millis(1500);
 /// A collection's menu hangs this far below its tab.
 const MENU_BELOW_TAB: f32 = 6.;
 // The eyes follow the cursor for a while after it moves, then wander.
-const FOLLOW_FOR: f32 = 2.5;
+const FOLLOW_FOR: f64 = 2.5;
 const FOLLOW_RANGE: f32 = 240.;
 const HOVER_LIFT: f32 = -2.;
 const HOVER_EYES: f32 = 1.08;
@@ -241,7 +241,7 @@ const READ_AHEAD: usize = 30;
 /// The panel's content has faded out.
 const CONTENT_GONE: f32 = 0.01;
 /// Seconds the scrollbar stays once the list stops moving and the cursor leaves it.
-const SCROLLBAR_LINGER: f32 = 0.8;
+const SCROLLBAR_LINGER: f64 = 0.8;
 /// Clicking the tray icon first takes the focus from the panel, which closes it: the click that
 /// follows must not open it again.
 const REOPEN_AFTER_BLUR: Duration = Duration::from_millis(400);
@@ -321,9 +321,9 @@ pub struct Companion {
     /// The scrollbar's thumb being dragged: the cursor's y and the scroll when it was grabbed.
     scroll_drag: Option<(Scrolled, f32, f32)>,
     /// When the scrollbar was last scrolled, dragged or hovered: it fades out a while after.
-    scrollbar_used_at: f32,
+    scrollbar_used_at: f64,
     /// The same for the scrollbar of the text in the details.
-    text_scrollbar_used_at: f32,
+    text_scrollbar_used_at: f64,
     search: Entity<TextInput>,
     tabs_scroll: ScrollHandle,
     /// A collection's name, while it is typed.
@@ -351,38 +351,38 @@ pub struct Companion {
     /// Files dragged from another app are over the window.
     carrying_files: bool,
     /// Since when files are held over the compact companion.
-    files_held_since: Option<f32>,
+    files_held_since: Option<f64>,
     /// The panel opened for files dragged in, not focused yet: whether some were dropped in it.
     opened_for_files: Option<bool>,
     /// Whether it is out of sight.
     away: Away,
-    full_screen_since: Option<f32>,
+    full_screen_since: Option<f64>,
     presence: Presence,
     /// The last time there was a reason for it to show.
-    needed_at: f32,
-    full_screen_checked_at: f32,
+    needed_at: f64,
+    full_screen_checked_at: f64,
     /// The wheel going through the history, over the compact companion.
     browsing: Option<Browsing>,
     /// The app in use before the panel opened, where a paste goes.
     previous: Option<AppWindow>,
     cursor: Option<Point<Pixels>>,
-    cursor_moved_at: f32,
+    cursor_moved_at: f64,
     /// The breathing's phase, in radians: its period changes as it falls asleep.
     breath: f32,
     /// When it last had something to do: it dozes off a while after.
-    active_at: f32,
-    asleep_since: Option<f32>,
+    active_at: f64,
+    asleep_since: Option<f64>,
     /// The outfit chosen in the settings, and the one to wear today.
     wear: Wear,
     outfit: Option<Outfit>,
     /// What the day calls for, that day, and when the calendar was last looked at.
     outfit_of_day: Option<Outfit>,
     dressed_for: Option<Date>,
-    calendar_seen_at: f32,
+    calendar_seen_at: f64,
     /// Passed, and not celebrated yet.
     milestone: Option<Milestone>,
     /// Seconds without activity before it dozes off, from the settings: never when `None`.
-    sleep_after: Option<f32>,
+    sleep_after: Option<f64>,
     /// How the panel lays the clips out.
     view: ClipsView,
     /// When the panel last closed because another window took the focus. Not on the companion's own
@@ -495,8 +495,8 @@ impl Companion {
             selected: 0,
             selection_shown: false,
             scroll_drag: None,
-            scrollbar_used_at: f32::NEG_INFINITY,
-            text_scrollbar_used_at: f32::NEG_INFINITY,
+            scrollbar_used_at: f64::NEG_INFINITY,
+            text_scrollbar_used_at: f64::NEG_INFINITY,
             search,
             tabs_scroll: ScrollHandle::new(),
             naming: None,
@@ -518,11 +518,11 @@ impl Companion {
             full_screen_since: None,
             presence: settings.read(cx).presence(),
             needed_at: 0.,
-            full_screen_checked_at: f32::NEG_INFINITY,
+            full_screen_checked_at: f64::NEG_INFINITY,
             browsing: None,
             previous: None,
             cursor: None,
-            cursor_moved_at: f32::NEG_INFINITY,
+            cursor_moved_at: f64::NEG_INFINITY,
             breath: 0.,
             active_at: 0.,
             asleep_since: None,
@@ -530,7 +530,7 @@ impl Companion {
             outfit: None,
             outfit_of_day: None,
             dressed_for: None,
-            calendar_seen_at: f32::NEG_INFINITY,
+            calendar_seen_at: f64::NEG_INFINITY,
             milestone: None,
             sleep_after: sleep_after(&settings, cx),
             view: settings.read(cx).clips_view(),
@@ -2624,11 +2624,8 @@ fn layout(clips: &Clips, now: i64, view: ClipsView) -> Layout {
     }
 }
 
-fn sleep_after(settings: &Entity<Settings>, cx: &App) -> Option<f32> {
-    settings
-        .read(cx)
-        .sleep_after()
-        .map(|seconds| seconds as f32)
+fn sleep_after(settings: &Entity<Settings>, cx: &App) -> Option<f64> {
+    settings.read(cx).sleep_after().map(f64::from)
 }
 
 /// 1 when the companion is in 2D, 0 in 3D.

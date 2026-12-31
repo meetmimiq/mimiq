@@ -1,7 +1,7 @@
 //! Petting the companion: the cursor going back and forth over it makes it purr, eyes smiling,
 //! then turning to hearts if it lasts.
 
-use std::f32::consts::TAU;
+use std::f64::consts::TAU;
 
 use gpui::{Pixels, Point, px};
 use sound::{Sound, play};
@@ -14,16 +14,16 @@ const STROKE: f32 = 16.;
 /// Strokes run past the body's sides: they still count this far from it.
 const AROUND: f32 = 18.;
 /// Seconds without a stroke before it is over.
-const PATIENCE: f32 = 0.6;
+const PATIENCE: f64 = 0.6;
 const PURRS_FROM: usize = 4;
 const LOVES_FROM: usize = 14;
 /// A little less than the purr's length, so it goes on without a gap.
-const PURR_EVERY: f32 = 0.8;
+const PURR_EVERY: f64 = 0.8;
 const STROKE_SQUASH: [f32; 2] = [0.9, -1.4];
 /// It leans into the hand, in degrees.
 const STROKE_LEAN: f32 = 4.;
 const QUIVER: f32 = 0.4;
-const QUIVER_HZ: f32 = 12.;
+const QUIVER_HZ: f64 = 12.;
 /// When the heart beats in `love`, and how much the heart eyes swell on it.
 pub(super) const HEARTBEATS: [(f32, f32); 4] = [(0., 6.), (150., 4.5), (560., 5.), (710., 3.5)];
 
@@ -35,13 +35,13 @@ pub(super) struct Petting {
     /// How far the cursor has gone this way.
     travel: f32,
     strokes: usize,
-    stroked_at: f32,
-    purred_at: Option<f32>,
+    stroked_at: f64,
+    purred_at: Option<f64>,
 }
 
 impl Petting {
     /// Follows the cursor to `x`. Returns whether that makes a stroke.
-    fn follow(&mut self, x: f32, now: f32) -> bool {
+    fn follow(&mut self, x: f32, now: f64) -> bool {
         let Some(from) = self.x.replace(x) else {
             return false;
         };
@@ -69,7 +69,7 @@ impl Companion {
         self.petting.strokes >= PURRS_FROM
     }
 
-    pub(super) fn pet(&mut self, cursor: Option<Point<Pixels>>, now: f32) {
+    pub(super) fn pet(&mut self, cursor: Option<Point<Pixels>>, now: f64) {
         let free = self.mode == Mode::Idle
             && !self.pressed
             && self.flight.is_none()
@@ -93,7 +93,7 @@ impl Companion {
             None => self.petting.x = None,
         }
         if self.petted() {
-            let quiver = (now * QUIVER_HZ * TAU).sin() * QUIVER;
+            let quiver = (now * QUIVER_HZ * TAU).sin() as f32 * QUIVER;
             self.rig.body.x.to_with(quiver, motion::SHAKE);
             if self
                 .petting

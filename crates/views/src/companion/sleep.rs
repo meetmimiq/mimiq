@@ -9,8 +9,8 @@ use super::{Companion, Mode, motion};
 
 /// The cursor wakes it when it moves this close to the eyes, once it has slept a while.
 const WAKE_WITHIN: f32 = 130.;
-const WAKE_AFTER: f32 = 1.5;
-const WAKE_ON_MOVE_WITHIN: f32 = 0.25;
+const WAKE_AFTER: f64 = 1.5;
+const WAKE_ON_MOVE_WITHIN: f64 = 0.25;
 const SLEEP_LOOK: [f32; 2] = [0., 0.6];
 const DROWSY_EYES: f32 = 0.95;
 // Dozing off: heavy lids, a last look, then the eyes shut and the body slumps.
@@ -31,7 +31,7 @@ impl Companion {
     }
 
     /// Dozes off after a while without activity, and wakes when the cursor comes near.
-    pub(super) fn doze(&mut self, now: f32) {
+    pub(super) fn doze(&mut self, now: f64) {
         let active = self.hover
             || self.pressed
             || self.mode != Mode::Idle
@@ -55,7 +55,7 @@ impl Companion {
         }
     }
 
-    fn cursor_near(&self, now: f32) -> bool {
+    fn cursor_near(&self, now: f64) -> bool {
         let Some(cursor) = self
             .cursor
             .filter(|_| now - self.cursor_moved_at < WAKE_ON_MOVE_WITHIN)
@@ -71,7 +71,7 @@ impl Companion {
         (f32::from(cursor.x) - centre[0]).hypot(f32::from(cursor.y) - centre[1]) < WAKE_WITHIN
     }
 
-    pub(super) fn fall_asleep(&mut self, now: f32) {
+    pub(super) fn fall_asleep(&mut self, now: f64) {
         self.neutral();
         self.asleep_since = Some(now);
         let rig = &mut self.rig;

@@ -12,9 +12,9 @@ type Run = Box<dyn FnOnce(&mut Rig, &mut Timeline)>;
 type Ready = Box<dyn Fn(&Rig) -> bool>;
 
 struct Cue {
-    at: f32,
+    at: f64,
     /// Runs once `ready` holds, or at this time anyway.
-    deadline: f32,
+    deadline: f64,
     ready: Option<Ready>,
     part_of_action: bool,
     run: Run,
@@ -22,13 +22,14 @@ struct Cue {
 
 #[derive(Default)]
 pub struct Timeline {
-    now: f32,
+    /// In `f64`: after a day, a frame's time is too small to add to an `f32`, and the clock stops.
+    now: f64,
     cues: Vec<Cue>,
 }
 
 impl Timeline {
     /// Seconds since the companion started.
-    pub fn now(&self) -> f32 {
+    pub fn now(&self) -> f64 {
         self.now
     }
 
@@ -76,7 +77,7 @@ impl Timeline {
     }
 
     pub fn advance(&mut self, dt: f32, rig: &mut Rig) {
-        self.now += dt;
+        self.now += f64::from(dt);
         let now = self.now;
         let mut i = 0;
         while i < self.cues.len() {
@@ -100,8 +101,8 @@ impl Timeline {
         run: Run,
     ) {
         self.cues.push(Cue {
-            at: self.now + ms / 1000.,
-            deadline: self.now + deadline_ms / 1000.,
+            at: self.now + f64::from(ms) / 1000.,
+            deadline: self.now + f64::from(deadline_ms) / 1000.,
             ready,
             part_of_action,
             run,
@@ -137,6 +138,25 @@ mod tests {
         timeline.advance(0.05, &mut rig);
         assert_eq!(rig.eye_scale.value(), 1.);
         timeline.advance(0.06, &mut rig);
+        assert_eq!(rig.eye_scale.value(), 2.);
+    }
+
+    #[test]
+    fn keeps_time_after_weeks() {
+        const FRAME: f32 = 1. / 480.;
+        let mut rig = rig();
+        let mut timeline = Timeline {
+            now: 30. * 24. * 3600.,
+            ..Default::default()
+        };
+        timeline.cue(245., |rig| rig.eye_scale.jump(2.));
+        let mut frames = 0;
+        while timeline.busy() && frames < 480 {
+            timeline.advance(FRAME, &mut rig);
+            frames += 1;
+        }
+        let late = frames as f32 * FRAME - 0.245;
+        assert!((0. ..FRAME * 1.5).contains(&late), "{late}");
         assert_eq!(rig.eye_scale.value(), 2.);
     }
 }

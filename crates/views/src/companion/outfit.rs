@@ -17,7 +17,7 @@ use super::rig::Rig;
 use super::{Companion, Mode, motion};
 
 /// Seconds between two looks at the calendar: the new year is celebrated on time.
-const CHECK_EVERY: f32 = 1.;
+const CHECK_EVERY: f64 = 1.;
 /// Past this, the body is too far into the panel to wear anything.
 const COMPACT: f32 = 0.02;
 const GONE: f32 = 0.01;
@@ -32,7 +32,7 @@ const GLARES: [[[f32; 2]; 4]; 2] = [
 ];
 
 /// How fast the light in the pumpkin flickers, in radians per second, and how much it yellows.
-const FLICKER: [f32; 2] = [5.3, 8.9];
+const FLICKER: [f64; 2] = [5.3, 8.9];
 const FLICKER_DEPTH: f32 = 0.3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -83,7 +83,7 @@ pub struct Wardrobe {
     /// From 0 to 1 as the eyes light up as a pumpkin's.
     pub lit: Spring,
     pub christmas: Christmas,
-    clock: f32,
+    clock: f64,
 }
 
 impl Wardrobe {
@@ -97,7 +97,7 @@ impl Wardrobe {
     }
 
     pub fn step(&mut self, dt: f32) {
-        self.clock += dt;
+        self.clock += f64::from(dt);
         self.christmas.step(dt);
     }
 
@@ -130,7 +130,7 @@ impl Wardrobe {
     /// The eyes' color, from their own.
     pub fn eyes(&self, own: Hsla) -> Hsla {
         let flicker = FLICKER
-            .map(|speed| (self.clock * speed).sin())
+            .map(|speed| (self.clock * speed).sin() as f32)
             .iter()
             .sum::<f32>()
             / 4.
@@ -177,7 +177,7 @@ impl Wardrobe {
 impl Companion {
     /// Puts on what was chosen, or what the day calls for. A pumpkin's eyes stay. Sunglasses come off
     /// to open, and for its eyes to show how it feels.
-    pub(super) fn dress(&mut self, now: f32) {
+    pub(super) fn dress(&mut self, now: f64) {
         if now - self.calendar_seen_at > CHECK_EVERY {
             self.calendar_seen_at = now;
             let today = Zoned::now().date();

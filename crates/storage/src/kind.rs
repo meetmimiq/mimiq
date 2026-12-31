@@ -3,10 +3,13 @@ use std::path::Path;
 use crate::code;
 use crate::color::Color;
 
-/// How most sites' names end, without the endings files have too: `.rs`, `.sh`, `.md`, `.app`…
-const COMMON_TLDS: [&str; 22] = [
-    "ai", "be", "ca", "ch", "co", "com", "de", "dev", "edu", "es", "eu", "fr", "gg", "gov", "io",
-    "it", "net", "nl", "org", "tv", "uk", "us",
+/// How most sites' names end, without the endings seen more often on files (`.rs`, `.sh`, `.app`)
+/// or in code (`.id`, `.name`, `.info`).
+const COMMON_TLDS: [&str; 50] = [
+    "ai", "au", "be", "br", "ca", "ch", "cn", "co", "com", "cz", "de", "dev", "dk", "edu", "es",
+    "eu", "fi", "fm", "fr", "gg", "gle", "gov", "gr", "hu", "ie", "io", "it", "jp", "kr", "lu",
+    "ly", "mx", "net", "nl", "no", "nz", "org", "ro", "ru", "se", "sg", "tech", "tr", "tv", "tw",
+    "ua", "uk", "us", "xyz", "za",
 ];
 /// How the words of a link made for one person begin: `verif` for `verify` and `verification`.
 const PRIVATE_WORDS: [&str; 10] = [
@@ -91,24 +94,11 @@ impl Kind {
         }
     }
 
-    /// Whether a link surely goes to a site: written with its scheme, or ending as most sites do.
-    /// Any other may be `main.rs` or an API key.
-    pub fn is_web_address(text: &str) -> bool {
-        let text = text.trim();
-        let has_scheme = text.starts_with("https://") || text.starts_with("http://");
-        is_link(text)
-            && (has_scheme
-                || host(text).rsplit('.').next().is_some_and(|tld| {
-                    COMMON_TLDS
-                        .iter()
-                        .any(|common| tld.eq_ignore_ascii_case(common))
-                }))
-    }
-
     /// Whether a link's page can be opened to preview it. One that looks private never is: it may
     /// work only once.
     pub fn has_preview(text: &str) -> bool {
-        Self::is_web_address(text) && !looks_private(text.trim())
+        let text = text.trim();
+        is_link(text) && !looks_private(text)
     }
 
     /// The site of a `Link` clip, in lowercase: `github.com` for `https://GitHub.com/zed`.
@@ -136,13 +126,21 @@ pub fn site(page: &str) -> Option<String> {
     (!host.is_empty()).then(|| host.to_owned())
 }
 
-/// A web address, with or without its scheme: `github.com/zed-industries/zed`.
+/// A web address: `https://docs.rs`, or without its scheme when nothing else is written that way,
+/// `github.com/zed-industries/zed`. Its site is asked for its icon, so `main.rs` or an API key
+/// must not be taken for one.
 fn is_link(text: &str) -> bool {
     if text.chars().any(char::is_whitespace) {
         return false;
     }
-    let labels: Vec<_> = host(text).split('.').collect();
-    labels.len() >= 2
+    let host = host(text).to_lowercase();
+    let labels: Vec<_> = host.split('.').collect();
+    let has_scheme = without_scheme(text).len() < text.len();
+    let is_known = has_scheme
+        || labels[0] == "www"
+        || labels.last().is_some_and(|tld| COMMON_TLDS.contains(tld));
+    is_known
+        && labels.len() >= 2
         && labels.iter().all(|label| {
             !label.is_empty()
                 && label
@@ -241,28 +239,37 @@ mod tests {
     }
 
     #[test]
-    fn a_web_address_has_its_scheme_or_a_common_ending() {
+    fn a_link_has_its_scheme_or_reads_as_a_site() {
         for text in [
             " https://github.com/zed\n",
             "http://example.com",
             "https://docs.rs/gpui",
+            "https://mimiq.app",
             "nuxt.com",
             "GitHub.COM/zed",
             "youtu.be/dQw4w9WgXcQ",
+            "example.xyz",
+            "www.example.shop",
+            "WWW.Example.app/docs",
         ] {
-            assert!(Kind::is_web_address(text), "{text}");
+            assert_eq!(Kind::of(text), Kind::Link, "{text}");
         }
         for text in [
             "main.rs",
             "README.md",
             "Mimiq.app",
+            "user.name",
+            "console.info",
+            "i.e",
+            "www",
             "Summer.Holiday-42x",
             "SG.abcDEF123.ghiJKL456",
             "ftp://example.com",
             "https://",
             "see https://github.com",
         ] {
-            assert!(!Kind::is_web_address(text), "{text}");
+            assert_ne!(Kind::of(text), Kind::Link, "{text}");
+            assert_eq!(Kind::host(text), None, "{text}");
         }
     }
 

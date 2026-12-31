@@ -9,7 +9,7 @@ use crate::{Kind, Picture, are_image_files, is_image_file, search};
 
 /// Run in order, once each: `user_version` counts those that ran. Append only, never edit or
 /// reorder one.
-const MIGRATIONS: [&str; 21] = [
+const MIGRATIONS: [&str; 22] = [
     "
     CREATE TABLE clips (
         id INTEGER PRIMARY KEY,
@@ -189,6 +189,10 @@ const MIGRATIONS: [&str; 21] = [
         html BLOB,
         rtf BLOB
     );
+",
+    // Links told apart anew: `main.rs` or an API key no longer is one.
+    "
+    UPDATE clips SET kind = kind_of(content) WHERE kind = 'link';
 ",
 ];
 
@@ -1726,6 +1730,33 @@ mod tests {
         assert_eq!(kind(1), Kind::Text);
         assert_eq!(kind(2), Kind::Color);
         assert_eq!(kind(3), Kind::Files);
+    }
+
+    #[test]
+    fn links_are_told_apart_anew() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .create_scalar_function("kind_of", 1, FunctionFlags::SQLITE_UTF8, |_| Ok("link"))
+            .unwrap();
+        for migration in &MIGRATIONS[..21] {
+            connection.execute_batch(migration).unwrap();
+        }
+        connection
+            .execute_batch(
+                "INSERT INTO clips (id, kind, content, copied_at) VALUES
+                     (1, 'link', 'main.rs', 1),
+                     (2, 'link', 'nuxt.com', 2),
+                     (3, 'link', 'https://docs.rs', 3),
+                     (4, 'files', 'nuxt.com', 4);",
+            )
+            .unwrap();
+        connection.pragma_update(None, "user_version", 21).unwrap();
+        let store = Store::setup(connection).unwrap();
+        let kind = |id| store.get(ClipId(id)).unwrap().unwrap().kind;
+        assert_eq!(kind(1), Kind::Text);
+        assert_eq!(kind(2), Kind::Link);
+        assert_eq!(kind(3), Kind::Link);
+        assert_eq!(kind(4), Kind::Files);
     }
 
     #[test]

@@ -44,10 +44,11 @@ Mimiq goes online for three things only:
 
 - **New versions**: it asks GitHub for them a few times a day. Nothing about you or your copies is sent.
 - **Site icons**: it asks for the icon of the site a link you copied goes to, and of the site you copied something from, even one on
-  your own network. Without `https://` or `http://`, only a link with a common ending, like `.com`, counts as one: `main.rs` is left
-  alone.
-- **Link previews**: when you open the details of one of these links, it opens its page to show its title and image. It never does for a
-  link that looks private, like one to reset a password or with a long secret in it, as it may work only once.
+  your own network.
+- **Link previews**: when you open the details of a link, it opens its page to show its title and image. It never does for a link that
+  looks private, like one to reset a password or with a long secret in it, as it may work only once.
+
+Without `https://`, `http://` or `www.`, a text only counts as a link if it has a common ending, like `nuxt.com`. `main.rs` doesn't.
 
 What it found is deleted with the last copy that shows it.
 

@@ -218,6 +218,12 @@ const DATA_FOLDER: &str = "Mimiq";
 const DATABASE: &str = "db.sqlite";
 /// The database is compacted once this much of its file is empty.
 const EMPTY_SHARE: f64 = 0.25;
+/// The sites whose icon a clip shows: those the links go to and those copied from.
+const SHOWN_SITES: &str = "
+    SELECT host_of(content) FROM clips WHERE kind = 'link' AND host_of(content) IS NOT NULL
+    UNION
+    SELECT site_of(source_page) FROM clips WHERE site_of(source_page) IS NOT NULL
+";
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ClipId(pub(crate) i64);
@@ -993,16 +999,11 @@ impl Store {
 
     /// Deletes the link previews and the sites' icons no clip left shows.
     fn forget_unused_sites(&self) -> rusqlite::Result<()> {
-        self.connection.execute_batch(
+        self.connection.execute_batch(&format!(
             "DELETE FROM link_images
              WHERE link NOT IN (SELECT trimmed(content) FROM clips WHERE kind = 'link');
-             DELETE FROM favicons WHERE host NOT IN (
-                 SELECT host_of(content) FROM clips
-                 WHERE kind = 'link' AND host_of(content) IS NOT NULL
-                 UNION
-                 SELECT site_of(source_page) FROM clips WHERE site_of(source_page) IS NOT NULL
-             );",
-        )
+             DELETE FROM favicons WHERE host NOT IN ({SHOWN_SITES});",
+        ))
     }
 
     pub fn get(&self, id: ClipId) -> rusqlite::Result<Option<Clip>> {
@@ -1044,11 +1045,17 @@ impl Store {
         Ok(())
     }
 
-    /// Saves a site's icon, or that it has none.
+    /// Saves a site's icon, or that it has none, unless its last clip was deleted while it was
+    /// looked for.
     pub fn set_favicon(&self, host: &str, png: Option<&[u8]>, at: i64) -> rusqlite::Result<()> {
         self.connection.execute(
-            "INSERT INTO favicons (host, png, checked_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT (host) DO UPDATE SET png = excluded.png, checked_at = excluded.checked_at",
+            &format!(
+                "INSERT INTO favicons (host, png, checked_at)
+                 SELECT ?1, ?2, ?3 WHERE ?1 IN ({SHOWN_SITES})
+                 ON CONFLICT (host) DO UPDATE SET
+                     png = excluded.png,
+                     checked_at = excluded.checked_at"
+            ),
             params![host, png, at],
         )?;
         Ok(())
@@ -2067,6 +2074,8 @@ mod tests {
 
         store.set_link_page(kept, Some("Late"), None, 4).unwrap();
         assert_eq!(store.link_page(kept).unwrap(), None);
+        store.set_favicon("b.com", None, 4).unwrap();
+        assert_eq!(store.favicon_checked_at("b.com").unwrap(), None);
     }
 
     #[test]

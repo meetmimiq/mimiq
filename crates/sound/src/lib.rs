@@ -1,5 +1,3 @@
-//! The companion's sound effects, embedded from assets/sounds and mixed on the default output.
-
 use std::io::Cursor;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -7,16 +5,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rodio::{Decoder, DeviceSinkBuilder, Source, mixer::Mixer};
 
-/// Every sound plays at the same gain: their levels are balanced in the files.
 const VOLUME: f32 = 0.42;
-/// Each play shifts by up to these ratios, so repeats don't sound mechanical. Notes barely
-/// move, to stay in tune with one another.
 const NOTE_DRIFT: f32 = 0.003;
 const TOUCH_DRIFT: f32 = 0.03;
 const GAIN_DRIFT: f32 = 0.08;
-/// A sound asked again sooner than this is skipped, as when the wheel spins.
 const SPACING: Duration = Duration::from_millis(45);
-/// The major pentatonic scale every sound is written on, in semitones.
 const SCALE: [f32; 5] = [0., 2., 4., 7., 9.];
 
 macro_rules! sounds {
@@ -41,7 +34,6 @@ macro_rules! sounds {
     };
 }
 
-// What each is for: assets/sounds/README.md.
 sounds! {
     Hover "hover",
     Press "press",
@@ -111,7 +103,6 @@ sounds! {
 }
 
 impl Sound {
-    /// How far its pitch may drift: what has no clear note can move more.
     fn drift(self) -> f32 {
         match self {
             Self::Press
@@ -127,17 +118,13 @@ impl Sound {
 }
 
 static MIXER: OnceLock<Option<Mixer>> = OnceLock::new();
-/// The user's volume, from 0 (muted) to 1, as `f32` bits.
 static USER_VOLUME: AtomicU32 = AtomicU32::new(f32::to_bits(1.));
 static LAST: Mutex<Option<(Sound, Instant)>> = Mutex::new(None);
 
-/// Scales every sound from now on: 0 mutes them, 1 plays them as mixed.
 pub fn set_volume(volume: f32) {
     USER_VOLUME.store(volume.clamp(0., 1.).to_bits(), Ordering::Relaxed);
 }
 
-/// Opens the default output device, off the main thread. Until it is open, or without one,
-/// sounds are skipped.
 pub fn init() {
     // The device sink stops the sound when dropped, and may not leave its thread.
     let spawned = std::thread::Builder::new().name("sound".into()).spawn(|| {
@@ -164,19 +151,15 @@ pub fn play(sound: Sound) {
     play_with(sound, 1., 1.);
 }
 
-/// Plays `sound` `steps` notes higher on the scale, or lower under 0.
 pub fn play_note(sound: Sound, steps: i32) {
     play_with(sound, note(steps), 1.);
 }
 
-/// Plays `sound` faster and higher as `pitch` goes above 1, slower and lower under it, and
-/// `gain` times as loud.
 pub fn play_with(sound: Sound, pitch: f32, gain: f32) {
     start(sound, [(Duration::ZERO, pitch, gain)]);
 }
 
-/// Plays `sound` several times: each after so many ms, so many notes higher on the scale, and
-/// so many times as loud. The output times them, not the frames, so a fast run stays even.
+/// Timed by the output: frames would make a fast run uneven.
 pub fn play_run(sound: Sound, run: impl IntoIterator<Item = (f32, i32, f32)>) {
     let run = run.into_iter().map(|(after, steps, gain)| {
         let after = Duration::from_secs_f32(after.max(0.) / 1000.);
@@ -185,7 +168,6 @@ pub fn play_run(sound: Sound, run: impl IntoIterator<Item = (f32, i32, f32)>) {
     start(sound, run);
 }
 
-/// Each play starts after a while, with its pitch and its gain.
 fn start(sound: Sound, plays: impl IntoIterator<Item = (Duration, f32, f32)>) {
     let Some(Some(mixer)) = MIXER.get() else {
         return;
@@ -208,7 +190,6 @@ fn start(sound: Sound, plays: impl IntoIterator<Item = (Duration, f32, f32)>) {
     }
 }
 
-/// The ratio that goes up the scale by `steps` notes.
 fn note(steps: i32) -> f32 {
     let notes = SCALE.len() as i32;
     let octaves = steps.div_euclid(notes) as f32;
@@ -227,7 +208,6 @@ fn too_soon(sound: Sound) -> bool {
     false
 }
 
-/// Two numbers from -1 to 1 that change from one call to the next.
 fn drifts() -> [f32; 2] {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)

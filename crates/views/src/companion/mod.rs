@@ -464,7 +464,10 @@ impl Companion {
             loop {
                 cx.background_executor().timer(away::RETURN_CHECK).await;
                 if this
-                    .update(cx, |this, cx| this.return_if_clear(cx))
+                    .update(cx, |this, cx| {
+                        this.return_if_clear(cx);
+                        this.keep_drawing(cx);
+                    })
                     .is_err()
                 {
                     break;
@@ -563,6 +566,14 @@ impl Companion {
 
     fn pose(&self) -> Pose {
         Pose::new(&self.rig, self.anchor(), self.breath.sin())
+    }
+
+    /// Each frame asks for the next one: were a single request lost, the companion would stay still
+    /// for good.
+    fn keep_drawing(&self, cx: &mut Context<Self>) {
+        if self.away != Away::Gone && self.last_frame.elapsed() >= away::RETURN_CHECK {
+            cx.notify();
+        }
     }
 
     /// Back to the resting pose of the current mode.

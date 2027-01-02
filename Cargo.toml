@@ -22,9 +22,10 @@ futures = "0.3"
 rusqlite = { version = "0.40", features = ["bundled", "functions"] }
 
 # Our copy of Sonora's fork of GPUI (layer transforms, text off the pixel grid while it moves),
-# pinned to one commit. Pre-1.0 with frequent breaking changes: bump on purpose only.
-gpui = { git = "https://github.com/meetmimiq/gpui", rev = "469cee3ae1d5b6156f77a36ec01c3a60b94b6997" }
-gpui_platform = { git = "https://github.com/meetmimiq/gpui", rev = "469cee3ae1d5b6156f77a36ec01c3a60b94b6997" }
+# pinned to one commit. Pre-1.0 with frequent breaking changes: bump on purpose only, and keep
+# our fix on top until Sonora has it (branch `fix/keep-next-frame-callbacks`).
+gpui = { git = "https://github.com/meetmimiq/gpui", rev = "6c8b68f3371f29b6713af1b6a4230f88a76b6f9c" }
+gpui_platform = { git = "https://github.com/meetmimiq/gpui", rev = "6c8b68f3371f29b6713af1b6a4230f88a76b6f9c" }
 # GPUI already builds it: only the decoders the clipboard and favicons need.
 jiff = "0.2"
 image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg", "gif", "ico", "webp"] }

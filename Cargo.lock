@@ -1410,7 +1410,7 @@ checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1476,7 +1476,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -1487,7 +1487,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1497,7 +1497,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1514,7 +1514,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "anyhow",
  "gpui",
@@ -1526,7 +1526,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "anyhow",
  "async-task",
@@ -1562,7 +1562,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1588,7 +1588,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -1627,7 +1627,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -1656,7 +1656,7 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -1664,7 +1664,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "anyhow",
  "etagere",
@@ -1680,7 +1680,7 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "async-task",
  "backtrace",
@@ -1694,7 +1694,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "schemars",
  "serde",
@@ -1704,7 +1704,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "heapless",
  "rayon",
@@ -1713,7 +1713,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/meetmimiq/gpui?rev=469cee3ae1d5b6156f77a36ec01c3a60b94b6997#469cee3ae1d5b6156f77a36ec01c3a60b94b6997"
+source = "git+https://github.com/meetmimiq/gpui?rev=6c8b68f3371f29b6713af1b6a4230f88a76b6f9c#6c8b68f3371f29b6713af1b6a4230f88a76b6f9c"
 dependencies = [
  "anyhow",
  "log",

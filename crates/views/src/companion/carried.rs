@@ -1,6 +1,3 @@
-//! What follows the cursor while a clip is dragged: the clip in a bubble, as the wheel shows it.
-//! GPUI draws it in the panel; over the other apps, it has a window of its own.
-
 use gpui::{
     AnimationExt, AnyWindowHandle, App, AsyncApp, Context, Pixels, Point, Render, SpringAnimation,
     Window, WindowBackgroundAppearance, WindowHandle, WindowKind, WindowOptions, div, point,
@@ -13,24 +10,18 @@ use ui::ActiveTheme;
 use super::browse::shorten;
 use super::{bubble_pill, motion, panel};
 
-/// It sits this far below and right of the cursor.
 const NUDGE: f32 = 10.;
-// It comes out of the cursor as the clip comes unstuck.
 const COMES_FROM: f32 = 0.6;
 const BLUR: f32 = 3.;
-/// Room in its window for the longest name.
 const WINDOW: [f32; 2] = [480., 60.];
 
-/// A clip on its way to a collection, another place in its own, or another app.
 #[derive(Clone, Copy)]
 pub struct DraggedClip(pub ClipId);
 
 pub struct Carried {
     clip: Option<Clip>,
-    /// Where the clip was grabbed: GPUI draws this from the clip's corner, so the bubble is put
-    /// back under the cursor.
+    /// GPUI draws this from the clip's corner: it is put back under the cursor.
     grab: Point<Pixels>,
-    /// Its own window, once it is out of the panel.
     window: Option<DragPreview>,
 }
 
@@ -82,8 +73,7 @@ impl Render for Carried {
     }
 }
 
-/// The bubble's window, over the other apps, hidden between two drags: opening it takes longer
-/// than a frame.
+/// Kept hidden between two drags: opening it takes longer than a frame.
 #[derive(Clone, Copy)]
 pub struct Follower(WindowHandle<Carried>);
 
@@ -105,7 +95,6 @@ impl Follower {
         opening.await.ok().map(Self)
     }
 
-    /// Pictures `clip`. The system's drag shows the window.
     pub fn carry(self, clip: Clip, cx: &mut AsyncApp) -> Option<DragPreview> {
         self.picture(Some(clip), cx)
     }

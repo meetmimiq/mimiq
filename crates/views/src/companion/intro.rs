@@ -1,26 +1,19 @@
-//! The entrance at launch: the companion sprouts from the taskbar, eyes shut, stretches, opens
-//! one eye then the other, looks around, smiles at you and says its name.
-
 use sound::{Sound, play};
 
 use super::eye_shapes::EyeShape;
 use super::{BLINK_HOLD_MS, BLINK_SHUT, Companion, motion};
 
-/// Its width as it starts, flat on the taskbar.
 const SPROUT_WIDTH: f32 = 0.5;
 const SPROUT_AT: f32 = 250.;
 const STRETCH_AT: f32 = 700.;
 const STRETCH: [f32; 2] = [0.9, 1.16];
 const STRETCH_EYES: f32 = 0.75;
 const SETTLE_AT: f32 = 1250.;
-/// The right eye opens first.
 const EYES_OPEN_AT: [f32; 2] = [1500., 1420.];
 const BLINKS_AT: [f32; 2] = [1680., 1880.];
 const LOOKS: [(f32, [f32; 2]); 2] = [(2050., [-0.9, -0.1]), (2500., [0.9, -0.1])];
 const GREET_AT: f32 = 2950.;
 const GREET_CROUCH: [f32; 2] = [1.05, 0.93];
-/// "Mi-miq": when each syllable sounds, and how much each eye bounces on it. The one whose note
-/// it is leads.
 const SYLLABLES: [(f32, [f32; 2]); 2] = [(20., [7., 3.5]), (185., [5., 10.])];
 const GREET_HOP: f32 = -120.;
 const LAST_NOTE_AT: f32 = 330.;
@@ -94,7 +87,6 @@ impl Companion {
                 }
             });
         }
-        // It hops on the second.
         timeline.cue(GREET_AT + SYLLABLES[1].0, |rig| {
             let body = &mut rig.body;
             body.scale_x.to_with(1., motion::JELLY);

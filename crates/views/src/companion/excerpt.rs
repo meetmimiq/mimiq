@@ -1,6 +1,3 @@
-//! What the search found in a clip: the part of it its row and its card show in place of its
-//! start, and where the words typed are in it.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -14,21 +11,14 @@ use state::{Clip, ClipId, Kind, Words};
 
 use super::panel;
 
-/// The first word found shows after this many characters, in a row or in a card's text. Further
-/// in, the start is left out, but for half as many.
 const BEFORE: usize = 28;
-/// The same in a card's caption, a single short line.
 const BEFORE_IN_CAPTION: usize = 6;
-/// More than a row or a card has room for.
 const SHOWN_CHARS: usize = 400;
-/// What a list's items may start with.
 const BULLETS: [&str; 3] = ["- ", "* ", "• "];
-/// A mark behind a word: shorter than its line, and a bit wider than the word.
 const MARK_INSET: f32 = 2.;
 const MARK_OUTSET: f32 = 1.;
 const MARK_RADIUS: f32 = 3.;
 
-/// A text and where the words typed are in it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Marked {
     pub text: SharedString,
@@ -48,7 +38,6 @@ impl Marked {
         !self.found.is_empty()
     }
 
-    /// The text, its words found lit up on a mark of their own.
     pub fn render(&self, colors: &ui::Colors) -> Div {
         let lit = HighlightStyle {
             color: Some(colors.text),
@@ -74,7 +63,6 @@ impl Marked {
             .child(text)
     }
 
-    /// Behind each word found, one for each line it wraps on, in the text as laid out.
     fn marks(&self, layout: &TextLayout) -> Vec<Bounds<Pixels>> {
         let height = layout.line_height() - px(2. * MARK_INSET);
         let mut marks: Vec<Bounds<Pixels>> = Vec::new();
@@ -85,7 +73,6 @@ impl Marked {
             let mut to = from;
             let mut add = |from: Point<Pixels>, to: Point<Pixels>| {
                 if to.x > from.x {
-                    // The text is clipped where its lines start.
                     let left = (from.x - px(MARK_OUTSET)).max(layout.bounds().left());
                     marks.push(Bounds::new(
                         point(left, from.y + px(MARK_INSET)),
@@ -94,7 +81,6 @@ impl Marked {
                 }
             };
             for (at, c) in self.text[range.clone()].char_indices() {
-                // Past the end of a text cut short.
                 let Some(next) = layout.position_for_index(range.start + at + c.len_utf8()) else {
                     break;
                 };
@@ -112,15 +98,11 @@ impl Marked {
 
 pub struct Excerpt {
     pub line: Marked,
-    /// A text's or some code's on its card, from the line found on.
     pub text: Marked,
-    /// The others' on their card, where a link's page is told apart from its site.
     pub caption: Marked,
     pub site: Option<Marked>,
     pub app: Option<Marked>,
-    /// The site it was copied from, when a word is nowhere else.
     pub source_site: Option<Marked>,
-    /// All the text read in its image, when a word is in it.
     pub read_text: Option<Marked>,
 }
 
@@ -136,7 +118,6 @@ impl Excerpt {
         };
         let best = best_line(&words, searched);
         let is_text = matches!(clip.kind, Kind::Text | Kind::Code);
-        // A link's name is all of it, but for its scheme.
         let named = clip.kind == Kind::Link
             || best
                 .as_ref()
@@ -157,7 +138,6 @@ impl Excerpt {
         Self {
             line: Marked::new(&words, from_the_first_found(&words, shown, BEFORE, cut)),
             text: Marked::new(&words, text.unwrap_or_default()),
-            // Its picture tells it is an image.
             caption: if clip.kind == Kind::Image && named {
                 Marked {
                     text: caption.into(),
@@ -187,7 +167,6 @@ struct Line<'a> {
     count: usize,
 }
 
-/// The line of `text` holding the most words, the first one if several do.
 fn best_line<'a>(words: &Words, text: &'a str) -> Option<Line<'a>> {
     let mut at = 0;
     let mut best: Option<Line> = None;
@@ -205,8 +184,6 @@ fn best_line<'a>(words: &Words, text: &'a str) -> Option<Line<'a>> {
     best
 }
 
-/// `line` from its start, or from shortly before the first word found when it is more than
-/// `before` characters in. It opens with "…" when something is left out, or `cut` before it.
 fn from_the_first_found(words: &Words, line: &str, before: usize, cut: bool) -> String {
     let found = words.find(line).first().map_or(0, |range| range.start);
     let start = if line[..found].chars().count() <= before {
@@ -217,7 +194,6 @@ fn from_the_first_found(words: &Words, line: &str, before: usize, cut: bool) -> 
             .rev()
             .nth(before / 2 - 1)
             .map_or(0, |(at, _)| at);
-        // Rather at a word's start, or a folder's.
         let between = |c: char| c.is_whitespace() || matches!(c, '/' | '\\');
         if line[..start].ends_with(between) {
             start
@@ -237,21 +213,17 @@ fn from_the_first_found(words: &Words, line: &str, before: usize, cut: bool) -> 
     }
 }
 
-/// The clips' excerpts for the search under way, made as they come into view: they are drawn
-/// again at every frame.
 #[derive(Default)]
 pub struct Excerpts(RefCell<Cache>);
 
 #[derive(Default)]
 struct Cache {
     query: String,
-    /// By when the clip was copied too, as a new one may take a deleted one's place, and by the
-    /// length of the text read in its images, which comes later.
+    /// By when it was copied too: a new clip may take a deleted one's id.
     excerpts: HashMap<(ClipId, i64, Option<usize>), Rc<Excerpt>>,
 }
 
 impl Excerpts {
-    /// `None` when nothing is searched.
     pub fn of(&self, query: &str, clip: &Clip) -> Option<Rc<Excerpt>> {
         if query.trim().is_empty() {
             return None;
@@ -289,7 +261,6 @@ mod tests {
         assert_eq!(shown("absent", line, 6), line);
         let path = "C:\\Windows\\Fonts";
         assert_eq!(shown("fonts", path, 6), "…\\Fonts");
-        // Without a space to start at.
         assert_eq!(shown("été", "aaaaaaaaaaété", 6), "…aaaété");
     }
 

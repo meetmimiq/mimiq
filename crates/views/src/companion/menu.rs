@@ -1,6 +1,3 @@
-//! The menu a right click opens in the panel, on a clip or on a collection's tab, and the one the
-//! search field's funnel opens.
-
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -13,7 +10,6 @@ use ui::{ActiveTheme, IconName, icon};
 use super::Companion;
 
 const WIDTH: f32 = 176.;
-/// A clip's, which has keys next to its items.
 const CLIP_WIDTH: f32 = 222.;
 const KEY_TEXT_SIZE: f32 = 11.;
 const PADDING: f32 = 4.;
@@ -24,36 +20,27 @@ const RADIUS: f32 = 10.;
 const TEXT_SIZE: f32 = 12.;
 const ICON: f32 = 12.;
 const ICON_GAP: f32 = 8.;
-/// Kept off the panel's edges when the click is close to one.
 const MARGIN: f32 = 6.;
-// Opening, it grows from a little smaller and comes from a little toward where it was opened;
-// closing, quicker, it barely shrinks and stays where it is. Timed, without a spring.
 const OPEN: Duration = Duration::from_millis(250);
 const OPEN_SCALE: f32 = 0.97;
 const OPEN_TRAVEL: f32 = 4.;
 pub const CLOSE: Duration = Duration::from_millis(150);
 const CLOSE_SCALE: f32 = 0.99;
-/// `cubic-bezier(0.22, 1, 0.36, 1)`, as in CSS.
 const CURVE: [f32; 4] = [0.22, 1., 0.36, 1.];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Target {
     Clip(ClipId),
     Collection(CollectionId),
-    /// The kinds the list can be narrowed to.
     Kinds,
 }
 
 pub struct Menu {
     pub target: Target,
-    /// Where it was opened, from the panel content's corner. The kinds' menu hangs from there by
-    /// its right end, under the funnel.
     pub at: [f32; 2],
-    /// Delete was clicked once: the next click deletes.
     pub confirming: bool,
     pub items: Vec<Item>,
     pub opened_at: Instant,
-    /// Once closed, it stays a moment for its way out.
     pub closed_at: Option<Instant>,
 }
 
@@ -67,17 +54,14 @@ pub enum Action {
     Remove(ClipId),
     Rename(CollectionId),
     Delete(CollectionId),
-    /// Shows only the clips of this kind, or of every kind.
     Kind(Option<Kind>),
 }
 
-/// What does the same as an item from the keyboard, in the menu as in the list.
 #[derive(Clone, Copy, Debug)]
 pub struct Key {
     name: &'static str,
     with_ctrl: bool,
     label: &'static str,
-    /// After the label.
     icon: Option<IconName>,
 }
 
@@ -85,9 +69,7 @@ impl Key {
     pub const PASTE: Self = Self::new("enter", false, "Enter");
     pub const COPY: Self = Self::new("c", true, "Ctrl+C");
     pub const DETAILS: Self = Self::new("space", false, "Space");
-    /// While searching, when a space is typed in the text.
     pub const DETAILS_SEARCHING: Self = Self::new("space", true, "Ctrl+Space");
-    /// On the clip itself: no key is called that.
     pub const STACK: Self = Self {
         icon: Some(IconName::MouseLeft),
         ..Self::new("click", true, "Ctrl+")
@@ -143,8 +125,6 @@ impl Item {
     }
 }
 
-/// The menu, kept inside the panel. It grows out of where it was opened and fades in, then
-/// shrinks a little as it fades out once closed, when it no longer takes the mouse.
 pub fn render(menu: &Menu, size: [f32; 2], cx: &Context<Companion>) -> impl IntoElement {
     let colors = cx.theme().colors;
     let height = menu.items.len() as f32 * ITEM_HEIGHT + 2. * PADDING;
@@ -170,7 +150,6 @@ pub fn render(menu: &Menu, size: [f32; 2], cx: &Context<Companion>) -> impl Into
             (1. - gone, 1. - (1. - CLOSE_SCALE) * gone, 0.)
         }
     };
-    // It grows from its edge on the side it was opened from, under the cursor or the tab.
     let origin_x = (menu.at[0] - left).clamp(0., width) / width;
     let origin_y = if menu.at[1] > top { 1. } else { 0. };
     let toward = if origin_y == 0. { -1. } else { 1. };
@@ -241,8 +220,7 @@ pub fn render(menu: &Menu, size: [f32; 2], cx: &Context<Companion>) -> impl Into
         .border_1()
         .border_color(colors.bubble_border)
         .text_size(px(TEXT_SIZE))
-        // A click outside closes it and still reaches what is under: the capture phase runs
-        // first, so a right click on another tab opens that tab's menu.
+        // In the capture phase, for a right click on another tab to open that tab's menu.
         .when(!closing, |menu| {
             menu.occlude()
                 .on_mouse_down_out(cx.listener(|this, _, _, _| this.close_menu()))
@@ -252,12 +230,10 @@ pub fn render(menu: &Menu, size: [f32; 2], cx: &Context<Companion>) -> impl Into
         .children(items)
 }
 
-/// From 0 to 1 over `duration`.
 fn progress(elapsed: Duration, duration: Duration) -> f32 {
     (elapsed.as_secs_f32() / duration.as_secs_f32()).min(1.)
 }
 
-/// Along `CURVE`: quick to leave, long to settle.
 fn ease_out(x: f32) -> f32 {
     let [x1, y1, x2, y2] = CURVE;
     let bezier = |t: f32, a: f32, b: f32| {
@@ -270,7 +246,6 @@ fn ease_out(x: f32) -> f32 {
     if x >= 1. {
         return 1.;
     }
-    // The curve's x grows with t: halve the range until it lands on x.
     let (mut low, mut high) = (0., 1.);
     for _ in 0..24 {
         let t = (low + high) / 2.;

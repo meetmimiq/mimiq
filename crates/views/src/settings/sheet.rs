@@ -1,6 +1,3 @@
-//! What is behind Mimiq, in the light of its halo: the giant word of a poster, which leaves in the
-//! dark for the next one to come, and the floor.
-
 use gpui::{
     App, Bounds, BoxShadow, ContentMask, Div, Font, FontWeight, Hsla, LetterSpacing, Pixels,
     ShapedLine, SharedString, SpringConfig, TextAlign, TextRenderingMode, TextRun, Window, canvas,
@@ -13,8 +10,6 @@ use super::poster::Poster;
 use super::voice::{Surface, Voice};
 use crate::companion::stage::Light;
 
-// The floor is as dark as the rest: only the light tells where it is. Its edge shines this far on
-// both sides of Mimiq, and some light spills over it.
 const EDGE: f32 = 1.;
 const EDGE_REACH: f32 = 270.;
 const EDGE_LIGHTER: f32 = 0.3;
@@ -25,53 +20,41 @@ const SPILL_DEPTH: f32 = 80.;
 const SPILL_BLUR: f32 = 90.;
 const FLOOR_FADES: SpringConfig = SpringConfig::new(200., 30., 1.);
 
-// The light around Mimiq: past `LIT`, it is lost over `GLOW_BLUR`. `REACH` is past
-// the window's corners, wherever Mimiq is.
 const REACH: f32 = 640.;
 const GLOW: f32 = 0.72;
 const LIT: f32 = 110.;
 const GLOW_BLUR: f32 = 100.;
-// The word is in its color up to about `CLEAR`, then goes into the shade.
 const SHADE: f32 = 0.86;
 const CLEAR: f32 = 190.;
 const SHADE_BLUR: f32 = 60.;
-/// How wide the light is as it goes out, and how much sooner than it the words are back.
 const NARROWED: f32 = 0.35;
 const SHOWN_SOONER: f32 = 1.6;
 
-// The word: as big as it fits in its width, its capitals down to a line unless they are too tall.
 const WORD_LEFT: f32 = 164.;
 pub const WORD_SIZE: f32 = 400.;
 const WORD_WIDTH: f32 = 510.;
 pub const WORD_TOP: f32 = 50.;
 const WORD_BASELINE: f32 = 250.;
 const WORD_LIGHTER: f32 = 0.12;
-/// In the display's pixels. Windows draws nothing at all of a letter that is too big.
+/// Windows draws nothing at all of a letter that is too big.
 const WORD_LARGEST: f32 = 900.;
-/// How much of its color a number has where the volume doesn't fill it.
 const EMPTY: f32 = 0.3;
 const TIGHT: f32 = -0.045;
-/// Left on both sides of the word, in ems: some letters go past their own width, and what is out
-/// of its box is cropped while it stands up.
+/// Some letters go past their own width, and would be cropped.
 const ROOM: f32 = 0.05;
-// Outfit's, in ems.
 const LINE: f32 = 1.26;
 const ASCENT: f32 = 1.;
 pub const CAPITALS: f32 = 0.709;
-/// How many shades smooth the surface of what fills it, the last one being opaque.
 const SHADES: usize = 4;
-// Another option's stands up from behind.
 const RISING: SpringConfig = SpringConfig::new(300., 21., 1.);
 const RISES_BY: f32 = 70.;
 const RISES_FROM: f32 = 0.86;
-// Another poster's comes in as the last one goes out, the way the list goes.
 const ARRIVING: SpringConfig = SpringConfig::new(170., 21., 1.);
 const ARRIVES_FROM: f32 = 130.;
 const LEAVES_BY: f32 = 170.;
 const LEAVES_IN: f32 = 0.15;
 
 pub struct Sheet {
-    /// The current one last, over those that leave.
     words: Vec<Word>,
     floor: Spring,
 }
@@ -84,7 +67,6 @@ impl Sheet {
         }
     }
 
-    /// Its words go up if `toward` is -1, down if it is 1, to leave room for `next`.
     pub fn leave(&mut self, toward: f32, next: Poster) {
         for word in &mut self.words {
             word.leaving.get_or_insert((toward, 0.));
@@ -92,13 +74,11 @@ impl Sheet {
         self.floor.to(floor(next));
     }
 
-    /// The word of `poster` comes from below if `from` is 1, from above if it is -1.
     pub fn enter(&mut self, poster: Poster, word: SharedString, from: f32) {
         self.words
             .push(Word::new(poster, word, from * ARRIVES_FROM));
     }
 
-    /// `text` stands up, or takes the place of the last one if it is `at_once`.
     pub fn say(&mut self, text: SharedString, at_once: bool) {
         let Some(word) = self.words.last_mut().filter(|word| word.text != text) else {
             return;
@@ -127,7 +107,6 @@ impl Sheet {
             power,
         } = light;
         let wide = NARROWED + (1. - NARROWED) * power;
-        // The words are back before the glow is.
         let shown = (power * SHOWN_SOONER).min(1.);
         let glow = around(center, LIT * wide, GLOW_BLUR * wide, body);
         let shade = around(center, CLEAR * wide, SHADE_BLUR, body.opacity(SHADE));
@@ -148,8 +127,6 @@ impl Sheet {
     }
 }
 
-/// The floor, which hides what is under it. `light` skims its edge, `wide` as it is, and fades down
-/// its front.
 fn ground(light: Light, wide: f32, shown: f32, body: Hsla) -> Div {
     let x = light.center[0];
     let lit = shown * light.power.min(1.);
@@ -171,7 +148,6 @@ fn ground(light: Light, wide: f32, shown: f32, body: Hsla) -> Div {
                 linear_color_stop(shine, 1.),
             ))
     });
-    // The shadow of a box right over the edge: only its lower half shows.
     let spill_reach = SPILL_REACH * wide;
     let spill = div()
         .absolute()
@@ -203,9 +179,7 @@ struct Word {
     poster: Poster,
     text: SharedString,
     risen: Spring,
-    /// How far from its place it still is.
     away: Spring,
-    /// Which way it goes, and for how long it has.
     leaving: Option<(f32, f32)>,
 }
 
@@ -234,14 +208,12 @@ impl Word {
         self.leaving.is_some_and(|(_, since)| since >= LEAVES_IN)
     }
 
-    /// How much it shows and how far from its place it is, while it moves.
     fn moving(&self) -> Option<(f32, f32)> {
         if self.risen.is_at_rest() && self.away.is_at_rest() && self.leaving.is_none() {
             return None;
         }
         let risen = self.risen.value();
         let (toward, since) = self.leaving.unwrap_or_default();
-        // It speeds up on its way out.
         let gone = (since / LEAVES_IN).min(1.).powi(2);
         let y = (1. - risen) * RISES_BY + self.away.value() + toward * gone * LEAVES_BY;
         Some((risen.clamp(0., 1.) * (1. - gone), y))
@@ -266,14 +238,12 @@ impl Word {
                 .text_system()
                 .shape_line(word.to_owned().into(), px(size), &[run], None)
         };
-        // Up to the end of the last letter, which is brought closer too, to nothing.
         let width = |line: &ShapedLine, size: f32| f32::from(line.width()) - tight * size;
         let full = self.poster.color().blend(white().opacity(WORD_LIGHTER));
         let color = match self.poster == Poster::Voice && is_number(&self.text) {
             true => cx.theme().colors.body.blend(full.opacity(EMPTY)),
             false => full,
         };
-        // Numbers are as wide as their digits are many, for them not to change size as they go by.
         let sample = self.text.replace(|c: char| c.is_ascii_digit(), "0");
         let size = word_size(
             width(&shape(&sample, WORD_SIZE, color), WORD_SIZE),
@@ -307,7 +277,6 @@ impl Word {
             .left(px(WORD_LEFT))
             .right_0()
             .top_0()
-            // It stands up from behind the floor.
             .map(|word| match self.poster.has_floor() {
                 true => word.h(px(FEET[1])),
                 false => word.bottom_0(),
@@ -342,7 +311,8 @@ impl Word {
                                         let x = f32::from(bounds.left() + room) + piece.from;
                                         let x = (x * scale_factor).round() / scale_factor;
                                         let origin = point(px(x), bounds.top());
-                                        // In ClearType, letters are too big for Windows much sooner.
+                                        // In ClearType, letters are too big for Windows much
+                                        // sooner.
                                         let mode = cx.text_rendering_mode();
                                         cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
                                         let _ = line.paint(
@@ -362,7 +332,6 @@ impl Word {
                                     return;
                                 };
                                 for (shade, mask) in filled(surface, size, bounds, scale_factor) {
-                                    // Its ink goes no further than this.
                                     let shown = pieces.iter().filter(|piece| {
                                         let from = bounds.left() + px(piece.from);
                                         let to = bounds.left() + px(piece.to) + room * 2.;
@@ -383,8 +352,6 @@ impl Word {
     }
 }
 
-/// A disc as far as `REACH` around `center`, covered with `color` but for a hole, `clear` wide and
-/// blurred.
 fn around([x, y]: [f32; 2], clear: f32, blur: f32, color: Hsla) -> Div {
     let cover = BoxShadow::new(px(0.), px(0.), color)
         .spread_radius(px(REACH - clear))
@@ -399,18 +366,14 @@ fn around([x, y]: [f32; 2], clear: f32, blur: f32, color: Hsla) -> Div {
         .shadow(vec![cover])
 }
 
-/// A part of the word that is drawn on its own, always on a whole pixel.
 struct Piece {
-    /// Along the word, without its room.
     from: f32,
     to: f32,
     word: ShapedLine,
-    /// What fills it.
     shades: [ShapedLine; SHADES],
 }
 
-/// Where `word` is cut in pieces. A number is cut in digits: letters this big take a while to draw,
-/// and again at each fraction of a pixel, so each digit is drawn once as the numbers go by.
+/// Letters this big are slow to draw: each digit is drawn once as the numbers go by.
 fn cuts(word: &str) -> Vec<usize> {
     if is_number(word) {
         (0..=word.len()).collect()
@@ -423,9 +386,6 @@ fn is_number(word: &str) -> bool {
     word.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-/// Where a word in `bounds`, `size` big, shows filled up to `surface`: rectangles on the display's
-/// pixels, each with its shade. A mask has hard edges: the pixels the surface crosses are shaded by
-/// how much of them it covers.
 fn filled(
     surface: Surface,
     size: f32,
@@ -438,7 +398,6 @@ fn filled(
         on_display(bounds.left()).round() as i32,
         on_display(bounds.right()).round() as i32,
     );
-    // The highest pixel it reaches in each column, and how much of it is covered.
     let columns: Vec<(i32, usize)> = (left..right)
         .map(|x| {
             let up = surface.at((x as f32 + 0.5) / scale_factor) * CAPITALS * size;
@@ -481,12 +440,10 @@ fn tightness(word: &str) -> f32 {
     if word.contains("ff") { 0. } else { TIGHT }
 }
 
-/// How big a word is, `width` pixels wide at `WORD_SIZE`.
 fn word_size(width: f32, scale_factor: f32) -> f32 {
     (WORD_SIZE * (WORD_WIDTH / width.max(1.)).min(1.)).min(WORD_LARGEST / scale_factor)
 }
 
-/// Where the line of a word that big starts.
 fn word_top(size: f32) -> f32 {
     WORD_TOP.max(WORD_BASELINE - size * CAPITALS) - size * (ASCENT - CAPITALS)
 }

@@ -1,6 +1,3 @@
-//! Copying from the panel without pasting: a clip back on the clipboard, a color in another
-//! notation, or the text in an image.
-
 use std::time::Instant;
 
 use gpui::Context;
@@ -10,7 +7,6 @@ use super::mimic::{self, Mimic};
 use super::{Companion, Mode, NOT_FOUND};
 
 impl Companion {
-    /// Puts a clip on the clipboard, moved back on top, and leaves the panel open.
     pub(super) fn copy_clip(&mut self, id: ClipId, cx: &mut Context<Self>) {
         let clips = self.clips.read(cx);
         let Some(at) = clips.shown().iter().position(|clip| clip.id == id) else {
@@ -31,8 +27,6 @@ impl Companion {
         self.copied(Mimic::of(clip.kind, &clip.content), mimic::weight(&clip));
     }
 
-    /// Copies a color clip in one of its notations: a copy of its own, made in Mimiq, unless it
-    /// is written just as the clip.
     pub(super) fn copy_notation(
         &mut self,
         id: ClipId,
@@ -55,7 +49,6 @@ impl Companion {
         self.say_copied(id, i);
     }
 
-    /// Copies the text read in a clip's image: a copy of its own, made in Mimiq.
     pub(super) fn copy_image_text(&mut self, id: ClipId, text: String, cx: &mut Context<Self>) {
         self.clips.update(cx, |clips, cx| clips.copy_text(text, cx));
         self.say_copied(id, 0);

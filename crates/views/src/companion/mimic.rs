@@ -1,7 +1,3 @@
-//! Mimicry: the companion takes after what it sees copied. A color, it takes on; code, its eyes
-//! turn into `< >`; an image, they frame it and snap it like a shutter; a link, they
-//! become its two ends; a heart, they become hearts. Anything else, it smiles at.
-
 use gpui::{Hsla, Rgba, SpringConfig, rgb, rgba};
 use state::{Clip, Kind, are_image_files};
 use ui::Spring;
@@ -9,16 +5,12 @@ use ui::Spring;
 use super::eye_shapes::EyeShape;
 use super::motion;
 
-// What a clip weighs grows from nothing to full between these, on a log scale: bytes of text,
-// files, pixels of an image.
 const LIGHT_TEXT: f32 = 200.;
 const HEAVY_TEXT: f32 = 20_000.;
 const HEAVY_FILES: f32 = 10.;
 const LIGHT_IMAGE: f32 = 100_000.;
 const HEAVY_IMAGE: f32 = 4096. * 4096.;
-/// How long a copied color stays on the body.
 const COLOR_FOR: f32 = 2400.;
-/// The relative luminance past which black shows better than white on a color.
 const EQUAL_CONTRAST: f32 = 0.179;
 
 pub const RED: u32 = 0xff4d6d;
@@ -34,7 +26,6 @@ pub const PURPLE: u32 = 0xb197fc;
 const BROWN: u32 = 0xb07d62;
 const GREY: u32 = 0xadb5bd;
 
-/// Each heart, with its color when it is not the eyes' own or lost on the body.
 const HEARTS: [(char, Option<u32>); 27] = [
     ('❤', Some(RED)),
     ('♥', Some(RED)),
@@ -64,23 +55,16 @@ const HEARTS: [(char, Option<u32>); 27] = [
     ('🤍', None),
     ('🫶', None),
 ];
-/// Joins the parts of some emoji, or asks for their colored form: no part of a heart.
+/// Joins the parts of some emoji, or asks for their colored form.
 const EMOJI_GLUE: [char; 2] = ['\u{200d}', '\u{fe0f}'];
 
-/// How the companion takes after a clip it sees copied.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mimic {
-    /// Nothing to take after: a smile.
     Smile,
-    /// A smile, the body taking on the color.
     Color(Hsla),
-    /// `< >` eyes.
     Code,
-    /// Square eyes, that then shut like a shutter, in a flash.
     Image,
-    /// Eyes like the two ends of a link, that a bar then holds together.
     Link,
-    /// Heart eyes, in the heart's color when it has one.
     Heart(Option<Hsla>),
 }
 
@@ -99,7 +83,6 @@ impl Mimic {
         }
     }
 
-    /// The left eye's shape and the right one's.
     pub fn eyes(self) -> [EyeShape; 2] {
         match self {
             Self::Smile | Self::Color(_) => [EyeShape::Arch; 2],
@@ -114,8 +97,6 @@ impl Mimic {
         matches!(self, Self::Smile | Self::Color(_))
     }
 
-    /// Paints the companion as it takes after the clip, its eyes keeping their shape `ms`. An
-    /// image's flash goes with the shutter, later.
     pub fn paint(self, tint: &mut Tint, ms: f32) {
         match self {
             Self::Color(color) => tint.show(Paint::Body(color), COLOR_FOR),
@@ -125,7 +106,6 @@ impl Mimic {
     }
 }
 
-/// How heavy a clip is to swallow, from 0 to 1: a long text, many files, a large image.
 pub fn weight(clip: &Clip) -> f32 {
     let pixels = clip
         .image
@@ -143,7 +123,6 @@ fn weight_of(kind: Kind, content: &str, pixels: f32) -> f32 {
     ((amount.max(light) / light).ln() / (heavy / light).ln()).clamp(0., 1.)
 }
 
-/// A text of hearts only: the first one's color, if it has one.
 fn heart(text: &str) -> Option<Option<Hsla>> {
     let text = text.trim();
     if text == "<3" {
@@ -168,22 +147,16 @@ pub fn color(hex: u32) -> Hsla {
     rgb(hex).into()
 }
 
-/// What a tint paints over the companion's own colors.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Paint {
-    /// The body takes the color, and the eyes the body's own where theirs would not show.
     Body(Hsla),
     Eyes(Hsla),
-    /// The body and the eyes trade colors.
     Inverted,
 }
 
-/// Colors the companion takes on for a while.
 pub struct Tint {
     pub paint: Paint,
-    /// Seconds before it lets them go.
     left: f32,
-    /// From 0 (its own colors) to 1 (the paint's).
     pub amount: Spring,
 }
 
@@ -196,14 +169,12 @@ impl Tint {
         }
     }
 
-    /// Takes on `paint`, and slowly lets it go after `ms`.
     pub fn show(&mut self, paint: Paint, ms: f32) {
         self.paint = paint;
         self.left = ms / 1000.;
         self.amount.to_with(1., motion::SLIDE);
     }
 
-    /// Takes on `paint` at once, and lets it go right away.
     pub fn flash(&mut self, paint: Paint) {
         self.paint = paint;
         self.left = 0.;
@@ -225,7 +196,6 @@ impl Tint {
         }
     }
 
-    /// The body's and the eyes' colors, from their own. The body's paint fades in the panel.
     pub fn colors(&self, [body, eyes]: [Hsla; 2], panelness: f32) -> [Hsla; 2] {
         let amount = self.amount.value().clamp(0., 1.);
         let on_body = amount * (1. - panelness).powi(2);
@@ -245,7 +215,6 @@ impl Tint {
     }
 }
 
-/// Whether black shows better on `color` than white, by its relative luminance.
 pub(super) fn is_light(color: Hsla) -> bool {
     let Rgba { r, g, b, .. } = color.to_rgb();
     let linear = |c: f32| {

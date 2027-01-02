@@ -1,8 +1,3 @@
-//! Narrowing the panel to the clips copied from one app or one site: a click on a clip's source,
-//! in its row or its details, or on its page, in its details. Or to the clips of one kind, picked
-//! from the funnel in the search field. The app, the site or the kind shows in the search field
-//! until the filter is taken off.
-
 use gpui::Context;
 use sound::{Sound, play};
 use state::{Kind, Source};
@@ -37,19 +32,16 @@ impl Companion {
         self.refiltered();
     }
 
-    /// The list starts over, from its top, with the clips the filters leave.
     fn refiltered(&mut self) {
         play(Sound::Tick);
         self.selected = 0;
         self.rig.scroll.jump(0.);
         self.rig.held_header = None;
-        // The list fades in anew, as for another tab.
         self.rig.tab_fade.jump(0.);
         self.rig.tab_fade.to(1.);
     }
 }
 
-/// The kinds the list can be narrowed to, in the funnel's menu.
 pub const KINDS: [Kind; 6] = [
     Kind::Text,
     Kind::Link,
@@ -59,7 +51,6 @@ pub const KINDS: [Kind; 6] = [
     Kind::Files,
 ];
 
-/// What the clips of a kind are called, together.
 pub fn kind_label(kind: Kind) -> &'static str {
     match kind {
         Kind::Text => "Text",
@@ -71,7 +62,6 @@ pub fn kind_label(kind: Kind) -> &'static str {
     }
 }
 
-/// What one clip of a kind is called, in a sentence.
 pub fn kind_noun(kind: Kind) -> &'static str {
     match kind {
         Kind::Text => "text",

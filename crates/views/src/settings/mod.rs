@@ -1,6 +1,3 @@
-//! The settings window: a regular window, opened from the panel's cog or the tray icon. Each
-//! setting is a poster, a giant word that says what is chosen, lit by Mimiq, who acts it out.
-
 mod about;
 mod outfits;
 mod poster;
@@ -32,26 +29,20 @@ use sheet::Sheet;
 use turntable::Turntable;
 use voice::{Handle, Voice};
 
-/// In the taskbar and Alt+Tab.
 const WINDOW_TITLE: &str = "Mimiq settings";
-/// In the window's own title bar.
 const TITLE: &str = "Settings";
 const TITLE_SIZE: f32 = 13.;
-/// Windows' own caption buttons are this wide.
 const CAPTION_BUTTON: f32 = 46.;
-/// Windows 11's icon font, which its own caption buttons use.
 const CAPTION_FONT: &str = "Segoe Fluent Icons";
 const CAPTION_GLYPH_SIZE: f32 = 10.;
 const MINIMIZE_GLYPH: &str = "\u{E921}";
 const CLOSE_GLYPH: &str = "\u{E8BB}";
 const PADDING: f32 = 26.;
-/// A longer frame (the window was hidden) is cut, so nothing leaps.
+/// A long frame (the window was hidden) must not make anything leap.
 const MAX_FRAME: f32 = 0.05;
 
-/// Where Mimiq stands.
 const FEET: [f32; 2] = [452., 412.];
 
-// The list of the posters: two eyes slide next to the current one, which makes room for them.
 const LIST_TOP: f32 = 96.;
 const LIST_ITEM: f32 = 38.;
 const LIST_TEXT: f32 = 19.;
@@ -60,21 +51,16 @@ const LIST_FAINT: f32 = 0.42;
 const LIST_HOVER: f32 = 0.8;
 const MARKER_EYE: f32 = 7.2;
 const MARKER_GAP: f32 = 1.8;
-/// After About, when there is a newer one.
 const NEWS_DOT: f32 = 7.;
 const NEWS_DOT_GAP: f32 = 8.;
 
-// Under the list, on the note's line. It can be clicked a little around its words.
 const QUIT: &str = "Quit Mimiq";
 const QUIT_TOP: f32 = 504.;
 const QUIT_HEIGHT: f32 = 30.;
 const QUIT_REACH: f32 = 10.;
-/// Its hum is under every poster's.
 const QUIT_NOTE: i32 = -5;
-/// Mimiq shuts its eyes, and is gone after this long.
 const GOODBYE_FOR: Duration = Duration::from_millis(500);
 
-// The controls, under it.
 const DECK_LEFT: f32 = 164.;
 const DECK_TOP: f32 = 452.;
 const DECK_GAP: f32 = 8.;
@@ -82,19 +68,13 @@ const NOTE_TOP: f32 = 509.;
 const NOTE_SIZE: f32 = 12.;
 const NOTE_OPACITY: f32 = 0.5;
 
-/// Between two posters, Mimiq's eyes are shut for this long, in seconds.
 const DARK_FOR: f32 = 0.12;
 
-/// Mimiq sings a note higher every 10%.
 const VOLUME_NOTES: f32 = 10.;
 const LOWEST_NOTE: i32 = -3;
-/// The clear button asks again, then forgets it was clicked after this long.
 const CONFIRM_FOR: Duration = Duration::from_secs(3);
-/// A shorter memory leaves more time to read what it would delete.
 const CONFIRM_PERIOD_FOR: Duration = Duration::from_secs(10);
-/// Over the list, each poster hums its note.
 const HUM: f32 = 0.6;
-/// The longer it remembers, the more echoes: this far apart in ms, each this much quieter.
 const ECHO_EVERY: f32 = 170.;
 const ECHO_FADE: f32 = 0.72;
 
@@ -103,7 +83,6 @@ struct OpenSettings(WindowHandle<SettingsWindow>);
 
 impl Global for OpenSettings {}
 
-/// Opens the settings window, or brings it to the front.
 pub fn open(cx: &mut App) {
     if let Some(OpenSettings(handle)) = cx.try_global::<OpenSettings>().copied()
         && handle
@@ -131,27 +110,18 @@ pub struct SettingsWindow {
     updates: Entity<Updates>,
     progress: Progress,
     voice: Voice,
-    /// Mimiq stands at the front of it, whatever the poster.
     table: Turntable,
     outfits: Outfits,
     poster: Poster,
-    /// What was last picked on the look's poster: its word tells it.
     look: Setting,
-    /// What the option hovered is called, when only a picture shows it.
     hovered: Option<&'static str>,
-    /// Where the current poster's word is about to come from, below at 1 and above at -1, and in
-    /// how long.
     arriving: Option<(f32, f32)>,
     sheet: Sheet,
     stage: Stage,
-    /// Where the list's two eyes are, in items, and how much each item makes room for them.
     marker: Spring,
     shifts: [Spring; Poster::ALL.len()],
-    /// The shortcut as last seen, and whether another one was awaited.
     shortcut: (Option<Shortcut>, bool),
-    /// Clearing the history was asked once: the next click clears it.
     confirm_clear: Option<Task<()>>,
-    /// The period that was chosen, and how many clips it deletes once confirmed.
     confirm_period: Option<(usize, usize, Task<()>)>,
     quitting: bool,
     last_frame: Instant,
@@ -249,7 +219,6 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// Mimiq opens its eyes: the light is back, and the poster's word comes in it.
     fn arrive(&mut self, from: f32, cx: &App) {
         match self.poster {
             Poster::Voice => self.voice.pour(),
@@ -270,7 +239,6 @@ impl SettingsWindow {
         self.stage.watch(from);
     }
 
-    /// Mimiq acts out what is chosen on the poster.
     fn act(&mut self, cx: &App) {
         let settings = self.settings.read(cx);
         match self.poster {
@@ -351,7 +319,6 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// What was chosen has its own sound, over the knob's.
     fn sound_out(&self, setting: Setting, i: usize, cx: &App) {
         let settings = self.settings.read(cx);
         match setting {
@@ -371,7 +338,6 @@ impl SettingsWindow {
                 Presence::OnCopy => Sound::Peek,
                 Presence::Never => Sound::CardOut,
             }),
-            // Else it yawns, then wakes.
             Setting::Sleep if settings.sleep_after().is_none() => play(Sound::Notice),
             Setting::Sleep => {}
             Setting::Startup => play(if settings.launch_at_startup() {
@@ -389,7 +355,6 @@ impl SettingsWindow {
         }
     }
 
-    /// Clicked, Mimiq hops to the next option, or the next outfit.
     fn poke(&mut self, cx: &mut Context<Self>) {
         if self.table.was_turned() {
             return;
@@ -443,7 +408,6 @@ impl SettingsWindow {
         if self.voice.held.take().is_some() {
             self.settings
                 .update(cx, |settings, cx| settings.save_volume(cx));
-            // A sample at the new level.
             play(Sound::Copy);
         }
         if self.table.let_go() {
@@ -458,14 +422,12 @@ impl SettingsWindow {
         }
     }
 
-    /// The shape the turntable brought to its front, if it is another one, acts from now on.
     fn come_forward(&mut self) {
         if self.table.bring_forward(&mut self.stage) {
             play_note(Sound::Choose, self.table.chosen() as i32);
         }
     }
 
-    /// Follows what is held, all over the window and out of it.
     fn follow_hand(&self, cx: &Context<Self>) -> impl IntoElement {
         let this = cx.entity();
         canvas(
@@ -516,19 +478,16 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// Mimiq tells what became of the check, or of the update.
     fn on_updates(&mut self, cx: &mut Context<Self>) {
         let before = self.progress.follow(self.updates.read(cx));
         cx.notify();
         let Some(before) = before else {
             return;
         };
-        // On its way in, it acts out what is new as it arrives.
         if self.poster != Poster::About || self.arriving.is_some() || self.quitting {
             return;
         }
         match self.progress.said {
-            // The companion says it, out loud.
             Said::Ready if before == Said::Updating => self.stage.doubt(),
             Said::Ready => {
                 self.stage.rejoice();
@@ -547,7 +506,6 @@ impl SettingsWindow {
         }
     }
 
-    /// Looks for a newer version, or installs the one that is there.
     fn update(&mut self, cx: &mut Context<Self>) {
         if !self.progress.said.can_act() {
             return;
@@ -599,7 +557,6 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// Mimiq shuts its eyes, the light goes out, and the app quits.
     fn quit(&mut self, cx: &mut Context<Self>) {
         if self.quitting {
             return;
@@ -623,7 +580,6 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// The giant word: what is chosen, in short.
     fn word(&self, cx: &App) -> SharedString {
         let settings = self.settings.read(cx);
         match self.poster {
@@ -640,7 +596,6 @@ impl SettingsWindow {
                 let newer = self.updates.read(cx).version();
                 newer.unwrap_or_else(Version::of_app).to_string().into()
             }
-            // It isn't saved before the hand lets go.
             Poster::Look if self.look == Setting::Shape => {
                 self.look.options()[self.table.chosen()].word.into()
             }
@@ -659,7 +614,6 @@ impl SettingsWindow {
         }
     }
 
-    /// What the word leaves out.
     fn note(&self, cx: &App) -> &'static str {
         if let Some(name) = self.hovered {
             return name;
@@ -715,7 +669,6 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// Where the turntable is taken hold of, and the shapes that wait on it.
     fn turntable(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let title_bar = cx.theme().metrics.title_bar;
         let ground = div()
@@ -959,7 +912,6 @@ impl SettingsWindow {
                 self.arriving = Some((from, dark_for - dt));
             }
             Some((from, _)) => self.arrive(from, cx),
-            // The numbers go by under the finger, they don't stand up one after the other.
             None => self.sheet.say(self.word(cx), self.poster == Poster::Voice),
         }
         self.sheet.step(dt);
@@ -986,7 +938,6 @@ impl SettingsWindow {
 impl Render for SettingsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.step(window, cx);
-        // Mimiq breathes, blinks and follows the cursor.
         window.request_animation_frame();
         Overlay::draw_next();
         let theme = *cx.theme();
@@ -1057,14 +1008,12 @@ impl Render for SettingsWindow {
     }
 }
 
-/// Pressed, the turntable follows the hand.
 fn take_hold(
     cx: &Context<SettingsWindow>,
 ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
     cx.listener(|this, event: &MouseDownEvent, _, _| this.table.grab(event.position.x.into()))
 }
 
-/// A click that changes the window.
 fn act_on(
     cx: &Context<SettingsWindow>,
     act: impl Fn(&mut SettingsWindow, &mut Context<SettingsWindow>) + 'static,
@@ -1075,8 +1024,6 @@ fn act_on(
     }
 }
 
-/// The title, where the window is dragged from, and Windows' minimize and close buttons,
-/// drawn as Windows draws them.
 fn title_bar(cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     let colors = theme.colors;

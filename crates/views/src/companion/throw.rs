@@ -1,7 +1,3 @@
-//! Throwing the companion: let go while it is dragged fast, it flies off, falls, and bounces on
-//! the edges of the work area until it settles above the taskbar. Pressed in the air, it is
-//! caught.
-
 use std::f32::consts::TAU;
 
 use gpui::{Pixels, Point, point, px};
@@ -10,33 +6,25 @@ use sound::{Sound, play, play_with};
 use super::eye_shapes::EyeShape;
 use super::{Companion, LANDING_EYE_SQUASH, LANDING_SQUASH, lerp, motion};
 
-/// Seconds over which the drag's speed is smoothed.
 const PACE_OVER: f32 = 0.04;
-/// Slower than this, in pixels per second, it is put down where it is.
 const THROWN_FROM: f32 = 900.;
 const MAX_SPEED: f32 = 5000.;
 const SUBSTEP: f32 = 1. / 240.;
 const GRAVITY: f32 = 3200.;
-/// What is left of its speed after a bounce on a wall, and on the floor or the ceiling.
 const BOUNCE: [f32; 2] = [0.62, 0.5];
-/// What the floor leaves of its sideways speed at each bounce.
 const FLOOR_GRIP: f32 = 0.8;
-/// Landing slower than this, it no longer bounces: it slides to a stop.
 const SETTLES_UNDER: f32 = 220.;
 const FRICTION: f32 = 5.;
 const STOPS_UNDER: f32 = 40.;
-/// The speed at which the poses below are the strongest.
 const FULL_SPEED: f32 = 3000.;
 const FLIGHT_STRETCH: f32 = 0.12;
 const FLIGHT_LEAN: f32 = 10.;
-// A knock: a squash against what it hit, and eyes scrunched up when it hits hard.
 const SOFTEST_KNOCK: f32 = 0.15;
 const KNOCK_SQUASH: f32 = 1.6;
 const KNOCK_PITCH: [f32; 2] = [1.3, 0.9];
 const KNOCK_GAIN: [f32; 2] = [0.4, 1.6];
 const WINCES_FROM: f32 = 1800.;
 const WINCE_FOR: f32 = 260.;
-// After a few good knocks, its head spins a while.
 const COUNTS_FROM: f32 = 900.;
 const DIZZY_AFTER: usize = 4;
 const DIZZY_TURNS: usize = 2;
@@ -47,16 +35,14 @@ const DIZZY_SWAY: f32 = 5.;
 
 pub(super) struct Flight {
     velocity: [f32; 2],
-    /// What the window, moved by whole device pixels, has yet to move.
+    /// The window only moves by whole device pixels.
     left_over: [f32; 2],
-    /// On the floor for good.
     sliding: bool,
     knocks: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Knock {
-    /// 0 for a wall, 1 for the floor or the ceiling.
     axis: usize,
     speed: f32,
 }
@@ -72,8 +58,6 @@ impl Flight {
         }
     }
 
-    /// Advances by `dt` seconds within `reach`, the least and most it can move on each axis.
-    /// Returns how far it goes, and its hardest knock on the way.
     fn step(&mut self, reach: [[f32; 2]; 2], dt: f32) -> ([f32; 2], Option<Knock>) {
         let mut to = self.left_over;
         let mut hardest: Option<Knock> = None;
@@ -122,7 +106,6 @@ impl Flight {
 }
 
 impl Companion {
-    /// Keeps up with how fast the drag goes, the window having just moved by `moved`.
     pub(super) fn pace_drag(&mut self, moved: Point<Pixels>, dt: f32) {
         if dt <= 0. {
             return;
@@ -133,7 +116,6 @@ impl Companion {
         }
     }
 
-    /// Lets go of the dragged companion: thrown if it was going fast, else put down.
     pub(super) fn let_go(&mut self) {
         if self.pace[0].hypot(self.pace[1]) < THROWN_FROM {
             self.put_down();
@@ -144,7 +126,6 @@ impl Companion {
         play(Sound::Throw);
     }
 
-    /// Moves the window along its flight, until it settles.
     pub(super) fn fly(&mut self, scale: f32, dt: f32) {
         let Some(mut flight) = self.flight.take() else {
             return;
@@ -156,7 +137,6 @@ impl Companion {
         let (to, knock) = flight.step(self.reach(work), dt);
         let moved = self.overlay.move_by(point(px(to[0]), px(to[1])), scale);
         flight.left_over = [to[0] - f32::from(moved.x), to[1] - f32::from(moved.y)];
-        // The cursor stayed where it is on the screen: it did not move.
         self.cursor = self.cursor.map(|cursor| cursor - moved);
         if let Some(knock) = knock {
             self.knocked(knock);
@@ -240,8 +220,6 @@ mod tests {
 
     const FRAME: f32 = 1. / 60.;
 
-    /// Flies in a room 1000 pixels wide and 600 high, from its middle. Returns where it ends,
-    /// and its knocks on each axis.
     fn fly(velocity: [f32; 2]) -> ([f32; 2], [usize; 2]) {
         let mut flight = Flight::new(velocity);
         let mut at = [500., 300.];

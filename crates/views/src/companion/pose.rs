@@ -1,6 +1,3 @@
-//! The companion's pose for one frame: its volume plus a transform (offset, rotation, squash and
-//! stretch around its bottom centre) that the eyes share, turned into paths.
-
 use std::f32::consts::TAU;
 
 use gpui::{Bounds, Hsla, Path, PathBuilder, Pixels, Point, point, px, size};
@@ -12,27 +9,17 @@ use super::solid::{self, Solid};
 
 const MIN_SIZE: f32 = 6.;
 const MIN_RADIUS: f32 = 2.;
-// Breathing, a slow stretch of the compact body that fades out as it opens, deeper asleep.
 const BREATH_DEPTH: f32 = 0.014;
 const SLEEP_BREATH_DEPTH: f32 = 0.035;
-/// How far into the panel the body is flat, facing us and without its halo, as it always is in 2D:
-/// before the content comes.
 const FLAT_BY: f32 = 0.7;
-/// How far into it whatever its shape was, it is a plain rounded rectangle.
 const SQUARE_BY: f32 = 0.35;
-// The halo inside the body's edge, painted as bodies one within the other.
 const HALO_WIDTH: f32 = 30. / DESIGN;
-/// At least: one a pixel when it is drawn large.
 const HALO_STEPS: usize = 14;
-/// A lamp's light is painted the same way: a circle every so many pixels at most, and only as many
-/// as its strength needs to look smooth.
 const GLOW_STEP: f32 = 1.5;
 const GLOW_STEPS: f32 = 60.;
 const LAMP_POINTS: usize = 24;
-/// Too little light to be seen.
 const DARK: f32 = 0.01;
 
-/// Where the body is, window-local, and how round its corners are.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     pub bounds: Bounds<Pixels>,
@@ -41,26 +28,21 @@ pub struct Shape {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pose {
-    /// The body's bottom-right corner before the transform, window-local.
     anchor: [f32; 2],
     width: f32,
     height: f32,
     radius: f32,
     solid: Solid,
-    /// Where the middle of the eyes is, down from the body's, how large they are and how much lower.
     eyes: [f32; 3],
     halo_width: f32,
-    /// From 0 to 1.
     halo: f32,
     offset: [f32; 2],
     scale: [f32; 2],
-    /// How much of its scale is not its own: it is drawn from further away.
     zoom: f32,
     sin_cos: (f32, f32),
 }
 
 impl Pose {
-    /// `breath` is the breathing phase, from -1 to 1.
     pub fn new(rig: &Rig, anchor: [f32; 2], breath: f32) -> Self {
         let body = &rig.body;
         let width = body.width.value().max(MIN_SIZE);
@@ -100,7 +82,6 @@ impl Pose {
             ],
             halo_width: (HALO_WIDTH * side).min(radius),
             halo: 1. - flatness,
-            // It shrinks around its middle, not on its feet.
             offset: [
                 body.x.value() + rig.hiding.aside(),
                 body.y.value() - (1. - size) * height / 2.,
@@ -114,7 +95,6 @@ impl Pose {
         }
     }
 
-    /// Drawn `zoom` times as large, its feet staying where they are.
     pub fn zoomed(mut self, zoom: f32) -> Self {
         self.zoom *= zoom;
         self.offset = self.offset.map(|offset| offset * zoom);
@@ -141,7 +121,6 @@ impl Pose {
         )
     }
 
-    /// The transformed body without its rotation, for the panel's content.
     pub fn shape(&self) -> Shape {
         let [ox, oy] = self.origin();
         let left = ox + self.offset[0] - self.width / 2. * self.scale[0];
@@ -158,7 +137,6 @@ impl Pose {
         }
     }
 
-    /// The transformed path of an outline given relative to the body's centre, if any is left.
     fn path(&self, outline: Vec<[f32; 2]>) -> Option<Path> {
         if outline.len() < 3 {
             return None;
@@ -175,7 +153,6 @@ impl Pose {
         [x + self.width / 2., y + self.height / 2.]
     }
 
-    /// Whether a point is on the body, its rotation aside.
     pub fn contains(&self, at: Point<Pixels>) -> bool {
         let middle = self.shape().bounds.center();
         let away = [at.x - middle.x, at.y - middle.y].map(f32::from);
@@ -187,8 +164,6 @@ impl Pose {
         self.path(self.solid.seen().silhouette(0.))
     }
 
-    /// What fills the body, `inset` inside its edge, from the back to the front, and how strong
-    /// the halo is on each.
     pub fn fills(&self, inset: f32) -> Vec<(Path, f32)> {
         let inset = inset / self.zoom;
         let steps = HALO_STEPS.max((self.halo_width * self.zoom).ceil() as usize);
@@ -204,15 +179,12 @@ impl Pose {
             .collect()
     }
 
-    /// `N` points around the body, as `Solid::around`, relative to its bottom-right corner.
     pub fn around<const N: usize>(&self, inset: f32) -> [[f32; 2]; N] {
         self.solid
             .around(inset)
             .map(|[x, y]| [x - self.width / 2., y - self.height / 2.])
     }
 
-    /// What the light of `lamps` adds to the body, `inset` inside its edge: each path, its color
-    /// and how much of it.
     pub fn glows(&self, lamps: &[Lamp], inset: f32) -> Vec<(Path, Hsla)> {
         let edge = self.solid.seen().silhouette(inset / self.zoom);
         lamps
@@ -224,7 +196,6 @@ impl Pose {
                 let steps = steps.ceil().max(4.) as usize;
                 let share = move |step: usize| step as f32 / steps as f32;
                 let radii = (0..steps).map(move |step| lamp.reach * (1. - share(step)));
-                // Seen through one another, they add up to this.
                 let shown = move |step: usize| strength * share(step);
                 solid::glow(self.centred(lamp.at), radii, &edge)
                     .enumerate()
@@ -246,8 +217,6 @@ impl Pose {
         self.path(outline.collect())
     }
 
-    /// The outline of something on the front of the body, as its eyes, given relative to the
-    /// body's bottom-right corner. There is none once it faces away.
     pub fn on_front(&self, contour: &[[f32; 2]]) -> Option<Path> {
         self.path(
             self.solid
@@ -255,7 +224,6 @@ impl Pose {
         )
     }
 
-    /// Where a point of the eyes is on this shape, from the middle of the body.
     pub fn eyes_at(&self, at: [f32; 2]) -> [f32; 2] {
         let [x, y] = self.centred(at);
         let [middle, size, lower] = self.eyes;

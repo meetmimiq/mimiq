@@ -1,27 +1,20 @@
-//! Sleep: after a while with nothing to do the companion dozes off, and it wakes when the
-//! cursor comes near or something happens.
-
 use sound::{Sound, play};
 
 use super::eye_shapes::EyeShape;
 use super::outfit::Outfit;
 use super::{Companion, Mode, motion};
 
-/// The cursor wakes it when it moves this close to the eyes, once it has slept a while.
 const WAKE_WITHIN: f32 = 130.;
 const WAKE_AFTER: f64 = 1.5;
 const WAKE_ON_MOVE_WITHIN: f64 = 0.25;
 const SLEEP_LOOK: [f32; 2] = [0., 0.6];
 const DROWSY_EYES: f32 = 0.95;
-// Dozing off: heavy lids, a last look, then the eyes shut and the body slumps.
 const HEAVY_LIDS_AT: f32 = 800.;
 const HEAVY_LIDS: f32 = 0.35;
 const LIDS_UP_AT: f32 = 1300.;
 const EYES_SHUT_AT: f32 = 1550.;
 const SLUMP: f32 = 1.5;
-/// The eyes turning into sunglasses widen.
 const LENS_WIDENS: f32 = 1.1;
-/// The right eye opens first, on the first note of `wake`, and the left one on the second.
 const LEFT_EYE_AT: f32 = 80.;
 const WAKE_BLINKS_AT: [f32; 2] = [300., 500.];
 
@@ -30,7 +23,6 @@ impl Companion {
         self.asleep_since.is_some()
     }
 
-    /// Dozes off after a while without activity, and wakes when the cursor comes near.
     pub(super) fn doze(&mut self, now: f64) {
         let active = self.hover
             || self.pressed
@@ -106,10 +98,8 @@ impl Companion {
         });
     }
 
-    /// Wakes without a fuss, for an action that starts right away.
     pub(super) fn wake(&mut self) {
         if self.asleep_since.take().is_some() {
-            // Whatever is left of dozing off.
             self.timeline.interrupt();
             self.rig.sleep.to(0.);
             self.active_at = self.timeline.now();
@@ -117,7 +107,6 @@ impl Companion {
         }
     }
 
-    /// Wakes with a start, one eye then the other, and a couple of blinks.
     fn wake_up(&mut self) {
         self.wake();
         play(Sound::Wake);

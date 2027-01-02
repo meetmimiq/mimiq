@@ -1,6 +1,3 @@
-//! Every animated value of the companion, each one its own spring. Actions change targets and
-//! kick velocities, so any action can interrupt another without a jump.
-
 use std::f32::consts::TAU;
 
 use gpui::{Pixels, Point, SharedString};
@@ -18,52 +15,38 @@ use super::stack::Pile;
 use super::unfold::Unfold;
 use super::{lerp, motion};
 
-// The eyes in the 200-unit design of the compact companion.
 pub(super) const DESIGN: f32 = 200.;
 pub(super) const CORNER: f32 = 52.;
 pub(super) const EYE_X: [f32; 2] = [-138., -62.];
 pub(super) const EYE_Y: f32 = -58.;
 pub(super) const EYE_RADIUS: f32 = 32.;
-// In the panel, the eyes sit at the right of the header.
 const PANEL_EYE_X: [f32; 2] = [-47., -25.];
 pub(super) const PANEL_EYE_TOP: f32 = 26.;
 const PANEL_EYE_RADIUS: f32 = 6.5;
-// Where panel items come from, below their place, and how far they sink as they leave.
 const REVEAL_FROM: f32 = 8.;
 const REVEAL_LEAVE: f32 = 4.;
-// Both bubbles over the companion, the words and the paste order, pop up from below, a little
-// small, and leave upwards without a bounce.
 pub(super) const BUBBLE_RISE: f32 = 8.;
 pub(super) const BUBBLE_FROM: f32 = 0.88;
 pub(super) const BUBBLE_LEAVE: f32 = -4.;
-/// Showing another clip, it swells a little.
 const BUBBLE_FLIP_KICK: f32 = 1.5;
-// The "+1" over a tab pops up from it, stays a moment, then drifts up as it fades.
 const PLUS_ONE_RISE: f32 = -14.;
 const PLUS_ONE_FROM: f32 = 0.5;
 const PLUS_ONE_LEAVE: f32 = -8.;
 const PLUS_ONE_FOR: f32 = 0.55;
-/// A tab taking a clip swells by about a sixth: the velocity kick on its scale.
 const SWELL_KICK: f32 = 6.;
-// A new collection's tab buds, then opens on the second note of `hatch`, in seconds.
 const BUD: f32 = 0.55;
 const BUD_FOR: f32 = 0.13;
 const HATCH_KICK: f32 = 2.;
 const HATCH_BLUR: f32 = 3.;
-/// How far the compact body turns to look aside, then up or down, in radians.
 const TURN: [f32; 2] = [0.55, 0.4];
-/// How far its eyes move instead in 2D, in sides of it.
 const FLAT_LOOK: [f32; 2] = [0.075, 0.07];
-/// How far a clip taken out drops as it crumples.
 const LEAVE_DROP: f32 = 6.;
 
-/// Sizes and eye positions of both poses, relative to the body's bottom-right corner.
 #[derive(Clone, Copy, Debug)]
 pub struct Geometry {
     pub companion: f32,
     pub companion_radius: f32,
     pub panel: [f32; 2],
-    /// The body's bottom-right corner in the window, which also holds room for overshoot.
     pub anchor: [f32; 2],
     pub side_reach: f32,
     pub panel_radius: f32,
@@ -102,14 +85,11 @@ pub struct Body {
     pub radius: Spring,
     pub x: Spring,
     pub y: Spring,
-    /// Degrees, around the bottom centre.
     pub rotation: Spring,
-    /// Squash and stretch, around the bottom centre.
     pub scale_x: Spring,
     pub scale_y: Spring,
 }
 
-/// A panel item that fades in while rising to its place.
 pub struct Reveal {
     pub opacity: Spring,
     pub offset: Spring,
@@ -134,17 +114,14 @@ impl Reveal {
             .to_with(self.offset.target() + REVEAL_LEAVE, motion::SLIDE);
     }
 
-    /// Starts again from below, hidden.
     pub fn reset(&mut self, from: f32) {
         self.opacity.jump(0.);
         self.offset.jump(from);
     }
 }
 
-/// The tab a clip was just dropped on, swelling with it, then settling back.
 pub struct Swell {
     pub tab: Option<usize>,
-    /// How much bigger it is, as a share of its size.
     pub grow: Spring,
 }
 
@@ -155,7 +132,6 @@ impl Swell {
         self.grow.kick(SWELL_KICK);
     }
 
-    /// The tab's scale, 1 at rest.
     pub fn scale(&self, tab: usize) -> f32 {
         if self.tab == Some(tab) {
             1. + self.grow.value()
@@ -165,11 +141,8 @@ impl Swell {
     }
 }
 
-/// The tab of a collection just made, coming out in its place.
 pub struct Hatching {
-    /// The collection's number.
     pub tab: Option<usize>,
-    /// Seconds before the bud opens.
     left: f32,
     pub open: Spring,
 }
@@ -186,7 +159,6 @@ impl Hatching {
         self.left > 0.
     }
 
-    /// The tab's scale, its opacity and its blur: 1, 1 and 0 at rest.
     pub fn look(&self, tab: usize) -> [f32; 3] {
         if self.tab == Some(tab) {
             let open = self.open.value();
@@ -210,11 +182,8 @@ impl Hatching {
     }
 }
 
-/// The "+1" over the tab a clip was just dropped on.
 pub struct PlusOne {
-    /// The collection's number.
     pub tab: Option<usize>,
-    /// Seconds before it leaves.
     left: f32,
     pub y: Spring,
     pub scale: Spring,
@@ -244,11 +213,8 @@ impl PlusOne {
     }
 }
 
-/// A clip taken out of the list, crumpling up where it was as it fades.
 pub struct Leaving {
-    /// The clip, and its row's place in the list, or its card's: `[left, top]`.
     pub clip: Option<(Clip, [f32; 2])>,
-    /// From 0 to 1 as it crumples in from the sides.
     pub squeeze: Spring,
     pub drop: Spring,
     pub opacity: Spring,
@@ -272,16 +238,13 @@ impl Leaving {
     }
 }
 
-/// A deleted collection's tab, closing up in its place among the tabs.
 pub struct Closing {
     pub tab: Option<ClosedTab>,
-    /// From 1 (its full width) to 0.
     pub open: Spring,
 }
 
 pub struct ClosedTab {
     pub name: SharedString,
-    /// Its place among the collections after History.
     pub index: usize,
     pub width: f32,
     pub active: bool,
@@ -301,7 +264,6 @@ impl Closing {
     }
 }
 
-/// The trash of the row hovered coming in, and of the one left going out.
 pub struct Hover {
     current: (Option<ClipId>, Spring),
     previous: (Option<ClipId>, Spring),
@@ -331,7 +293,6 @@ impl Hover {
         }
     }
 
-    /// From 0 to 1 as the clip's trash comes in.
     pub fn shown(&self, clip: ClipId) -> f32 {
         [&self.current, &self.previous]
             .into_iter()
@@ -340,12 +301,9 @@ impl Hover {
     }
 }
 
-/// The word bubble above the compact companion.
 pub struct Bubble {
     pub text: SharedString,
-    /// The clip it tells of, pictured next to the text.
     pub clip: Option<Clip>,
-    /// Seconds before it leaves.
     left: f32,
     pub y: Spring,
     pub scale: Spring,
@@ -364,7 +322,6 @@ impl Bubble {
         self.scale.to_with(1., motion::POP);
     }
 
-    /// Shows `clip` and its name, instead of the clip it already shows.
     pub fn flip_to(&mut self, clip: Clip, name: impl Into<SharedString>, ms: f32) {
         if self.opacity.target() < 1. {
             self.show(name, ms);
@@ -382,7 +339,6 @@ impl Bubble {
         self.y.to_with(BUBBLE_LEAVE, motion::QUICK);
     }
 
-    /// Or on its way out.
     pub fn is_hidden(&self) -> bool {
         self.opacity.target() == 0.
     }
@@ -402,62 +358,38 @@ pub struct Rig {
     pub body: Body,
     pub eyes: [Eye; 2],
     pub eye_scale: Spring,
-    /// From 0 to 1 as a bar comes out between the eyes, the two ends of a link.
     pub link_bar: Spring,
-    /// How far the eyes slide in the panel, in pixels, to look around.
     pub look: [Spring; 2],
-    /// The compact body's yaw and pitch, in radians, as it turns to look.
     pub turn: [Spring; 2],
-    /// How far round it turned on itself besides, in radians.
     pub spin: Spring,
-    /// From 0 (3D) to 1 (2D).
     pub flat: Spring,
-    /// The shape of the compact body.
     pub form: Morph,
-    /// Where the eyes look while an action directs them, from -1 to 1 on each axis.
     pub look_override: Option<[f32; 2]>,
     pub header: Reveal,
     pub search: Reveal,
     pub rows: Vec<Reveal>,
     pub footer: Reveal,
-    /// How far the clip list is scrolled down, in pixels.
     pub scroll: Spring,
     pub scrollbar: Spring,
-    /// How far the tabs are scrolled right, in pixels.
     pub tabs_offset: Spring,
-    /// The list's sideways offset, in pixels, as it slides in from the side of the tab shown.
     pub tab_slide: Spring,
     pub tab_fade: Spring,
-    /// A clip's row unfolding into its details, over the clip list.
     pub page: Unfold,
-    /// How far a clip's details are scrolled down, in pixels.
     pub details_scroll: Spring,
-    /// How far the text of a clip's details is scrolled down in its box, in pixels.
     pub text_scroll: Spring,
     pub text_scrollbar: Spring,
-    /// From 0 (folded) to 1 (unfolded): the text read in the image of a clip's details.
     pub read_text: Spring,
     pub plus_one: PlusOne,
     pub swell: Swell,
-    /// From 0 (the + button) to 1 (the field where a new collection's name is typed).
     pub new_field: Spring,
     pub hatching: Hatching,
     pub closing: Closing,
     pub leaving: Leaving,
     pub hover: Hover,
-    /// The section whose first row was taken out: its header stays while the rows below
-    /// move up to it.
     pub held_header: Option<usize>,
-    /// Each clip's offset, `[x, y]`, while one is dragged through a collection: they part where
-    /// it would go. In the grid, the cards also glide on them to their new places.
     pub sort: Vec<[Spring; 2]>,
-    /// Each collection's tab offset while one is dragged along them: they part where it would
-    /// go.
     pub tab_sort: Vec<Spring>,
-    /// From 0 (awake) to 1 (asleep): deepens and slows the breathing.
     pub sleep: Spring,
-    /// Moves the whole companion off its anchor, while the window moves to make room for the
-    /// panel.
     pub shift: [Spring; 2],
     pub hiding: Hiding,
     pub bubble: Bubble,
@@ -466,7 +398,6 @@ pub struct Rig {
     pub tint: Tint,
     pub wardrobe: Wardrobe,
     pub confetti: Confetti,
-    /// From 0 (the clip list) to 1 (the year in review over it).
     pub wrapped: Spring,
 }
 
@@ -564,14 +495,11 @@ impl Rig {
         }
     }
 
-    /// From 0 (compact) to 1 (panel), following the body's height.
     pub fn panelness(&self) -> f32 {
         let compact = self.geometry.companion;
         ((self.body.height.value() - compact) / (self.geometry.panel[1] - compact)).clamp(0., 1.)
     }
 
-    /// Which way `cursor` is from its eyes, from -1 to 1 on each axis, all the way from `range`
-    /// pixels. `anchor` is its bottom-right corner.
     pub fn gaze(&self, [ax, ay]: [f32; 2], cursor: Point<Pixels>, range: f32) -> [f32; 2] {
         let [left, right] = &self.eyes;
         let dx = f32::from(cursor.x) - ax - (left.x.value() + right.x.value()) / 2.;
@@ -581,7 +509,6 @@ impl Rig {
         [dx / distance * reach, dy / distance * reach]
     }
 
-    /// Looks that way: the compact body turns its head, the panel's eyes move `in_panel` pixels.
     pub fn look_toward(&mut self, toward: [f32; 2], in_panel: [f32; 2]) {
         let panelness = self.panelness();
         for axis in [0, 1] {
@@ -591,7 +518,6 @@ impl Rig {
         }
     }
 
-    /// Turns all the way round, back to facing us.
     pub fn twirl(&mut self) {
         self.spin.jump(self.spin.value() - TAU);
         self.spin.to_with(0., motion::TWIRL);

@@ -1,6 +1,3 @@
-//! The paste order: clips set aside to be pasted one after the other, each Ctrl+V pasting the
-//! next one. Over the compact companion, a bubble tells which one comes next.
-
 use futures::StreamExt;
 use gpui::{
     App, Context, Div, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
@@ -17,23 +14,16 @@ use super::{
     motion, panel, place_bubble,
 };
 
-/// A clip put in the order, or the next one coming, while it shows: it swells a little.
 const KICK: f32 = 1.5;
 const GONE: f32 = 0.01;
-/// Two octaves up: the clips after sound the same.
 const TOP_NOTE: usize = 10;
-/// The button that cancels the order, after the clip.
 const CANCEL: f32 = 18.;
 const CANCEL_ICON: f32 = 10.;
 
 pub struct Pile {
-    /// In the order they are pasted, those already pasted included.
     clips: Vec<Clip>,
-    /// The one the next Ctrl+V pastes.
     next: usize,
-    /// From 0 to 1 as its bubble appears.
     shown: Spring,
-    /// The order over, what its bubble said, on its way out.
     leaving: Option<(String, Clip)>,
 }
 
@@ -51,17 +41,14 @@ impl Pile {
         self.position(id).is_some()
     }
 
-    /// The clip's place in the order, from 0.
     pub fn position(&self, id: ClipId) -> Option<usize> {
         self.clips.iter().position(|clip| clip.id == id)
     }
 
-    /// How far up the scale the clip put last sounds: a note higher each.
     fn last_note(&self) -> i32 {
         (self.clips.len().saturating_sub(1)).min(TOP_NOTE) as i32
     }
 
-    /// The clip the next Ctrl+V pastes, if any is left.
     pub fn next(&self) -> Option<&Clip> {
         self.clips.get(self.next)
     }
@@ -87,7 +74,6 @@ impl Pile {
         self.end_if_done();
     }
 
-    /// The next clip was pasted: on to the one after, the order over after the last.
     pub fn advance(&mut self) {
         self.next += 1;
         self.shown.kick(KICK);
@@ -101,7 +87,6 @@ impl Pile {
     }
 
     pub fn cancel(&mut self) {
-        // The last one pasted, once the order is through.
         let last = self.next.min(self.clips.len().saturating_sub(1));
         if let Some(clip) = self.clips.get(last) {
             let said = label(last, self.clips.len(), &panel::name(clip));
@@ -116,14 +101,11 @@ impl Pile {
         [&mut self.shown]
     }
 
-    /// How much room its bubble takes above the head, for the bubbles that rise over it.
     pub fn height(&self) -> f32 {
         let tall = BUBBLE_TILE + 2. * (BUBBLE_PADDING[1] + panel::BORDER) + BUBBLE_ABOVE;
         tall * self.shown.value().clamp(0., 1.)
     }
 
-    /// Its bubble, `above_head` from the window's right and bottom, ending with `cancel`.
-    /// `fade` from 1 (seen) to 0 (gone); `pixels` device pixels to a point.
     fn render(
         &self,
         above_head: [f32; 2],
@@ -137,7 +119,6 @@ impl Pile {
         if opacity < GONE {
             return None;
         }
-        // As the words' bubble: it pops up from below, and leaves upwards at its size.
         let (said, clip, below, scale) = match self.next() {
             Some(next) => (
                 label(self.next, self.clips.len(), &panel::name(next)),
@@ -163,13 +144,11 @@ impl Pile {
     }
 }
 
-/// The clip `next` of `count` in the order, and its name cut short.
 fn label(next: usize, count: usize, name: &str) -> String {
     format!("{} of {count} · {}", next + 1, shorten(name))
 }
 
 impl Companion {
-    /// Listens for the Ctrl+V held back while clips wait in the paste order.
     pub(super) fn listen_to_paste_key(&mut self, cx: &mut Context<Self>) {
         let Some((key, mut pressed)) = platform::PasteKey::new() else {
             return;
@@ -185,7 +164,6 @@ impl Companion {
         .detach();
     }
 
-    /// Puts a clip of the panel in the paste order, or takes it out.
     pub(super) fn stack(&mut self, id: ClipId, on: bool, cx: &App) {
         if !on {
             self.rig.pile.take_out(id);
@@ -210,14 +188,11 @@ impl Companion {
         self.rig.eye_scale.kick(DROP_EYE_KICK);
     }
 
-    /// Ctrl+click on a clip of the panel: in the paste order, or out of it.
     pub(super) fn toggle_stacked(&mut self, id: ClipId, cx: &App) {
         let on = !self.rig.pile.has(id);
         self.stack(id, on, cx);
     }
 
-    /// Ctrl+V in another app: the next clip of the order goes on the clipboard and is pasted.
-    /// One whose files are gone is skipped, and nothing is pasted.
     fn paste_next(&mut self, cx: &mut Context<Self>) {
         let Some(clip) = self.rig.pile.next().cloned() else {
             return;
@@ -240,8 +215,6 @@ impl Companion {
         Self::hop(&mut self.timeline, "Pasted");
     }
 
-    /// The bubble of the paste order, with its button to cancel it. Where that button is, the
-    /// window takes clicks.
     pub(super) fn paste_order_bubble(
         &self,
         above_head: [f32; 2],

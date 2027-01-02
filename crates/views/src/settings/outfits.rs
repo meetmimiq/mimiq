@@ -1,5 +1,3 @@
-//! The outfits to pick from, side by side: Mimiq in small, in each of them.
-
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -12,7 +10,6 @@ use crate::companion::mini::Mini;
 use crate::companion::motion;
 
 const COUNT: usize = OUTFITS.len();
-/// Automatic is a word: most days, it looks like nothing at all.
 const WORD_CELL: f32 = 62.;
 const WORD: f32 = 15.;
 const CELL: f32 = 48.;
@@ -20,11 +17,8 @@ const INSET: f32 = 5.;
 const MINI: f32 = 29.;
 
 pub struct Outfits {
-    /// In each outfit but the automatic one, their places counted from the row's corner.
     minis: [Mini; COUNT - 1],
-    /// Where the row was last drawn.
     corner: Rc<Cell<Point<Pixels>>>,
-    /// Where the knob is, in cells.
     knob: Spring,
 }
 
@@ -46,14 +40,12 @@ impl Outfits {
         }
     }
 
-    /// The one at `i` was picked.
     pub fn picked(&mut self, i: usize) {
         if let Some(mini) = i.checked_sub(1).and_then(|i| self.minis.get_mut(i)) {
             mini.hop();
         }
     }
 
-    /// They are on `form`.
     pub fn step(&mut self, settings: &Settings, form: Form, cursor: Point<Pixels>, dt: f32) {
         self.knob.to(place(settings));
         self.knob.step(dt);
@@ -65,7 +57,6 @@ impl Outfits {
         }
     }
 
-    /// Them, lit by `halo`, `cell` being what catches the clicks on each.
     pub fn row(&self, halo: Hsla, cx: &App, cell: impl Fn(usize) -> Stateful<Div>) -> Div {
         let theme = cx.theme();
         let colors = theme.colors;
@@ -79,7 +70,6 @@ impl Outfits {
             .w(px(width(at)))
             .rounded_full()
             .bg(colors.knob);
-        // How much of the knob is behind the word.
         let covered = (1. - at).clamp(0., 1.);
         let word = colors
             .control_text
@@ -131,7 +121,6 @@ impl Outfits {
     }
 }
 
-/// Where a cell starts, even between two of them, and how wide it is.
 fn left(at: f32) -> f32 {
     if at < 1. {
         at * WORD_CELL

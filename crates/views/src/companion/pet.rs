@@ -1,6 +1,3 @@
-//! Petting the companion: the cursor going back and forth over it makes it purr, eyes smiling,
-//! then turning to hearts if it lasts.
-
 use std::f64::consts::TAU;
 
 use gpui::{Pixels, Point, px};
@@ -9,30 +6,22 @@ use sound::{Sound, play};
 use super::eye_shapes::EyeShape;
 use super::{Companion, Mode, motion};
 
-/// How far the cursor goes one way to make a stroke.
 const STROKE: f32 = 16.;
-/// Strokes run past the body's sides: they still count this far from it.
 const AROUND: f32 = 18.;
-/// Seconds without a stroke before it is over.
 const PATIENCE: f64 = 0.6;
 const PURRS_FROM: usize = 4;
 const LOVES_FROM: usize = 14;
-/// A little less than the purr's length, so it goes on without a gap.
 const PURR_EVERY: f64 = 0.8;
 const STROKE_SQUASH: [f32; 2] = [0.9, -1.4];
-/// It leans into the hand, in degrees.
 const STROKE_LEAN: f32 = 4.;
 const QUIVER: f32 = 0.4;
 const QUIVER_HZ: f64 = 12.;
-/// When the heart beats in `love`, and how much the heart eyes swell on it.
 pub(super) const HEARTBEATS: [(f32, f32); 4] = [(0., 6.), (150., 4.5), (560., 5.), (710., 3.5)];
 
 #[derive(Default)]
 pub(super) struct Petting {
     x: Option<f32>,
-    /// -1 to the left, 1 to the right.
     way: f32,
-    /// How far the cursor has gone this way.
     travel: f32,
     strokes: usize,
     stroked_at: f64,
@@ -40,7 +29,6 @@ pub(super) struct Petting {
 }
 
 impl Petting {
-    /// Follows the cursor to `x`. Returns whether that makes a stroke.
     fn follow(&mut self, x: f32, now: f64) -> bool {
         let Some(from) = self.x.replace(x) else {
             return false;
@@ -107,7 +95,6 @@ impl Companion {
     }
 
     fn stroked(&mut self) {
-        // It finishes what it is doing first.
         if self.timeline.busy() {
             self.petting.strokes = self.petting.strokes.min(PURRS_FROM - 1);
             return;

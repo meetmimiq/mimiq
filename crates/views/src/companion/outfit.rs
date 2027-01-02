@@ -1,7 +1,3 @@
-//! What the companion wears on some days, made of its eyes. On Halloween, they are carved as a
-//! pumpkin's, lit from inside. To nap in summer, they turn into sunglasses. It has fairy
-//! lights from December 1st to Christmas. Or the one chosen in the settings, every day.
-
 use gpui::Hsla;
 use jiff::Zoned;
 use jiff::civil::Date;
@@ -16,29 +12,23 @@ use super::mimic::{self, ORANGE, YELLOW};
 use super::rig::Rig;
 use super::{Companion, Mode, motion};
 
-/// Seconds between two looks at the calendar: the new year is celebrated on time.
 const CHECK_EVERY: f64 = 1.;
-/// Past this, the body is too far into the panel to wear anything.
 const COMPACT: f32 = 0.02;
 const GONE: f32 = 0.01;
 
-// On the lenses, their radius being 1.
 const BRIDGE: [f32; 2] = [-0.42, -0.2];
-/// The bridge goes this far into each lens.
 const BRIDGE_FROM: f32 = 0.7;
 const GLARES: [[[f32; 2]; 4]; 2] = [
     [[0.02, -0.3], [0.3, -0.3], [-0.12, 0.36], [-0.4, 0.36]],
     [[0.44, -0.3], [0.56, -0.3], [0.14, 0.36], [0.02, 0.36]],
 ];
 
-/// How fast the light in the pumpkin flickers, in radians per second, and how much it yellows.
 const FLICKER: [f64; 2] = [5.3, 8.9];
 const FLICKER_DEPTH: f32 = 0.3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Outfit {
     Pumpkin,
-    /// Only worn asleep, unless it was chosen.
     Sunglasses,
     Lights,
 }
@@ -53,7 +43,6 @@ impl Outfit {
         }
     }
 
-    /// The one to wear, `of_day` being what the day calls for.
     pub fn to_wear(wear: Wear, of_day: Option<Self>) -> Option<Self> {
         match wear {
             Wear::Automatic => of_day,
@@ -65,7 +54,6 @@ impl Outfit {
     }
 }
 
-/// What a part of an outfit is made of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Stuff {
     Body,
@@ -78,9 +66,7 @@ pub struct Part {
 }
 
 pub struct Wardrobe {
-    /// From 0 to 1 as what makes sunglasses of the eyes comes on.
     pub shades: Spring,
-    /// From 0 to 1 as the eyes light up as a pumpkin's.
     pub lit: Spring,
     pub christmas: Christmas,
     clock: f64,
@@ -101,8 +87,6 @@ impl Wardrobe {
         self.christmas.step(dt);
     }
 
-    /// Dresses `eyes`: `rest` is what they look like when round, and what makes sunglasses of them
-    /// comes on once they are lenses. Only a pumpkin's eyes stay when it is not `compact`.
     pub fn dress(
         &mut self,
         outfit: Option<Outfit>,
@@ -127,7 +111,6 @@ impl Wardrobe {
         self.shades.value().clamp(0., 1.)
     }
 
-    /// The eyes' color, from their own.
     pub fn eyes(&self, own: Hsla) -> Hsla {
         let flicker = FLICKER
             .map(|speed| (self.clock * speed).sin() as f32)
@@ -140,8 +123,6 @@ impl Wardrobe {
         own.blend(light.opacity(self.lit.value().clamp(0., 1.)))
     }
 
-    /// What makes sunglasses of two lenses, their radius given on each axis: a bridge, and the light
-    /// on them.
     pub fn over(&self, [left, right]: [[f32; 2]; 2], [radius, half_height]: [f32; 2]) -> Vec<Part> {
         if self.shades_shown() < GONE {
             return Vec::new();
@@ -175,7 +156,6 @@ impl Wardrobe {
 }
 
 impl Rig {
-    /// Puts `outfit` on a compact body that shows what it looks like, whatever it does.
     pub fn model(&mut self, outfit: Option<Outfit>) {
         let rest = match outfit {
             Some(Outfit::Pumpkin) => EyeShape::Triangle,
@@ -187,8 +167,6 @@ impl Rig {
 }
 
 impl Companion {
-    /// Puts on what was chosen, or what the day calls for. A pumpkin's eyes stay. Sunglasses come off
-    /// to open, and for its eyes to show how it feels.
     pub(super) fn dress(&mut self, now: f64) {
         if now - self.calendar_seen_at > CHECK_EVERY {
             self.calendar_seen_at = now;

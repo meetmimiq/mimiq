@@ -1,5 +1,3 @@
-//! What each poster is about: its color, the settings on it, and the word each option is told by.
-
 use gpui::{Context, Hsla};
 use state::{Form, Presence, Settings, Style, Wear};
 
@@ -7,11 +5,9 @@ use crate::companion::mimic::{
     BLUE, CYAN, GREEN, LIGHT_BLUE, LIME, PINK, PURPLE, RED, YELLOW, color,
 };
 
-/// The value of an option, what it is called, and its word.
 type Choice<T> = (T, &'static str, &'static str);
 
 const STYLES: [Choice<Style>; 2] = [(Style::Flat, "2D", "2D"), (Style::Solid, "3D", "3D")];
-/// In the order of `Form::ALL`.
 const SHAPES: [Choice<Form>; 4] = [
     (Form::Block, "Block", "Block"),
     (Form::Jelly, "Jelly", "Jelly"),
@@ -46,12 +42,10 @@ const HISTORY_PERIODS: [Choice<Option<u32>>; 5] = [
     (None, "Forever", "Ever"),
 ];
 
-/// The days clips are kept for with the option `i` of `Setting::Memory`.
 pub fn history_period(i: usize) -> Option<u32> {
     HISTORY_PERIODS[i].0
 }
 
-/// The first poster's.
 const HIGHEST_NOTE: i32 = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -108,22 +102,18 @@ impl Poster {
         })
     }
 
-    /// Its place in the list.
     pub fn index(self) -> usize {
         self as usize
     }
 
-    /// Each has its note on the scale, lower down the list.
     pub fn note(self) -> i32 {
         HIGHEST_NOTE - self.index() as i32
     }
 
-    /// Only where Mimiq goes through it.
     pub fn has_floor(self) -> bool {
         matches!(self, Self::Presence | Self::Startup)
     }
 
-    /// The one it is about, for those with a single one that is picked among a few options.
     pub fn setting(self) -> Option<Setting> {
         match self {
             Self::Style => Some(Setting::Style),
@@ -136,7 +126,6 @@ impl Poster {
     }
 }
 
-/// What is picked among a few options.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Setting {
     Style,

@@ -1,7 +1,3 @@
-//! The year in review as one picture to share, drawn as an SVG in the show's own look: the panel's
-//! black, the color copied the most as its accent. It is meant to be shown around: nothing of
-//! what was copied is on it, but the colors.
-
 use std::fmt::Write;
 
 use gpui::{Hsla, Rgba};
@@ -22,11 +18,9 @@ const LABEL_SIZE: f32 = 40.;
 const LABEL_Y: f32 = 290.;
 const FIGURE_SIZE: f32 = 200.;
 const FIGURE_Y: f32 = 470.;
-/// About as wide as a figure's glyphs are, set tight, for its size.
 const FIGURE_GLYPH: f32 = 0.56;
 const NOTE_SIZE: f32 = 36.;
 const NOTE_Y: f32 = 540.;
-// A pile of dots for each month, the busiest one lit.
 const PILE: usize = 10;
 const DOT_RADIUS: f32 = 8.;
 const DOT_PITCH: f32 = 21.;
@@ -34,7 +28,6 @@ const DOTS_BASE: f32 = 784.;
 const MONTH_Y: f32 = 840.;
 const MONTH_SIZE: f32 = 28.;
 const DIM: [f32; 2] = [0.28, 0.45];
-// Tiles, two by two.
 const TILES_TOP: f32 = 894.;
 const TILE_GAP: f32 = 24.;
 const TILE_HEIGHT: f32 = 170.;
@@ -47,13 +40,10 @@ const SHARES_HEIGHT: f32 = 10.;
 const SHARES_GAP: f32 = 4.;
 const SHARES_FADE: f32 = 0.15;
 const HOURS_HEIGHT: f32 = 22.;
-/// The other colors, small on the label's line, right of it.
 const SWATCH_RADIUS: f32 = 13.;
 const SWATCH_GAP: f32 = 8.;
 const SWATCHES_Y: f32 = 45.;
-/// Longer, a value would run out of its tile.
 const VALUE_CHARS: usize = 13;
-/// What shows on the color copied the most: the panel's black or its text.
 const INK_MUTED: f32 = 0.6;
 
 pub fn svg(wrapped: &Wrapped, colors: &ui::Colors) -> String {
@@ -151,7 +141,6 @@ pub fn svg(wrapped: &Wrapped, colors: &ui::Colors) -> String {
     for (i, tile) in tiles.into_iter().enumerate() {
         let x = MARGIN + (i % 2) as f32 * (width + TILE_GAP);
         let y = TILES_TOP + (i / 2) as f32 * (TILE_HEIGHT + TILE_GAP);
-        // Alone on its row, a tile takes it whole.
         let width = if i == count - 1 && i % 2 == 0 {
             room
         } else {
@@ -177,7 +166,6 @@ struct Ink<'a> {
 }
 
 enum Tile {
-    /// A label, a value, and a bar split into shares, the first one lit.
     Shares(&'static str, String, Vec<usize>),
     Rush(usize),
     Color(Hsla),
@@ -303,7 +291,6 @@ impl Tile {
     }
 }
 
-/// The compact companion, smiling, its top left corner at `at`.
 fn companion([left, top]: [f32; 2], body: &str, eye: &str) -> String {
     let unit = COMPANION / DESIGN;
     let mut svg = format!(

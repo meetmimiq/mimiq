@@ -1,26 +1,17 @@
-//! Moving the companion around the screen: held and dragged, its window follows the cursor.
-//! Where the panel would not fit on the screen, the window moves to make room while it opens,
-//! and back once it has closed. Where it was left is where it is at the next launch.
-
 use gpui::{Bounds, Context, Pixels, Point, point, px};
 use sound::{Sound, play};
 use state::{Place, Settings};
 
 use super::{Companion, LANDING_EYE_SQUASH, LANDING_SQUASH, Mode, lerp, motion};
 
-/// How far the cursor moves, held, before a press becomes a drag.
 const DRAG_THRESHOLD: f32 = 4.;
-/// Kept between the companion, or its panel, and the edges of the work area.
 const SCREEN_MARGIN: f32 = 8.;
-// Carried, it stretches a little, eyes wide, and leans against the way it goes.
 const CARRIED_SCALE: [f32; 2] = [0.94, 1.08];
 const CARRIED_EYES: f32 = 1.1;
 const LEAN_PER_PIXEL: f32 = 0.8;
 const MAX_LEAN: f32 = 12.;
 
 impl Companion {
-    /// Follows the held cursor once it has moved far enough, keeping the companion on the
-    /// work area of the display under the cursor.
     pub(super) fn drag(&mut self, cursor: Option<Point<Pixels>>, scale: f32, dt: f32) {
         let (Some(grab), Some(cursor)) = (self.grab, cursor) else {
             return;
@@ -49,7 +40,6 @@ impl Companion {
         self.rig.body.rotation.to_with(lean, motion::BODY);
     }
 
-    /// The least and most the companion can move on each axis and stay on the work area.
     pub(super) fn reach(&self, work: Bounds<Pixels>) -> [[f32; 2]; 2] {
         let [right, bottom] = self.anchor();
         let size = self.rig.geometry.companion;
@@ -65,7 +55,6 @@ impl Companion {
         ]
     }
 
-    /// The work area of the display the companion is on.
     pub(super) fn work_area_here(&self, scale: f32) -> Option<Bounds<Pixels>> {
         self.overlay.work_area(self.middle(), scale)
     }
@@ -76,7 +65,6 @@ impl Companion {
         point(x, y)
     }
 
-    /// Puts it where it was left on the display its window is on, as [`Place::at`] says.
     pub(super) fn go_to(&self, at: [f32; 2]) {
         let Some(work) = self.work_area_here(self.scale) else {
             return;
@@ -86,7 +74,6 @@ impl Companion {
         self.overlay.move_by(delta, self.scale);
     }
 
-    /// Saves where it was moved to, once it stays there.
     pub(super) fn save_place(&mut self, scale: f32, cx: &mut Context<Self>) {
         let settled = self.mode == Mode::Idle
             && !self.dragging
@@ -117,7 +104,6 @@ impl Companion {
         self.carry();
     }
 
-    /// Pressed while it flies: it is held from there.
     pub(super) fn catch(&mut self) {
         self.timeline.interrupt();
         self.neutral();
@@ -138,7 +124,6 @@ impl Companion {
         rig.eye_scale.to_with(CARRIED_EYES, motion::POP);
     }
 
-    /// Sets it down where it was carried, with a little squash.
     pub(super) fn put_down(&mut self) {
         self.dragging = false;
         self.neutral();
@@ -151,9 +136,6 @@ impl Companion {
         }
     }
 
-    /// Moves the window so what is about to open fits on the work area, `needs` wide and tall from
-    /// the companion's bottom-right corner. The companion stays put on the screen, then slides as
-    /// it grows.
     pub(super) fn make_room(&mut self, needs: [f32; 2], scale: f32) {
         let [right, bottom] = self.anchor();
         let Some(work) = self.work_area_here(scale) else {
@@ -169,7 +151,6 @@ impl Companion {
             room(right, needs[0], work.left(), work.right()),
             room(bottom, needs[1], work.top(), work.bottom()),
         ];
-        // The window takes the companion's place, plus the room: the shift then goes to zero.
         let moved = self
             .overlay
             .move_by(point(px(shift[0] + room[0]), px(shift[1] + room[1])), scale);
@@ -179,12 +160,10 @@ impl Companion {
         }
     }
 
-    /// Where the companion goes back to while the panel closes, in the window.
     pub(super) fn home_shift(&self) -> [f32; 2] {
         self.moved_for_room.map(|moved| -moved)
     }
 
-    /// Once the companion is back home, the window follows.
     pub(super) fn settle_room(&mut self, scale: f32) {
         let home = self.home_shift();
         let back = self.mode == Mode::Idle
@@ -200,7 +179,6 @@ impl Companion {
         }
     }
 
-    /// The companion lives where it is now, even on its way home: the window takes its place.
     fn stay_here(&mut self, scale: f32) {
         let shift = [self.rig.shift[0].value(), self.rig.shift[1].value()];
         let moved = self
@@ -209,7 +187,6 @@ impl Companion {
         self.settle_window(moved);
     }
 
-    /// Puts the window back where the companion lives, from wherever the shift has got to.
     fn return_from_room(&mut self, scale: f32) {
         let home = self.home_shift();
         if home == [0., 0.] {
@@ -219,11 +196,10 @@ impl Companion {
         if moved == point(px(0.), px(0.)) {
             return;
         }
-        // Whole device pixels there and back: only float noise can be left of the room.
+        // Whole device pixels there and back: only float noise can be left.
         self.settle_window(moved);
     }
 
-    /// The window moved by `moved` to where the companion lives, with no room made any more.
     fn settle_window(&mut self, moved: Point<Pixels>) {
         self.follow_window(moved);
         self.moved_for_room = [0., 0.];
@@ -232,8 +208,6 @@ impl Companion {
         }
     }
 
-    /// Keeps the companion still on the screen, held where it was, while its window moves by
-    /// `moved`.
     fn follow_window(&mut self, moved: Point<Pixels>) {
         self.grab = self.grab.map(|grab| grab - moved);
         self.cursor = self.cursor.map(|cursor| cursor - moved);
@@ -251,7 +225,6 @@ impl Companion {
     }
 }
 
-/// How far along an axis it is, from 0 to 1, knowing the least and most it can move on it.
 fn share([least, most]: [f32; 2]) -> f32 {
     (-least / (most - least)).clamp(0., 1.)
 }
@@ -260,7 +233,6 @@ fn share([least, most]: [f32; 2]) -> f32 {
 mod tests {
     use super::*;
 
-    /// How far it can move from `at`, on an axis from `low` to `high`.
     fn reach(at: f32, [low, high]: [f32; 2]) -> [f32; 2] {
         [low - at, high - at]
     }

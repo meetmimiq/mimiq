@@ -1,6 +1,3 @@
-//! A clip dragged out of the panel goes on to the other apps: once the cursor leaves the panel,
-//! the system's drag and drop takes over, and the clip drops as its text, files or image.
-
 use gpui::{App, Context, Window};
 use state::{Clip, ClipId};
 
@@ -13,7 +10,6 @@ impl Companion {
         shown.find(|clip| clip.id == id).cloned()
     }
 
-    /// Hands a clip dragged past the panel's edge over to the system's drag and drop.
     pub(super) fn drag_out_if_left(
         &mut self,
         over_panel: bool,
@@ -36,7 +32,6 @@ impl Companion {
         self.sorting = None;
         let companion = window.window_handle();
         cx.spawn_in(window, async move |this, cx| {
-            // The panel's bubble stays until this one can take over.
             let follower = match follower {
                 Some(follower) => Some(follower),
                 None => Follower::open(companion, cx).await,
@@ -54,7 +49,7 @@ impl Companion {
                 })
                 .ok()
                 .flatten();
-            // Out of any update: the system runs the drag in a loop of its own until the drop.
+            // Out of any update: the system runs the drag in a loop of its own.
             let dropped = what
                 .as_ref()
                 .is_some_and(|what| platform::drag_out(what, preview));
@@ -79,7 +74,6 @@ impl Companion {
         .detach();
     }
 
-    /// Dropped in another app: the panel closes and the companion hops, as for a paste.
     fn dropped_out(&mut self) {
         if self.mode == Mode::Open {
             self.close_then(|timeline| Self::hop(timeline, "Dropped"));

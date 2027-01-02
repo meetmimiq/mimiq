@@ -1,6 +1,3 @@
-//! Steps of an action that run later, on the companion's own clock. A new action interrupts
-//! the steps of the previous one; blinks and other ambient steps are never interrupted.
-
 use super::eye_shapes::EyeShape;
 use super::motion;
 use super::rig::Rig;
@@ -13,7 +10,6 @@ type Ready = Box<dyn Fn(&Rig) -> bool>;
 
 struct Cue {
     at: f64,
-    /// Runs once `ready` holds, or at this time anyway.
     deadline: f64,
     ready: Option<Ready>,
     part_of_action: bool,
@@ -22,34 +18,28 @@ struct Cue {
 
 #[derive(Default)]
 pub struct Timeline {
-    /// In `f64`: after a day, a frame's time is too small to add to an `f32`, and the clock stops.
+    /// After a day, a frame's time is too small to add to an `f32`: the clock would stop.
     now: f64,
     cues: Vec<Cue>,
 }
 
 impl Timeline {
-    /// Seconds since the companion started.
     pub fn now(&self) -> f64 {
         self.now
     }
 
-    /// Whether an action still has steps to run.
     pub fn busy(&self) -> bool {
         self.cues.iter().any(|cue| cue.part_of_action)
     }
 
-    /// Drops the steps left of the current action.
     pub fn interrupt(&mut self) {
         self.cues.retain(|cue| !cue.part_of_action);
     }
 
-    /// A step of the current action, `ms` from now.
     pub fn cue(&mut self, ms: f32, run: impl FnOnce(&mut Rig) + 'static) {
         self.push(ms, ms, None, true, Box::new(|rig, _| run(rig)));
     }
 
-    /// A step of the current action, as soon as `ready` holds, and after `max_ms` anyway. It
-    /// can cue the next steps, timed from when it runs.
     pub fn when(
         &mut self,
         max_ms: f32,
@@ -59,14 +49,12 @@ impl Timeline {
         self.push(0., max_ms, Some(Box::new(ready)), true, Box::new(run));
     }
 
-    /// An ambient step, `ms` from now, that no action interrupts.
     pub fn after(&mut self, ms: f32, run: impl FnOnce(&mut Rig) + 'static) {
         self.push(ms, ms, None, false, Box::new(|rig, _| run(rig)));
     }
 
     pub fn blink(&mut self, eye: usize, delay: f32) {
         self.after(delay, move |rig| {
-            // Behind sunglasses, nobody sees it.
             if !rig.eyes[eye].rests_as(EyeShape::Lens) {
                 rig.eyes[eye].blink.to_with(BLINK_SHUT, motion::BLINK);
             }

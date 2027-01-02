@@ -1,6 +1,4 @@
-//! The eye shapes, each sampled once into a contour of the same number of points, clockwise
-//! on screen from the top centre, so a weighted average of contours morphs between shapes.
-//! Unit space: a circle has radius 1.
+//! Every contour has as many points, clockwise from the top centre, for them to morph.
 
 use std::f32::consts::{PI, TAU};
 use std::sync::LazyLock;
@@ -12,34 +10,22 @@ pub type Contour = [[f32; 2]; POINTS];
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EyeShape {
     Circle,
-    /// Happy ^.
     Arch,
-    /// Closed ‿.
     Closed,
-    /// Only ever one, when both eyes merge into it.
     Star,
-    /// Half closed.
     Sleepy,
-    /// `<`, the left eye's when code is copied.
     AngleLeft,
-    /// `>`, the right eye's when code is copied.
     AngleRight,
-    /// A rounded square, framing a copied image.
     Square,
     Heart,
-    /// Carved in a pumpkin.
     Triangle,
-    /// A lens of sunglasses.
     Lens,
-    /// The left end of a link, open towards the right one.
     LinkLeft,
     LinkRight,
-    /// The left lobe of a ∞, which the right eye's completes.
     LoopLeft,
     LoopRight,
     Question,
     Exclamation,
-    /// A ×.
     Cross,
 }
 
@@ -78,7 +64,6 @@ impl EyeShape {
         Self::Cross,
     ];
 
-    /// Has a hole or a dot apart: no other shape morphs into it nicely.
     pub fn is_sign(self) -> bool {
         matches!(
             self,
@@ -90,7 +75,6 @@ impl EyeShape {
         &CONTOURS[self as usize]
     }
 
-    /// Some outlines reach past the unit circle: brought back to an eye's size.
     fn size(self) -> f32 {
         match self {
             Self::Circle
@@ -148,8 +132,6 @@ fn ring(count: usize, point: impl Fn(f32) -> [f32; 2]) -> Vec<[f32; 2]> {
         .collect()
 }
 
-/// A thick arc with round ends, between radii `outer` and `inner`, opening by `open` radians
-/// below the horizontal.
 fn band(open: f32, outer: f32, inner: f32, shift: f32, flip: bool) -> Vec<[f32; 2]> {
     let mid = (outer + inner) / 2.;
     let half = (outer - inner) / 2.;
@@ -185,7 +167,6 @@ fn band(open: f32, outer: f32, inner: f32, shift: f32, flip: bool) -> Vec<[f32; 
         .collect()
 }
 
-/// Five plump branches with round tips and soft notches.
 fn star() -> Vec<[f32; 2]> {
     let vertices: Vec<[f32; 2]> = (0..10)
         .map(|i| {
@@ -197,7 +178,6 @@ fn star() -> Vec<[f32; 2]> {
     rounded(&vertices, |i| if i % 2 == 1 { 0.2 } else { 0.42 })
 }
 
-/// A polygon whose corners are rounded off, each `rounding(i)` along its two sides.
 fn rounded(vertices: &[[f32; 2]], rounding: impl Fn(usize) -> f32) -> Vec<[f32; 2]> {
     let count = vertices.len();
     let mut points = Vec::new();
@@ -226,7 +206,6 @@ fn rounded(vertices: &[[f32; 2]], rounding: impl Fn(usize) -> f32) -> Vec<[f32; 
     points
 }
 
-/// A thick `<` with a round point and round ends.
 fn angle() -> Vec<[f32; 2]> {
     const ARM: [f32; 2] = [0.42, 0.72];
     const HALF_WIDTH: f32 = 0.24;
@@ -236,7 +215,6 @@ fn angle() -> Vec<[f32; 2]> {
         ends.iter()
             .any(|&end| distance_to_segment(p, point, end) <= HALF_WIDTH)
     };
-    // Star-shaped around its point: each ray leaves it once.
     ring(1440, |t| {
         let direction = [t.cos(), t.sin()];
         let along = |r: f32| [point[0] + r * direction[0], point[1] + r * direction[1]];
@@ -259,13 +237,11 @@ fn distance_to_segment(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
 }
 
-/// A coordinate of a superellipse's point, from the unit circle's.
 fn squircle(v: f32) -> f32 {
     const ROUNDNESS: f32 = 0.4;
     v.signum() * v.abs().powf(ROUNDNESS)
 }
 
-/// Straight on top, round below.
 fn lens(t: f32) -> [f32; 2] {
     let (sin, cos) = t.sin_cos();
     let y = if sin < 0. {
@@ -278,8 +254,6 @@ fn lens(t: f32) -> [f32; 2] {
 
 pub const LINK_HALF_WIDTH: f32 = 0.21;
 
-/// A link's right end: half a turn between two short legs. The left one is the same half a turn
-/// round.
 fn half_link() -> Vec<[f32; 2]> {
     const CENTRE: f32 = -0.2;
     const RADIUS: f32 = 0.67;
@@ -296,11 +270,9 @@ fn half_link() -> Vec<[f32; 2]> {
     stroke(&line, LINK_HALF_WIDTH)
 }
 
-/// The outline of a line drawn `half_width` thick on each side, with round ends.
 pub fn stroke(line: &[[f32; 2]], half_width: f32) -> Vec<[f32; 2]> {
     const END_STEPS: usize = 16;
     let last = line.len() - 1;
-    // Square to the line at each point, on its left.
     let left: Vec<[f32; 2]> = (0..=last)
         .map(|i| {
             let (from, to) = (line[i.saturating_sub(1)], line[(i + 1).min(last)]);
@@ -310,7 +282,6 @@ pub fn stroke(line: &[[f32; 2]], half_width: f32) -> Vec<[f32; 2]> {
         })
         .collect();
     let side = |i: usize, side: f32| [0, 1].map(|axis| line[i][axis] + side * left[i][axis]);
-    // Half a turn round an end, from one side of the line to the other.
     let end = |i: usize, side: f32| {
         let ([x, y], [dx, dy]) = (line[i], left[i].map(|d| d * side));
         (1..END_STEPS).map(move |step| {
@@ -326,12 +297,10 @@ pub fn stroke(line: &[[f32; 2]], half_width: f32) -> Vec<[f32; 2]> {
         .collect()
 }
 
-/// The right lobe of a ∞, whose middle is at -1. Its hole opens on that side by a slit of no width.
 fn half_loop() -> Vec<[f32; 2]> {
     const HALF_WIDTH: f32 = 0.22;
     const REACH: [f32; 2] = [1.78, 2.1];
     const STEPS: usize = 160;
-    // A lemniscate, from its middle, over the top and back.
     let line = |t: f32| {
         let (sin, cos) = t.sin_cos();
         let near = cos / (1. + sin * sin);
@@ -354,7 +323,6 @@ fn half_loop() -> Vec<[f32; 2]> {
         .filter(|([_, y], t)| y * t > 0.)
         .map(|(p, _)| p)
         .collect();
-    // Right against the other lobe, and shut.
     for (line, axis) in [(&mut outside, 0), (&mut hole, 1)] {
         let last = line.len() - 1;
         line[0][axis] = 0.;
@@ -371,7 +339,6 @@ fn half_loop() -> Vec<[f32; 2]> {
         .collect()
 }
 
-/// `count` of the points, evenly picked, both ends among them.
 fn thin(points: &[[f32; 2]], count: usize) -> impl Iterator<Item = [f32; 2]> {
     (0..count).map(move |i| points[i * (points.len() - 1) / (count - 1)])
 }
@@ -386,7 +353,6 @@ fn question() -> Vec<[f32; 2]> {
     const TAIL_Y: f32 = 0.24;
     let on_hook = |t: f32| [RADIUS * t.cos(), CENTRE_Y + RADIUS * t.sin()];
     let hook = (0..STEPS).map(|i| on_hook(FROM + (TO - FROM) * i as f32 / STEPS as f32));
-    // It leaves the hook straight on, and ends straight down.
     let [x, y] = on_hook(TO);
     let bend_y = y + x / TO.tan();
     let tail = (0..=TAIL_STEPS).map(|i| {
@@ -398,7 +364,6 @@ fn question() -> Vec<[f32; 2]> {
     dotted(stroke(&line, 0.2), [0., 0.74], 0.21)
 }
 
-/// An outline with a dot under it, joined to it by a line of no width.
 fn dotted(mut outline: Vec<[f32; 2]>, [x, y]: [f32; 2], radius: f32) -> Vec<[f32; 2]> {
     const DOT_STEPS: usize = 36;
     let lowest = (0..outline.len())
@@ -431,7 +396,6 @@ fn cross() -> Vec<[f32; 2]> {
     rounded(&vertices, |i| if i % 3 == 2 { 0.04 } else { 0.17 })
 }
 
-/// Two round lobes tapering to a round tip, with a soft notch.
 fn heart() -> Vec<[f32; 2]> {
     const LOBE: [f32; 2] = [0.48, -0.3];
     const LOBE_RADIUS: f32 = 0.49;
@@ -439,7 +403,6 @@ fn heart() -> Vec<[f32; 2]> {
     const TIP_RADIUS: f32 = 0.32;
     const NOTCH_RADIUS: f32 = 0.05;
     let [x, y] = LOBE;
-    // Where the right side's straight edge touches both the lobe and the tip.
     let taper = ((LOBE_RADIUS - TIP_RADIUS) / x.hypot(TIP_Y - y)).acos();
     let edge = (TIP_Y - y).atan2(-x) - taper;
     let notch_y = y - ((LOBE_RADIUS + NOTCH_RADIUS).powi(2) - x * x).sqrt();
@@ -460,10 +423,7 @@ fn heart() -> Vec<[f32; 2]> {
     .collect()
 }
 
-/// Resamples a closed outline by arc length into `POINTS` points, clockwise on screen (y down),
-/// from its top centre.
 fn resample(mut points: Vec<[f32; 2]>) -> Contour {
-    // Already sampled, to keep its corners.
     if let Ok(contour) = points.as_slice().try_into() {
         return contour;
     }
@@ -529,7 +489,6 @@ mod tests {
             let contour = shape.contour();
             assert!(contour.iter().flatten().all(|v| v.is_finite()), "{shape:?}");
             assert!(signed_area(contour) > 0., "{shape:?} is not clockwise");
-            // Signs don't morph.
             let on_centre = shape.is_sign() || contour[0][0].abs() < 0.2;
             assert!(on_centre, "{shape:?} starts off centre");
         }

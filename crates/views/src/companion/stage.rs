@@ -1,5 +1,3 @@
-//! The companion in the app's own windows, larger than life: it acts out what is chosen there.
-
 use std::f32::consts::TAU;
 
 use gpui::{App, Div, Hsla, Pixels, Point, SpringConfig, canvas, div, prelude::*, px};
@@ -19,51 +17,38 @@ use super::rig::{DESIGN, Geometry, Rig};
 use super::timeline::{BLINK_HOLD_MS, BLINK_SHUT, Timeline};
 use super::{BREATH_PERIOD, FOLLOW_FOR, SLEEP_BREATH_PERIOD, link, motion};
 
-/// Its side in the settings window.
 pub const SIDE: f32 = 178.;
 const GAZE_RANGE: f32 = 340.;
-/// Its halo is the poster's color, a little lighter. This much of it is left in the dark.
 const HALO: f32 = 0.46;
 const HALO_LIGHTER: f32 = 0.25;
 const HALO_LEFT: f32 = 0.4;
 const LIGHT_OUT: SpringConfig = motion::spring(1000., 64.);
 const LIGHT_ON: SpringConfig = motion::spring(230., 20.);
-/// It looks where a word comes from, then at the word, then where it wants.
 const LOOKS_FOR: f32 = 0.9;
 const LOOKS_AT: f32 = -0.7;
 const LOOKS_AT_IT_AT: f32 = 150.;
 const SEEN_AT: f32 = 480.;
 const WIDE_EYES: f32 = 1.16;
-// It follows how full a button under it is.
 const FILL_ENDS: [f32; 2] = [-0.7, 0.7];
 const FILL_BELOW: f32 = 0.95;
-// How far the eyes move away from each other, in the 200-unit design: wide, for them not to
-// touch, and as the two halves of a ∞, for them to overlap a little.
 const WIDE_APART: f32 = 5.;
 const LOOPS_APART: f32 = -6.7;
 
-// A hop, in pixels per second, and the stretch that goes with it.
 const HOP: f32 = -900.;
 const SMALL_HOP: f32 = -520.;
 const HOP_STRETCH: f32 = 3.;
-/// Pressed or told something, it squashes.
 const SQUASH: [f32; 2] = [1.8, -2.6];
 
-// Dozing off, to show what it looks like.
 const DROWSY_AT: f32 = 700.;
 const ASLEEP_AT: f32 = 1500.;
 const AWAKE_AT: f32 = 5200.;
 const LEFT_EYE_AFTER: f32 = 80.;
 const SLEEP_LOOK: [f32; 2] = [0., 0.6];
 
-/// Singing, it bounces this often, in seconds.
 const BEAT: f32 = 0.62;
 
-/// How far it goes down to hide, in sides.
 const HIDDEN: f32 = 0.63;
-/// Out of sight, its light still there behind the floor.
 const GONE: f32 = 1.06;
-/// It comes out for a copy, smiles for a while, then goes back in for longer.
 const FIRST_COPY_AT: f32 = 750.;
 const NEXT_COPY_AT: f32 = 2600.;
 const SMILES_FOR: f32 = 1500.;
@@ -72,25 +57,18 @@ const GULP_FOR: f32 = 140.;
 const RELIEVED_AT: f32 = 1000.;
 const PROUD_FOR: f32 = 900.;
 
-/// What it sheds around it.
 #[derive(Clone, Copy)]
 pub struct Light {
     pub center: [f32; 2],
     pub color: Hsla,
-    /// From 0 in the dark to 1, and a little past it as it comes back.
     pub power: f32,
 }
 
-/// Where it stands, next to its place.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Spot {
-    /// How far its feet are.
     pub offset: [f32; 2],
-    /// How large it looks from there, 1 being its size.
     pub size: f32,
-    /// How much of the light reaches it, from 0 to 1.
     pub lit: f32,
-    /// Where it looks left alone, instead of around it.
     pub looks: Option<[f32; 2]>,
 }
 
@@ -108,7 +86,6 @@ pub struct Stage {
     timeline: Timeline,
     idle: Idle,
     breath: f32,
-    /// Its bottom-right corner when it stands still, at its place.
     anchor: [f32; 2],
     pub spot: Spot,
     outfit: Option<Outfit>,
@@ -116,16 +93,13 @@ pub struct Stage {
     cursor_moved_at: f64,
     color: Hsla,
     power: Spring,
-    /// How loud it sings, while it does.
     singing: Option<f32>,
     beat_in: f32,
     on_beat: bool,
-    /// Under the floor, or coming out of it.
     under: bool,
 }
 
 impl Stage {
-    /// `side` large, its feet are at `feet`.
     pub fn new(
         side: f32,
         feet: [f32; 2],
@@ -225,20 +199,18 @@ impl Stage {
         }
     }
 
-    /// Shuts its eyes, and its light goes out. It is back above the floor.
     pub fn shut(&mut self) {
         self.turn_off();
         self.rig.body.y.to_with(0., motion::BODY);
     }
 
-    /// Shuts its eyes, and its light goes out, wherever it is.
     pub fn turn_off(&mut self) {
         self.settle();
         self.power.to_with(0., LIGHT_OUT);
         self.close_eyes();
     }
 
-    /// Until `shine`. Its eyes stay shut: a blink or a sign on its way out would open them.
+    /// A blink or a sign on its way out would open its eyes.
     fn dark(&self) -> bool {
         self.power.target() == 0.
     }
@@ -251,14 +223,12 @@ impl Stage {
         }
     }
 
-    /// Its light comes back in another color. Whatever it does next opens its eyes.
     pub fn shine(&mut self, color: Hsla) {
         self.color = color;
         self.power.jump(0.);
         self.power.to_with(1., LIGHT_ON);
     }
 
-    /// Follows a word to its place, from below if `from` is 1, from above if it is -1.
     pub fn watch(&mut self, from: f32) {
         self.rig.look_override = Some([0., LOOKS_FOR * from]);
         self.timeline.cue(LOOKS_AT_IT_AT, |rig| {
@@ -267,13 +237,11 @@ impl Stage {
         self.timeline.cue(SEEN_AT, |rig| rig.look_override = None);
     }
 
-    /// Looks at the end of what fills the button under it, from 0 to 1.
     pub fn look_at_fill(&mut self, fill: f32) {
         let [left, right] = FILL_ENDS;
         self.rig.look_override = Some([left + (right - left) * fill, FILL_BELOW]);
     }
 
-    /// It comes from the middle of its body, when it is at its place.
     pub fn light(&self) -> Light {
         let [right, bottom] = self.anchor;
         let side = self.rig.geometry.companion;
@@ -285,7 +253,6 @@ impl Stage {
         }
     }
 
-    /// Back to itself, whatever it was doing.
     fn settle(&mut self) {
         self.timeline.interrupt();
         self.singing = None;
@@ -313,7 +280,6 @@ impl Stage {
         self.rig.body.scale_y.kick(y);
     }
 
-    /// Clicked.
     pub fn poke(&mut self) {
         self.rig.wardrobe.christmas.cheer();
         self.hop(HOP);
@@ -338,7 +304,6 @@ impl Stage {
         self.rig.wardrobe.christmas.cheer();
     }
 
-    /// Shows how it falls asleep, then wakes. If it never does, its eyes are wide open.
     pub fn doze(&mut self, sleeps: bool) {
         self.settle();
         if !sleeps {
@@ -369,7 +334,6 @@ impl Stage {
         timeline.cue(AWAKE_AT + LEFT_EYE_AFTER, |rig| rig.eyes[0].pop_open());
     }
 
-    /// Sings at `level`, from 0 to 1, until something else happens. At 0, not a word.
     pub fn sing(&mut self, level: f32) {
         match self.singing {
             Some(was) => self.rig.body.scale_y.kick((level - was) * 12.),
@@ -384,12 +348,10 @@ impl Stage {
         show(&mut self.rig, &mut self.timeline, [shape; 2]);
     }
 
-    /// Whether it starts a note.
     pub fn on_beat(&self) -> bool {
         self.on_beat
     }
 
-    /// Its eyes widen while it waits for the shortcut's keys.
     pub fn listen(&mut self, listening: bool) {
         self.settle();
         if listening {
@@ -402,7 +364,6 @@ impl Stage {
         spread(&mut self.rig, WIDE_APART);
     }
 
-    /// Got what it was waiting for.
     pub fn rejoice(&mut self) {
         self.settle();
         self.hop(HOP);
@@ -414,7 +375,6 @@ impl Stage {
         );
     }
 
-    /// Goes down through the floor, out of sight but for the top of its head, or comes back.
     pub fn hide(&mut self, hidden: bool) {
         self.settle();
         let side = self.rig.geometry.companion;
@@ -427,7 +387,6 @@ impl Stage {
         }
     }
 
-    /// Stays, or goes out of sight, for good or until the next copy.
     pub fn attend(&mut self, presence: Presence) {
         self.hide(false);
         if presence == Presence::Always {
@@ -440,7 +399,6 @@ impl Stage {
         }
     }
 
-    /// Its eyes join into a ∞ when it remembers for ever.
     pub fn remember(&mut self, forever: bool) {
         self.settle();
         if forever {
@@ -450,7 +408,6 @@ impl Stage {
         }
     }
 
-    /// Asked to forget everything: "?!"
     pub fn doubt(&mut self) {
         self.settle();
         self.squash();
@@ -458,7 +415,6 @@ impl Stage {
         show(&mut self.rig, &mut self.timeline, signs);
     }
 
-    /// Swallows it all, and feels lighter.
     pub fn forget(&mut self) {
         self.settle();
         show(&mut self.rig, &mut self.timeline, [EyeShape::Cross; 2]);
@@ -476,7 +432,6 @@ impl Stage {
         );
     }
 
-    /// What lights its body up towards its edge.
     pub fn halo(&self) -> Hsla {
         let lit = HALO_LEFT + (1. - HALO_LEFT) * self.power.value().clamp(0., 1.);
         self.color
@@ -484,7 +439,6 @@ impl Stage {
             .opacity(HALO * lit)
     }
 
-    /// Cut by the floor as it goes through.
     pub fn body(&self, cx: &App) -> Div {
         let look = [0, 1].map(|axis| self.rig.look[axis].value());
         let pose = Pose::new(&self.rig, self.anchor, self.breath.sin());
@@ -517,7 +471,6 @@ impl Stage {
     }
 }
 
-/// For a copy, in `after` ms, then for the next ones.
 fn come_out(timeline: &mut Timeline, after: f32) {
     timeline.when(
         after,
@@ -535,7 +488,6 @@ fn come_out(timeline: &mut Timeline, after: f32) {
     );
 }
 
-/// Moves each eye `apart` from its place, away from the other.
 fn spread(rig: &mut Rig, apart: f32) {
     let apart = apart * rig.geometry.companion / DESIGN;
     let [left, right] = rig.geometry.eyes;
@@ -544,7 +496,6 @@ fn spread(rig: &mut Rig, apart: f32) {
     }
 }
 
-/// Turns the eyes into `shapes`. Signs don't morph: they come and go in a blink.
 fn show(rig: &mut Rig, timeline: &mut Timeline, shapes: [EyeShape; 2]) {
     let signs = shapes.iter().any(|shape| shape.is_sign());
     if !signs && !rig.eyes.iter().any(Eye::is_sign) {
@@ -705,7 +656,6 @@ mod tests {
                 let was = out;
                 out = if out { y < SIDE } else { y < 1. };
                 outings += usize::from(out && !was);
-                // Cut by the floor as soon as it goes through.
                 assert!(stage.under || y < 3.);
             }
             assert_eq!((outings, out), (copies, stays), "{presence:?}");

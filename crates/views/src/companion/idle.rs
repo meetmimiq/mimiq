@@ -1,6 +1,3 @@
-//! When the companion blinks and where it glances while nothing happens. Left alone, it now and then
-//! turns round to see what is behind it.
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const BLINK_EVERY: (f32, f32) = (2., 4.);
@@ -8,10 +5,8 @@ const DOUBLE_BLINK: f32 = 0.22;
 const SACCADE_EVERY: (f32, f32) = (1.1, 2.2);
 const SACCADE_AHEAD: f32 = 0.35;
 const SACCADE_REACH: [f32; 2] = [0.9, 0.6];
-/// Rare: it often falls asleep, or something happens, before.
 const BEHIND_AFTER: (f32, f32) = (6., 60.);
 const BEHIND_FOR: f64 = 1.4;
-/// In radians: its eyes are out of sight.
 const BEHIND: f32 = 2.6;
 
 pub struct Idle {
@@ -38,7 +33,6 @@ impl Idle {
         }
     }
 
-    /// When a blink is due, schedules the next one and says whether this one is double.
     pub fn blink(&mut self, now: f64) -> Option<bool> {
         if now < self.blink_at {
             return None;
@@ -47,7 +41,6 @@ impl Idle {
         Some(self.random() < DOUBLE_BLINK)
     }
 
-    /// Where to glance, from -1 to 1 on each axis.
     pub fn saccade(&mut self, now: f64) -> [f32; 2] {
         if now > self.saccade_at {
             self.saccade = if self.random() < SACCADE_AHEAD {
@@ -63,8 +56,6 @@ impl Idle {
         self.saccade
     }
 
-    /// How far round to turn, in radians: 0 but for the moments, once a while `alone`, when it looks
-    /// behind it.
     pub fn look_behind(&mut self, now: f64, alone: bool) -> f32 {
         if !alone || now > self.behind_at + BEHIND_FOR {
             self.behind_at = now + self.wait(BEHIND_AFTER);
@@ -77,12 +68,10 @@ impl Idle {
         }
     }
 
-    /// At least so many seconds, and up to so many more.
     fn wait(&mut self, (least, more): (f32, f32)) -> f64 {
         f64::from(least + self.random() * more)
     }
 
-    /// Xorshift, in [0, 1).
     fn random(&mut self) -> f32 {
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 7;
@@ -98,7 +87,6 @@ mod tests {
     const FRAME: f64 = 1. / 60.;
     const LEAST: f64 = BEHIND_AFTER.0 as f64;
 
-    /// When it starts looking behind it within `seconds`, alone only from `alone_from`.
     fn looks(seconds: f64, alone_from: f64) -> Vec<f64> {
         let mut idle = Idle::new();
         let mut at = Vec::new();

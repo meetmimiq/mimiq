@@ -1,7 +1,3 @@
-//! Out of the way: the companion slips behind the side of the screen and its window hides, while
-//! another app fills the screen, a game or a video, or whenever it is closed if it was asked to.
-//! There, it only comes out for a copy, or not even then.
-
 use std::time::Duration;
 
 use gpui::{Bounds, ContentMask, Context, Pixels, Window, point, px};
@@ -16,48 +12,34 @@ use super::timeline::Timeline;
 use super::{Companion, HEAVY_PITCH, Mode, lerp, motion};
 
 const CHECK_EVERY: f64 = 0.5;
-/// While it is hidden, nothing is drawn: a timer looks for the screen to clear, and at the app used.
 pub(super) const RETURN_CHECK: Duration = Duration::from_millis(500);
-/// Brief full screens, such as a window flashing by, are let be.
 const FULL_SCREEN_FOR: f64 = 1.;
-/// How far out it is taken for gone, from 0 to 1, and the panel for folded, in pixels.
 const GONE_FROM: f32 = 0.98;
 const FOLDED_WITHIN: f32 = 2.;
-/// It goes this much further than the side of the screen: its head may be turned, or tilted.
 const PAST_SIDE: f32 = 8.;
-// It looks at the side of the screen and backs off a little, then slips behind it.
 const BACKS_OFF: f32 = -0.045;
 const SLIPS_AT: f32 = 150.;
-/// Degrees, towards where it goes.
 const TILTS: [f32; 2] = [-4., 7.];
-// Coming back, it peeks out first, half of it.
 const PEEKS: f32 = 0.5;
 const PEEK_TILT: f32 = -6.;
 const PEEK_BLINKS_AT: f32 = 430.;
 const COMES_IN_AT: f32 = 640.;
 const LOOKS_AROUND_AT: f32 = 1150.;
-// Far from the sides, it swells a little and shrinks to nothing where it is.
 const SWELLS: f32 = -0.07;
 const SHRINKS_AT: f32 = 110.;
 const RETURN_BLINKS_AT: f32 = 260.;
-/// Out for a copy, it stays this long once it is done, in seconds: enough to catch it.
 const LINGERS_FOR: f64 = 0.8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Away {
     Here,
     Leaving,
-    /// Out of sight, its window hidden.
     Gone,
 }
 
-/// Where it goes out of sight.
 pub struct Hiding {
-    /// Behind the left side of the screen at -1, the right one at 1. Else, it shrinks where it is.
     side: Option<f32>,
-    /// How far that is, in pixels.
     by: f32,
-    /// From 0 (here) to 1 (out of sight).
     pub out: Spring,
 }
 
@@ -70,12 +52,10 @@ impl Hiding {
         }
     }
 
-    /// How far it is moved aside, in pixels.
     pub fn aside(&self) -> f32 {
         self.side.unwrap_or(0.) * self.by * self.out.value()
     }
 
-    /// What is left of its size.
     pub fn size(&self) -> f32 {
         match self.side {
             Some(_) => 1.,
@@ -83,7 +63,6 @@ impl Hiding {
         }
     }
 
-    /// Goes by the side of the `screen` its `body` is next to, both from left to right.
     fn choose(&mut self, body: [f32; 2], screen: [f32; 2], reach: f32) {
         let gaps = [body[0] - screen[0], screen[1] - body[1]];
         let (side, gap) = if gaps[0] < gaps[1] {
@@ -95,7 +74,6 @@ impl Hiding {
         self.by = gap + body[1] - body[0] + PAST_SIDE;
     }
 
-    /// How far out it is when it peeks, `width` wide.
     fn peek(&self, width: f32) -> f32 {
         1. - (PAST_SIDE + PEEKS * width) / self.by
     }
@@ -104,7 +82,6 @@ impl Hiding {
         self.out.target() >= 1. && self.out.value() > GONE_FROM
     }
 
-    /// Comes in as the panel opens: with it, or before it is large.
     pub fn come_in_open(&mut self) {
         let spring = match self.side {
             Some(_) => motion::PANEL,
@@ -119,7 +96,6 @@ impl Companion {
         self.away != Away::Here
     }
 
-    /// Leaves once another app has filled the screen a while, if it is not busy with you.
     pub(super) fn watch_full_screen(&mut self, now: f64) {
         if now - self.full_screen_checked_at < CHECK_EVERY {
             return;
@@ -152,7 +128,6 @@ impl Companion {
         slip_away(&mut self.rig, &mut self.timeline);
     }
 
-    /// From where it lives, even if it is on its way there.
     fn choose_way_out(&mut self) {
         let Some(work) = self.work_area_here(self.scale) else {
             return;
@@ -166,7 +141,7 @@ impl Companion {
         );
     }
 
-    /// Behind the side of the screen, there may be another one, where it must not show.
+    /// There may be another screen past this one, where it must not show.
     pub(super) fn cut_by_screen(&self, window: &Window) -> Option<ContentMask<Pixels>> {
         if self.rig.hiding.aside() == 0. {
             return None;
@@ -180,7 +155,6 @@ impl Companion {
         })
     }
 
-    /// Leaves once there is nothing left to see, if it is not to stay.
     pub(super) fn leave_when_done(&mut self, now: f64) {
         let done = self.presence != Presence::Always
             && self.free()
@@ -197,13 +171,10 @@ impl Companion {
         }
     }
 
-    /// Whether the panel closes right out of sight. The paste order needs the companion, to
-    /// tell what comes next and to be cancelled.
     pub(super) fn closes_out_of_sight(&self) -> bool {
         self.presence == Presence::Never && self.rig.pile.next().is_none()
     }
 
-    /// The panel goes out of sight as it shrinks.
     pub(super) fn leave_with_panel(&mut self, at: f32) {
         self.away = Away::Leaving;
         self.choose_way_out();
@@ -213,13 +184,11 @@ impl Companion {
         });
     }
 
-    /// At launch, when it is not to show.
     pub(super) fn start_hidden(&mut self) {
         self.away = Away::Leaving;
         self.rig.hiding.out.jump(1.);
     }
 
-    /// Something was copied while it is away. Whether it came out for it.
     pub(super) fn comes_out_for(&mut self, event: &ClipsEvent, cx: &mut Context<Self>) -> bool {
         if self.presence == Presence::Always || self.overlay.full_screen_app_in_front() {
             return false;
@@ -230,7 +199,6 @@ impl Companion {
                 self.come_out(cx);
                 return true;
             }
-            // Only heard.
             (_, ClipsEvent::Copied { clip, .. }) => {
                 let pitch = lerp(1., HEAVY_PITCH, mimic::weight(clip));
                 play_with(Sound::Copy, pitch, 1.);
@@ -240,7 +208,6 @@ impl Companion {
         false
     }
 
-    /// Hides the window once nothing of it is left to see.
     pub(super) fn settle_away(&mut self) {
         let rig = &self.rig;
         let folded = rig.body.width.value() < rig.geometry.companion + FOLDED_WITHIN;
@@ -250,7 +217,6 @@ impl Companion {
         }
     }
 
-    /// While hidden, comes back once no app fills the screen any more, if it is to stay.
     pub(super) fn return_if_clear(&mut self, cx: &mut Context<Self>) {
         if self.away != Away::Gone {
             return;
@@ -261,14 +227,12 @@ impl Companion {
         }
     }
 
-    /// The app a paste would go to.
     pub(super) fn note_app_in_front(&mut self) {
         if let Some(app) = self.overlay.foreground_app() {
             self.previous = Some(app);
         }
     }
 
-    /// Comes back to stay, and has a look first.
     fn come_back(&mut self, cx: &mut Context<Self>) {
         self.come_out(cx);
         let blinks_at = peek_in(&mut self.rig, &mut self.timeline);
@@ -297,7 +261,6 @@ impl Companion {
     }
 }
 
-/// Looks at the side of the screen and slips behind it, or shuts its eyes and shrinks.
 fn slip_away(rig: &mut Rig, timeline: &mut Timeline) {
     rig.bubble.hide();
     look_out(rig);
@@ -323,7 +286,6 @@ fn look_out(rig: &mut Rig) {
     }
 }
 
-/// Peeks out from behind the side of the screen, then comes in. Returns when it blinks.
 fn peek_in(rig: &mut Rig, timeline: &mut Timeline) -> f32 {
     let Some(side) = rig.hiding.side else {
         return RETURN_BLINKS_AT;
@@ -357,7 +319,6 @@ mod tests {
         }
     }
 
-    /// Standing with its right side at `right` on the screen.
     fn standing(right: f32) -> Rig {
         let geometry = Geometry::new(&ui::Theme::dark().metrics);
         let mut rig = Rig::compact(geometry, 0);
@@ -366,7 +327,6 @@ mod tests {
         rig
     }
 
-    /// Where its left and right sides are drawn.
     fn sides(rig: &Rig, right: f32) -> [f32; 2] {
         let bounds = Pose::new(rig, [right, 500.], 0.).shape().bounds;
         [bounds.left(), bounds.right()].map(f32::from)

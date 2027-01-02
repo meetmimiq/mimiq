@@ -1,7 +1,3 @@
-//! Files dragged in from another app, such as the desktop: dropped on the compact companion,
-//! they go into the Favorites; held over it a while, the panel opens for a collection's tab.
-//! They stay out of the history until they are copied.
-
 use std::f64::consts::TAU;
 
 use gpui::{Context, ExternalPaths, Window};
@@ -10,26 +6,19 @@ use state::{CollectionId, Tab};
 
 use super::{COPIED_BUBBLE, Companion, EyeShape, Mode, lerp, motion};
 
-/// Seconds files are held over the compact companion before the panel opens for them.
 const OPEN_FOR_FILES_AFTER: f64 = 0.6;
-// Files coming: it opens wide to take them, wider and wider until the panel opens, its eyes
-// parting and growing, quivering more and more.
 const CATCH_WIDE: [f32; 2] = [1.12, 0.93];
 const CATCH_EYES: f32 = 1.3;
 const CATCH_SPREAD: f32 = 3.;
-/// In degrees.
 const CATCH_QUIVER: f32 = 3.;
 const CATCH_QUIVER_HZ: f64 = 7.;
 const NOTICE_EYE_KICK: f32 = 5.;
 const NOTICE_STRETCH_KICK: [f32; 2] = [-1.5, 2.5];
-// Taken away: it looks down after them, let down.
 const LET_DOWN_LOOK: [f32; 2] = [0.4, 1.];
 const LET_DOWN_SQUASH_KICK: f32 = -2.;
 const LET_DOWN_FOR: f32 = 650.;
 
 impl Companion {
-    /// Opens the panel for files held over the companion, and closes it if they are taken
-    /// away, or once a press lands outside it after they are dropped in.
     pub(super) fn hold_files(&mut self, over: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !cx.has_active_drag() {
             self.carrying_files = false;
@@ -72,15 +61,12 @@ impl Companion {
         }
     }
 
-    /// Keeps the files dropped `on` a collection's tab, else in the collection shown, else in
-    /// the Favorites.
     pub(super) fn drop_files(
         &mut self,
         on: Option<CollectionId>,
         paths: &ExternalPaths,
         cx: &mut Context<Self>,
     ) {
-        // A clip dragged out to the other apps, and back.
         if self.dragging_out {
             return;
         }
@@ -103,7 +89,6 @@ impl Companion {
         }
     }
 
-    /// Files came over the compact companion: wide-eyed, it springs up.
     fn notice_files(&mut self) {
         self.react();
         play(Sound::Notice);
@@ -113,7 +98,6 @@ impl Companion {
         rig.body.scale_y.kick(NOTICE_STRETCH_KICK[1]);
     }
 
-    /// `held`, from 0 to 1, is how near the panel is to opening.
     fn reach_for_files(&mut self, held: f32, now: f64) {
         let eased = held * held * (3. - 2. * held);
         let rig = &mut self.rig;
@@ -135,14 +119,12 @@ impl Companion {
         }
     }
 
-    /// Files dropped on the compact companion went into the Favorites.
     fn favorite_files(&mut self) {
         play(Sound::Collect);
         self.favorite();
         self.rig.bubble.show("Added to Favorites", COPIED_BUBBLE);
     }
 
-    /// The files went away without being dropped.
     fn let_down(&mut self) {
         self.react();
         let rig = &mut self.rig;

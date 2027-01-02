@@ -1,5 +1,3 @@
-//! The open panel's content: header, clip rows and footer, each fading in on its own spring.
-
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -28,13 +26,10 @@ use super::unfold::Parting;
 use super::wrapped::{self, Show};
 use super::{Companion, TAB_BLUR, TAB_SLIDE};
 
-// Content sits inside the body's 1 px border.
 pub const BORDER: f32 = 1.;
 pub const HEADER_INSET: (f32, f32) = (16., 72.);
 pub const COG: f32 = 26.;
 pub const COG_ICON: f32 = 15.;
-// The search field, bare, in the header: centred on the eyes' height, its magnifier where a
-// title would start, and clear of the eyes.
 const SEARCH_TOP: f32 = 8.;
 const SEARCH_HEIGHT: f32 = 36.;
 const SEARCH_PADDING: f32 = 10.;
@@ -42,7 +37,6 @@ const SEARCH_LEFT: f32 = HEADER_INSET.0 - SEARCH_PADDING;
 const SEARCH_RIGHT: f32 = HEADER_INSET.1 - SEARCH_PADDING;
 const SEARCH_GAP: f32 = 8.;
 const SEARCH_ICON: f32 = 14.;
-// The app the list is narrowed to, as a pill in the search field.
 const SOURCE_PILL_HEIGHT: f32 = 22.;
 const SOURCE_PILL_PADDING: f32 = 8.;
 const SOURCE_PILL_GAP: f32 = 5.;
@@ -50,11 +44,8 @@ const SOURCE_PILL_MAX_WIDTH: f32 = 140.;
 const SOURCE_PILL_ICON: f32 = 12.;
 const CLEAR_ICON: f32 = 10.;
 const FUNNEL: f32 = 24.;
-/// The funnel's icon, and the cross clearing the search beside it.
 const SEARCH_BUTTON_ICON: f32 = 13.;
-/// As far from the search field's right end as from its top and bottom.
 const FUNNEL_INSET: f32 = (SEARCH_HEIGHT - FUNNEL) / 2.;
-/// Between the search field and the kinds' menu under it.
 const KINDS_MENU_GAP: f32 = 4.;
 const CHIPS_TOP: f32 = SEARCH_TOP + SEARCH_HEIGHT + 8.;
 const CHIP_HEIGHT: f32 = 26.;
@@ -63,128 +54,94 @@ const CHIP_PADDING: f32 = 11.;
 const CHIP_GAP: f32 = 6.;
 const CHIP_TEXT_SIZE: f32 = 11.5;
 const PLUS_ICON: f32 = 12.;
-// The dashed outline of the tabs a dragged clip can go to.
 const OUTLINE_WIDTH: f32 = 1.;
 const OUTLINE_DASH: f32 = 3.;
 const OUTLINE_GAP: f32 = 2.5;
-/// Room around the tabs for one to swell into, past the scroller's clip.
 const SWELL_ROOM: f32 = 4.;
-/// Room above the tabs for the "+1" to rise into.
 const PLUS_ONE_ROOM: f32 = 28.;
-/// Where the "+1" starts, from its tab's top: it rises from there.
 const PLUS_ONE_TOP: f32 = -8.;
 const PLUS_ONE_TEXT_SIZE: f32 = 12.;
 const NAMING_WIDTH: f32 = 120.;
-/// How much the + widens into the field for a new collection's name, narrowing the tabs.
 pub const NAMING_GROWTH: f32 = NAMING_WIDTH - CHIP_HEIGHT;
 pub const LIST_TOP: f32 = CHIPS_TOP + CHIP_HEIGHT + 6.;
 pub const LIST_INSET: f32 = 6.;
 pub const ROW_PITCH: f32 = 50.;
-/// The rows that fit between the header and the footer: each one has its own reveal, the
-/// rows further down share the last one.
 pub const ANIMATED_ROWS: usize = 8;
 pub const ROW_HEIGHT: f32 = 46.;
 pub const TILE: f32 = 30.;
 pub const TILE_RADIUS: f32 = 8.;
 const TILE_ICON: f32 = 14.;
 const FAVICON: f32 = 16.;
-/// The source app's icon, before its name under the clip.
 const APP_ICON: f32 = 12.;
 const DETAILS_GAP: f32 = 4.;
 const STAR_ICON: f32 = 12.;
-/// A favorite's star, on its tile's corner, past the tile by this much.
 const BADGE: f32 = 14.;
 const BADGE_ICON: f32 = 9.;
 const BADGE_OVERHANG: f32 = 4.;
-/// A clip's place in the paste order, worn where a favorite's star goes.
 const ORDER_TEXT_SIZE: f32 = 9.;
 const ORDER_PADDING: f32 = 3.;
 pub const ROW_PADDING: f32 = 8.;
 const ROW_GAP: f32 = 10.;
 const ROW_BUTTON: f32 = 26.;
 const ROW_BUTTON_ICON: f32 = 14.;
-/// The trash is as far from the row's end as from its top and bottom.
 const ROW_BUTTON_INSET: f32 = (ROW_HEIGHT - ROW_BUTTON) / 2.;
-/// How wide the text fades out before a hovered row's trash.
 const BUTTONS_FADE: f32 = 24.;
-/// How far right the trash comes in from.
 const TRASH_SLIDE: f32 = 6.;
-// Hover groups: the trash shows over its row, and turns red over itself.
 const CLIP_ROW: &str = "clip-row";
 const REMOVE_BUTTON: &str = "remove-clip";
-// The grid: cards side by side, as far apart as the rows.
 pub const GRID_COLUMNS: usize = 3;
 pub const CARD_HEIGHT: f32 = 104.;
 const CARD_GAP: f32 = ROW_PITCH - ROW_HEIGHT;
 pub const CARD_PITCH: f32 = CARD_HEIGHT + CARD_GAP;
 const CARD_PADDING: f32 = 5.;
-/// Between a card's preview and the line under it, which tells where it comes from.
 const CARD_INNER_GAP: f32 = 5.;
 const CARD_LINE_HEIGHT: f32 = 16.;
 const CARD_PREVIEW_HEIGHT: f32 =
     CARD_HEIGHT - 2. * CARD_PADDING - CARD_INNER_GAP - CARD_LINE_HEIGHT;
 const CARD_TEXT_PADDING: f32 = 7.;
-/// Enough of a clip's text to fill its card's preview.
 const CARD_TEXT_CHARS: usize = 400;
-/// The whole lines a card's preview has room for.
 const CARD_TEXT_LINES: usize = 3;
 const CARD_GLYPH: f32 = 20.;
 const CARD_GLYPH_GAP: f32 = 6.;
-/// The trash and a color's notation, inside the preview's corners.
 const CARD_CORNER_INSET: f32 = 4.;
 const CARD_BUTTON: f32 = 22.;
 const CARD_BUTTON_ICON: f32 = 12.;
 const CARD_LABEL_PADDING: f32 = 6.;
-/// How far in from each side a card taken out crumples.
 const CARD_LEAVE_INSET: f32 = 16.;
-/// Between the footer's buttons.
 const FOOTER_GAP: f32 = 2.;
 const VIEW_ICON: f32 = 14.;
 pub const ROW_TEXT_SIZE: f32 = 12.5;
 pub const SMALL_TEXT_SIZE: f32 = 11.;
 pub const FOOTER_HEIGHT: f32 = 40.;
 const EMPTY_INSET: f32 = 10.;
-// An empty list: an icon on a tile over a line of text, in the middle.
 const EMPTY_TILE: f32 = 44.;
 const EMPTY_TILE_RADIUS: f32 = 12.;
 const EMPTY_ICON: f32 = 20.;
 const EMPTY_GAP: f32 = 12.;
 const EMPTY_TEXT_WIDTH: f32 = 220.;
-/// The place a dragged clip leaves, and goes to, in its collection.
 const SORTED_OPACITY: f32 = 0.35;
-/// How far in from each side a clip taken out crumples.
 const LEAVE_INSET: f32 = 36.;
-/// Pixels per wheel line.
 const SCROLL_LINE: f32 = 20.;
 const SCROLLBAR_WIDTH: f32 = 3.;
 const SCROLLBAR_INSET: f32 = 2.;
 const THUMB_MIN: f32 = 24.;
-/// The scrollbar's clickable width, wider than what it draws.
 const SCROLLBAR_GRIP: f32 = 12.;
-/// How tall the list's edges fade where more clips lie beyond.
 const EDGE_FADE: f32 = 32.;
-/// How far the list's fades run past its edges, under its clip.
 const EDGE_BLEED: f32 = 1.;
-/// How wide the tabs' ends fade where more tabs lie beyond.
 const TABS_FADE: f32 = 24.;
-// Gradient angles, as in CSS.
 const TOWARDS_TOP: f32 = 0.;
 const TOWARDS_RIGHT: f32 = 90.;
 const TOWARDS_BOTTOM: f32 = 180.;
 const TOWARDS_LEFT: f32 = 270.;
 
-/// The clip list's width in a panel this wide.
 pub fn list_width(panel_width: f32) -> f32 {
     panel_width - 2. * BORDER - 2. * LIST_INSET
 }
 
-/// From a column of cards to the next, in a panel this wide.
 pub fn column_pitch(panel_width: f32) -> f32 {
     (list_width(panel_width) + CARD_GAP) / GRID_COLUMNS as f32
 }
 
-/// Where a clip's row or card at `[left, top]` in the list, scrolled, grows its details from in
-/// the panel's content, kept in the list's view.
 pub fn origin(view: ClipsView, [left, top]: [f32; 2], panel: [f32; 2]) -> Origin {
     let list_height = list_height(panel[1]);
     match view {
@@ -221,17 +178,14 @@ pub fn origin(view: ClipsView, [left, top]: [f32; 2], panel: [f32; 2]) -> Origin
     }
 }
 
-/// The clip list's visible height in a panel this tall.
 pub fn list_height(panel_height: f32) -> f32 {
     panel_height - 2. * BORDER - LIST_TOP - FOOTER_HEIGHT
 }
 
-/// How far a list `content` tall scrolls down in a panel this tall.
 pub fn max_scroll(panel_height: f32, content: f32) -> f32 {
     list_scroll(panel_height, content).max()
 }
 
-/// Where a list `content` tall scrolls in a panel this tall.
 pub fn list_scroll(panel_height: f32, content: f32) -> Scroll {
     Scroll {
         top: LIST_TOP,
@@ -245,28 +199,22 @@ pub fn list_scroll(panel_height: f32, content: f32) -> Scroll {
 pub enum Scrolled {
     List,
     Details,
-    /// The text in the details' preview box.
     Text,
 }
 
-/// Where a view scrolls: its top in the panel's content, how tall it shows, and how tall its
-/// content is.
 #[derive(Clone, Copy, Debug)]
 pub struct Scroll {
     pub top: f32,
     pub view: f32,
     pub content: f32,
-    /// How far its right edge is from the panel content's.
     pub right: f32,
 }
 
 impl Scroll {
-    /// How far it scrolls down.
     pub fn max(self) -> f32 {
         (self.content - self.view).max(0.)
     }
 
-    /// Where the scrollbar's thumb sits along the view, in pixels from its top: (top, length).
     pub fn thumb(self, scroll: f32) -> Option<(f32, f32)> {
         let max = self.max();
         if max <= 0. {
@@ -278,7 +226,6 @@ impl Scroll {
         Some((SCROLLBAR_INSET + at * (track - length), length))
     }
 
-    /// How many pixels of scroll one pixel of thumb travel is worth.
     pub fn per_thumb_pixel(self) -> f32 {
         match self.thumb(0.) {
             Some((_, length)) => self.max() / (self.view - 2. * SCROLLBAR_INSET - length),
@@ -291,7 +238,6 @@ fn opacity(reveal: &Reveal) -> f32 {
     reveal.opacity.value().clamp(0., 1.)
 }
 
-/// How long ago, in a few characters: "Just now", "5 min", "3 h", "Yesterday", "4 d".
 fn ago(copied_at: i64, now: i64) -> String {
     const MINUTE: i64 = 60_000;
     let minutes = (now - copied_at).max(0) / MINUTE;
@@ -304,7 +250,6 @@ fn ago(copied_at: i64, now: i64) -> String {
     }
 }
 
-/// The clip's first line with text in it, followed by "…" when other lines with text follow.
 pub fn title(content: &str) -> String {
     let mut lines = content
         .lines()
@@ -318,46 +263,33 @@ pub fn title(content: &str) -> String {
     }
 }
 
-/// A collection's name being typed, in place of its tab or after the tabs for a new one.
 #[derive(Clone, Copy)]
 pub struct Naming<'a> {
     pub input: &'a Entity<TextInput>,
     pub renaming: Option<CollectionId>,
 }
 
-/// What the panel shows, besides the rig's springs.
 pub struct Content<'a> {
     pub tab: Tab,
     pub collections: &'a [Collection],
     pub tabs_scroll: &'a ScrollHandle,
     pub naming: Option<Naming<'a>>,
-    /// The open menu, and the one closed still on its way out.
     pub menus: [Option<&'a Menu>; 2],
-    /// A clip's details, over the list.
     pub details: Option<&'a Details>,
-    /// The year in review, over it all.
     pub wrapped: Option<&'a Show>,
     pub clips: &'a [Clip],
     pub layout: &'a Layout,
-    /// The row the arrow keys are on, while they are in use.
     pub selected: Option<usize>,
-    /// The row being dragged to another place in its collection.
     pub sorted: Option<usize>,
-    /// The collection's tab held, or gliding into its place once dropped, counted after the
-    /// favorites'.
     pub lifted_tab: Option<usize>,
-    /// A collection's tab is being dragged to another place.
     pub arranging_tabs: bool,
     pub tab_slots: &'a Rc<TabSlots>,
     pub query: &'a str,
     pub excerpts: &'a Excerpts,
-    /// The app or the site the clips are narrowed to.
     pub source: Option<&'a str>,
     pub source_icon: Option<Arc<[u8]>>,
-    /// The kind the clips are narrowed to.
     pub kind: Option<Kind>,
     pub search: &'a Entity<TextInput>,
-    /// Unix time, in milliseconds.
     pub now: i64,
 }
 
@@ -397,8 +329,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
     let item_height = layout.item_height();
     let size = [width - 2. * BORDER, height - 2. * BORDER];
 
-    // The details unfold out of their clip's row, or where it was if it is no longer shown, and
-    // the rest of the list parts around them.
     let unfolding = details.map(|details| {
         let row = clips.iter().position(|clip| clip.id == details.clip.id);
         let [left, top] = details.from;
@@ -411,7 +341,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
     let parting = unfolding.map_or_else(Parting::default, |(_, from, place)| {
         rig.page.parting(place, from.bounds, size)
     });
-    // There every clip is a favorite, and the trash takes it out of the Favorites.
     let in_favorites = tab == Tab::Collection(CollectionId::FAVORITES);
     let rows = clips
         .iter()
@@ -488,7 +417,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                 )
         });
 
-    // A clip taken out crumples where it was, under the rows closing the gap.
     let leaving = rig.leaving.clip.as_ref().map(|(clip, [left, top])| {
         let leaving = &rig.leaving;
         let squeeze = leaving.squeeze.value();
@@ -518,7 +446,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
             .bg(colors.row_selected)
     });
 
-    // Each header moves and fades with the row it heads.
     let sections = layout.sections.iter().filter_map(|section| {
         let reveal = &rig.rows[section.first.min(ANIMATED_ROWS - 1)];
         let offset = if rig.held_header == Some(section.first) {
@@ -546,7 +473,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         })
     });
 
-    // In the header's place, it arrives first.
     let search = div()
         .opacity(opacity(&rig.header))
         .absolute()
@@ -566,7 +492,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                 .size(px(SEARCH_ICON)),
         )
         .when_some(source, |search, app| {
-            // Its icon, from a clip it narrows the list to.
             let icon = source_icon.clone().map(|png| {
                 img(Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))
                     .flex_none()
@@ -604,7 +529,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                 .text_color(colors.text)
                 .child(search.clone()),
         )
-        // Esc clears it too.
         .when(!query.is_empty(), |search| {
             search.child(
                 div()
@@ -701,7 +625,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
             "Drag a clip onto this tab to keep it here.".to_owned(),
         )
     };
-    // Concentric with the panel's rounded corner, inside its border.
     let cog_inset = rig.geometry.panel_radius - BORDER - COG / 2.;
     let footer = div()
         .opacity(opacity(&rig.footer))
@@ -740,7 +663,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                 .ml_auto()
                 .flex()
                 .gap(px(FOOTER_GAP))
-                // The other view's icon: it shows what a click turns the clips into.
                 .child(
                     footer_button("clips-view")
                         .hover(|button| button.bg(colors.chip_hover))
@@ -838,7 +760,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                     ),
             )
         });
-    // They are gone by the time they reach the panel's edges, past its rounded corners.
     let fades = {
         let [top, bottom] = edge_fades(
             [scroll, max_scroll(height, layout.height()) - scroll],
@@ -849,22 +770,19 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
             ],
             colors.body,
         );
-        // Off the pixel grid as the panel opens, the list's clip and its fades round apart: past
-        // its edges, clipped, they leave no line of rows uncovered.
+        // Past the list's edges: off the pixel grid, they would leave a line of rows uncovered.
         [top.top(px(-EDGE_BLEED)), bottom.bottom(px(-EDGE_BLEED))]
     };
     let list_page = div()
         .absolute()
         .inset_0()
         .opacity(rig.page.list_opacity() * wrapped::list_opacity(rig))
-        // As it parts, it stops at the panel's edges, and glides off the pixel grid as the box does.
         .when(details.is_some(), |list| {
             list.overflow_hidden().pixel_snap(false)
         })
         .child(search)
         .child(chips)
         .child(
-            // As wide as the panel: cards go out by its sides.
             div()
                 .absolute()
                 .top(px(LIST_TOP - parting.up))
@@ -914,8 +832,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         .children(wrapped.map(|show| wrapped::render(show, rig, cx)))
 }
 
-/// Clip `i`'s place in the list, `[left, top]`, as it comes in, is sorted and scrolled, its
-/// columns `column_pitch` apart.
 pub(super) fn spot(rig: &Rig, layout: &Layout, i: usize, column_pitch: f32) -> [f32; 2] {
     let reveal = &rig.rows[i.min(ANIMATED_ROWS - 1)];
     let [x, y] = rig
@@ -929,7 +845,6 @@ pub(super) fn spot(rig: &Rig, layout: &Layout, i: usize, column_pitch: f32) -> [
     ]
 }
 
-/// A clip's name in the list: its first line, or what it is.
 pub(super) fn name(clip: &Clip) -> String {
     match clip.kind {
         Kind::Image => "Image".to_owned(),
@@ -946,13 +861,11 @@ pub(super) fn name(clip: &Clip) -> String {
     }
 }
 
-/// A link as its details show it, without its `www.` either.
 fn short_link(link: &str) -> &str {
     let link = details::shown_link(link.trim());
     link.strip_prefix("www.").unwrap_or(link)
 }
 
-/// The last part of a path: a file's name, a folder's, or a drive's.
 fn file_name(path: &Path) -> String {
     path.file_name()
         .unwrap_or(path.as_os_str())
@@ -960,8 +873,6 @@ fn file_name(path: &Path) -> String {
         .into_owned()
 }
 
-/// `tile` filled with `color`, over checkers where it is see-through. `radius` is the tile's
-/// inside corner, and the checkers' squares as wide.
 pub fn swatch(tile: Div, color: Hsla, radius: f32, colors: &ui::Colors) -> Div {
     if color.a >= 1. {
         return tile.bg(color);
@@ -971,8 +882,6 @@ pub fn swatch(tile: Div, color: Hsla, radius: f32, colors: &ui::Colors) -> Div {
         .child(div().absolute().size_full().rounded(px(radius)).bg(color))
 }
 
-/// What a clip's tile shows when it is neither an image nor a color: a glyph, its site's or its
-/// file's icon, or its preview: the image among its files, its SVG code drawn.
 pub(super) fn tile_glyph(clip: &Clip, colors: &ui::Colors) -> Option<AnyElement> {
     if let Some(png) = &clip.preview {
         return Some(
@@ -1014,14 +923,12 @@ pub(super) fn tile_glyph(clip: &Clip, colors: &ui::Colors) -> Option<AnyElement>
     )
 }
 
-/// A thumbnail covering its tile, whose inside corners are this round.
 pub(super) fn thumbnail(bytes: &[u8], radius: f32) -> Img {
     img(thumbnail_image(bytes))
         .object_fit(ObjectFit::Cover)
         .rounded(px(radius))
 }
 
-/// A thumbnail as an image: JPEG, or PNG where it is see-through or was made before.
 pub(super) fn thumbnail_image(bytes: &[u8]) -> Arc<Image> {
     const JPEG: [u8; 3] = [0xFF, 0xD8, 0xFF];
     let format = if bytes.starts_with(&JPEG) {
@@ -1032,7 +939,6 @@ pub(super) fn thumbnail_image(bytes: &[u8]) -> Arc<Image> {
     Arc::new(Image::from_bytes(format, bytes.to_vec()))
 }
 
-/// The small square showing what a clip is: its image, its color, or its glyph.
 pub(super) fn clip_tile(clip: &Clip, colors: &ui::Colors) -> Div {
     let color: Option<Hsla> = Kind::color(&clip.content)
         .filter(|_| clip.kind == Kind::Color)
@@ -1060,22 +966,15 @@ pub(super) fn clip_tile(clip: &Clip, colors: &ui::Colors) -> Div {
         .children(thumbnail)
 }
 
-/// A clip as its row or its card shows it.
 #[derive(Clone, Copy)]
 struct Item<'a> {
     clip: &'a Clip,
-    /// What the search found in it.
     excerpt: Option<&'a Excerpt>,
     now: i64,
-    /// Whether a favorite's tile wears a star in its corner.
     star: bool,
-    /// Its place in the paste order, worn instead of the star.
     order: Option<usize>,
 }
 
-/// A clip's row, laid out, without its place in the list nor what it does. With `filter`, row
-/// `i` of the list, a click on its source app shows only the clips from there. Without `tile`,
-/// its tile's place is left empty.
 fn row(
     item: Item,
     tile: bool,
@@ -1121,9 +1020,6 @@ fn row(
         )
 }
 
-/// A clip's card in the grid, laid out, without its place in the list nor what it does: its
-/// content shown large, over where it comes from. `filter` as a row's. Without `preview`, its
-/// preview's place is left empty, as tall as the card makes room for.
 fn card(
     item: Item,
     preview: bool,
@@ -1164,8 +1060,6 @@ fn card(
         )
 }
 
-/// A card's preview: the image, the color, the text, or the link's or the file's icon over its
-/// name.
 fn card_preview(item: Item, theme: &ui::Theme) -> Div {
     let colors = theme.colors;
     let clip = item.clip;
@@ -1193,8 +1087,6 @@ fn card_picture(clip: &Clip) -> Option<&[u8]> {
         .or(clip.preview.as_deref())
 }
 
-/// What a card's preview shows over its tile, or its color: the image, the color's notation, the
-/// text, or the link's or the file's icon over its name. The details grow out of it.
 pub(super) fn card_content(clip: &Clip, excerpt: Option<&Excerpt>, theme: &ui::Theme) -> Div {
     let colors = theme.colors;
     let content = div().absolute().inset_0().text_color(colors.text);
@@ -1267,7 +1159,6 @@ pub(super) fn card_content(clip: &Clip, excerpt: Option<&Excerpt>, theme: &ui::T
     }
 }
 
-/// A line over the bottom of a card's preview.
 fn card_label(text: impl IntoElement, colors: &ui::Colors) -> Div {
     div()
         .absolute()
@@ -1287,7 +1178,6 @@ fn card_label(text: impl IntoElement, colors: &ui::Colors) -> Div {
         )
 }
 
-/// What the search found in a clip whose card is a picture.
 pub(super) fn found_label(excerpt: &Excerpt, colors: &ui::Colors) -> Option<Div> {
     let caption = &excerpt.caption;
     caption
@@ -1295,7 +1185,6 @@ pub(super) fn found_label(excerpt: &Excerpt, colors: &ui::Colors) -> Option<Div>
         .then(|| card_label(caption.render(colors), colors))
 }
 
-/// The start of a text, its blank lines left out: a card only has room for a few.
 pub(super) fn card_text(content: &str) -> String {
     let content = content.trim_start_matches(['\n', '\r']);
     let start = content
@@ -1309,8 +1198,6 @@ pub(super) fn card_text(content: &str) -> String {
         .join("\n")
 }
 
-/// What a favorite's tile wears, or a clip's in the paste order: a star, or its place there, to
-/// be put on its corner.
 fn badges(item: Item, colors: &ui::Colors) -> Option<Div> {
     if let Some(order) = item.order {
         return Some(
@@ -1334,9 +1221,6 @@ fn badges(item: Item, colors: &ui::Colors) -> Option<Div> {
     })
 }
 
-/// Where a clip comes from, its app after its icon, and when it was copied. The site stands for
-/// the app when it is why the search found the clip. With `filter`, row `i` of the list, a click
-/// on it shows only the clips from there.
 fn provenance(
     item: Item,
     colors: &ui::Colors,
@@ -1381,7 +1265,6 @@ fn provenance(
             .id(("source", i))
             .cursor_pointer()
             .hover(|source| source.text_color(colors.text).underline())
-            // Neither a paste nor a drag starts from the row under it.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
@@ -1413,7 +1296,6 @@ fn provenance(
         .children(details)
 }
 
-/// What a tile wears on its corner, placed by its wearer.
 fn badge() -> Div {
     div().h(px(BADGE)).flex().items_center().justify_center()
 }
@@ -1429,8 +1311,6 @@ fn footer_button(id: &'static str) -> Stateful<Div> {
         .cursor_pointer()
 }
 
-/// Where the kinds' menu opens, its right end under the search field's, from the panel content's
-/// corner.
 pub(super) fn kinds_menu_at(panel: [f32; 2]) -> [f32; 2] {
     [
         panel[0] - 2. * BORDER - SEARCH_RIGHT,
@@ -1438,8 +1318,6 @@ pub(super) fn kinds_menu_at(panel: [f32; 2]) -> [f32; 2] {
     ]
 }
 
-/// The app, the site or the kind the list is narrowed to, after its icon, and a cross to take
-/// the filter off.
 fn filter_pill(
     label: String,
     leading: Option<AnyElement>,
@@ -1480,9 +1358,6 @@ fn filter_pill(
         )
 }
 
-/// The trash over a hovered row's right end: the text fades out under it, so it takes no room
-/// from it. It takes the clip out of the tab shown. It comes in from the right, fading in, as
-/// `shown` goes from 0 to 1.
 fn remove_button(
     i: usize,
     id: ClipId,
@@ -1504,7 +1379,6 @@ fn remove_button(
         .rounded_full()
         .cursor_pointer()
         .group(REMOVE_BUTTON)
-        // Neither a paste nor a drag starts from the row under it.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .hover(|button| button.bg(colors.danger_background))
         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1540,8 +1414,6 @@ fn remove_button(
         )
 }
 
-/// The trash on a hovered card's preview, in its top right corner: it takes the clip out of the
-/// tab shown. It fades in as `shown` goes from 0 to 1.
 fn card_remove_button(
     i: usize,
     id: ClipId,
@@ -1564,7 +1436,6 @@ fn card_remove_button(
         .cursor_pointer()
         .group(REMOVE_BUTTON)
         .bg(colors.body)
-        // Neither a paste nor a drag starts from the card under it.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .hover(|button| button.bg(colors.body.blend(colors.danger_background)))
         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1587,15 +1458,11 @@ pub fn scroll_wheel(
     this.scroll_by(scrolled, wheel_delta(event), cx);
 }
 
-/// How far down the wheel or the touchpad scrolls, in pixels.
 pub fn wheel_delta(event: &ScrollEvent) -> f32 {
     -f32::from(event.delta.pixel_delta(px(SCROLL_LINE)).y)
 }
 
-/// A view's top and bottom fade into what is behind it, `color`, where its content is
-/// scrolled out of it, each growing in with how far there is to scroll (`beyond` the top, the
-/// bottom), and showing as much as what it covers. Painted in the body's own color, it would
-/// stand out on a body tinted or jellied out of its bounds.
+/// In the body's own color, they would stand out on a tinted body.
 pub fn edge_fades(beyond: [f32; 2], shown: [f32; 2], color: Hsla) -> [Div; 2] {
     let clear = Hsla { a: 0., ..color };
     let fade = |strength: f32, shown: f32, angle: f32| {
@@ -1617,8 +1484,6 @@ pub fn edge_fades(beyond: [f32; 2], shown: [f32; 2], color: Hsla) -> [Div; 2] {
     ]
 }
 
-/// Whether `p` is over the grip of the scrollbar of a view scrolling as `scroll`, in a body
-/// with these bounds.
 pub fn over_scrollbar(body: Bounds<Pixels>, p: Point<Pixels>, scroll: Scroll) -> bool {
     let (x, y) = (f32::from(p.x), f32::from(p.y));
     let right = f32::from(body.right()) - BORDER - scroll.right;
@@ -1627,9 +1492,6 @@ pub fn over_scrollbar(body: Bounds<Pixels>, p: Point<Pixels>, scroll: Scroll) ->
         && (top..=top + scroll.view).contains(&y)
 }
 
-/// A thin thumb along the right edge of a view scrolling as `scroll`, scrolled this far, when
-/// its content doesn't all fit. Its grip reaches the panel's edge, and keeps what is
-/// underneath from taking the click.
 pub fn scrollbar(
     scrolled: Scrolled,
     scroll: Scroll,
@@ -1648,7 +1510,6 @@ pub fn scrollbar(
             })
             .opacity(shown)
             .absolute()
-            // The text's is in its box.
             .top(px(if scrolled == Scrolled::Text {
                 0.
             } else {
@@ -1681,8 +1542,6 @@ pub fn scrollbar(
     )
 }
 
-/// A collection's tab dragged to another place among the tabs. The tab itself slides along
-/// them: nothing else follows the cursor.
 pub struct DraggedTab;
 
 impl Render for DraggedTab {
@@ -1691,8 +1550,6 @@ impl Render for DraggedTab {
     }
 }
 
-/// A tab. A `swollen` copy of it is drawn over it, in its place: the tab itself is then
-/// left blank, hover included.
 fn chip(
     id: impl Into<ElementId>,
     label: impl IntoElement,
@@ -1739,8 +1596,7 @@ fn chip(
         .children(swollen)
 }
 
-/// A capsule's outline in dashes, longer than a dashed border's, which GPUI ties to its
-/// width.
+/// GPUI ties the dashes of a dashed border to its width.
 fn dashed_outline(color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| (),
@@ -1769,7 +1625,6 @@ fn dashed_outline(color: Hsla) -> impl IntoElement {
     .size_full()
 }
 
-/// The "+1" rising over a tab a clip was dropped on.
 fn plus_one(rig: &Rig, colors: &ui::Colors) -> impl IntoElement {
     let plus_one = &rig.plus_one;
     div()
@@ -1786,7 +1641,6 @@ fn plus_one(rig: &Rig, colors: &ui::Colors) -> impl IntoElement {
         .child("+1")
 }
 
-/// Where a collection's name is typed, as wide as a tab with a short name.
 fn naming_field(input: &Entity<TextInput>, colors: &ui::Colors) -> gpui::AnyElement {
     div()
         .flex_none()
@@ -1805,7 +1659,6 @@ fn naming_field(input: &Entity<TextInput>, colors: &ui::Colors) -> gpui::AnyElem
         .into_any_element()
 }
 
-/// A deleted collection's tab narrowing to nothing as it fades, the gap before it closing too.
 fn closing_tab(closed: &ClosedTab, open: f32, colors: &ui::Colors) -> gpui::AnyElement {
     let open = open.clamp(0., 1.);
     chip(
@@ -1823,18 +1676,13 @@ fn closing_tab(closed: &ClosedTab, open: f32, colors: &ui::Colors) -> gpui::AnyE
     .into_any_element()
 }
 
-/// The row of tabs, as it scrolls and as its tabs are arranged.
 struct Tabs<'a> {
     scroll: &'a ScrollHandle,
-    /// The tab held, or gliding into its place once dropped, counted after the favorites'.
     lifted: Option<usize>,
     arranging: bool,
     slots: &'a Rc<TabSlots>,
 }
 
-/// The tabs under the search field: Favorites, History, then each other collection, in the
-/// order they are dragged in; a collection takes the clips and files dropped on it, and the +
-/// at the end makes a new one. They are pushed this far `up`.
 fn chips(
     rig: &Rig,
     tab: Tab,
@@ -1854,7 +1702,6 @@ fn chips(
     let drop = colors.chip_drop;
     let text = colors.text;
     let none = Hsla::transparent_black();
-    // Dashed: the tabs a clip or a file can be dropped on.
     let outline = if cx.has_active_drag() && !arranging {
         colors.chip_outline
     } else {
@@ -1877,7 +1724,6 @@ fn chips(
     let (favorites, collections): (Vec<_>, Vec<_>) = collections
         .iter()
         .partition(|collection| collection.id == CollectionId::FAVORITES);
-    // `slot`: where among the tabs after the favorites' it is, the favorites' having none.
     let tab_of =
         |collection: &Collection, slot: Option<usize>| {
             let id = collection.id;
@@ -1905,8 +1751,6 @@ fn chips(
                 colors.text_muted
             };
             let label = label_of(color, 1.);
-            // It swells over its place in the row, which stays the same: the tabs beside don't
-            // move. The swollen tab is drawn over it, the cursor still on it.
             let swollen = swelling.then(|| {
                 let grow = CHIP_HEIGHT * (scale - 1.) / 2.;
                 div()
@@ -1930,7 +1774,6 @@ fn chips(
                     .child(label_of(colors.text, scale))
             });
             let [hatched, opacity, blur] = rig.hatching.look(id.number());
-            // Held, it takes no hover: its own background, below, stays under the cursor.
             let held = slot.is_some() && lifted == slot;
             chip(
                 ("tab-collection", id.number()),
@@ -1940,7 +1783,6 @@ fn chips(
                 swollen,
                 &colors,
             )
-            // An icon alone: round, like the +.
             .when(favorites, |chip| {
                 chip.w(px(CHIP_HEIGHT)).px_0().justify_center()
             })
@@ -1960,7 +1802,6 @@ fn chips(
                 this.drop_files(Some(id), paths, cx)
             }))
             .on_click(cx.listener(move |this, _, _, cx| this.show_tab(shown, cx)))
-            // The favorites are always there, as they are, and first.
             .when(!favorites, |chip| {
                 chip.on_mouse_down(
                     MouseButton::Right,
@@ -1973,7 +1814,6 @@ fn chips(
                 let companion = cx.weak_entity();
                 chip.left(px(rig.tab_sort.get(slot).map_or(0., ui::Spring::value)))
                     .on_drag(DraggedTab, move |_, grab, _, cx| {
-                        // Picked up as the drag starts: the next frame already arranges it.
                         companion
                             .update(cx, |companion, cx| {
                                 companion.sort_tab(id, f32::from(grab.x), cx)
@@ -1984,8 +1824,6 @@ fn chips(
             })
             .map(|chip| {
                 if held {
-                    // Held: opaque over the tabs it passes, and drawn over them, past the
-                    // row's clip too.
                     let lifted = colors.body.blend(colors.chip_hover);
                     let lifted = if tab == shown {
                         lifted.blend(colors.chip_active)
@@ -2003,7 +1841,6 @@ fn chips(
     let favorites = favorites
         .into_iter()
         .map(|favorites| tab_of(favorites, None));
-    // Each in a slot that stays where it is laid out, measured, as the tab moves aside.
     let mut collections: Vec<_> = collections
         .into_iter()
         .enumerate()
@@ -2033,7 +1870,7 @@ fn chips(
         );
     }
     let end = new_collection(rig, naming, cx);
-    // The scroller only measures and clips: the wheel moves a spring, and the scroller follows it.
+    // The scroller only measures and clips: it follows a spring the wheel moves.
     let max = f32::from(tabs_scroll.max_offset().x);
     let offset = rig.tabs_offset.value().clamp(0., max);
     tabs_scroll.set_offset(point(px(-offset), px(0.)));
@@ -2042,8 +1879,7 @@ fn chips(
         a: 0.,
         ..colors.body
     };
-    // The scroller clips past its swell room: the fade covers that room too, solid. It stays
-    // opaque, so the clipped edge never shows through, and narrows as less is left beyond.
+    // The scroller clips past its swell room: the fade covers it too, for the edge not to show.
     let fade = |beyond: f32, angle: f32| {
         let gradient = div()
             .w(px(beyond.clamp(0., TABS_FADE)))
@@ -2068,8 +1904,7 @@ fn chips(
                 }
             })
     };
-    // The row reaches up over the search field's margin: the tabs' scroller clips what goes
-    // past it, the rising "+1" too.
+    // The tabs' scroller clips what goes past it, the rising "+1" too.
     div()
         .opacity(opacity(&rig.search))
         .absolute()
@@ -2124,7 +1959,6 @@ fn chips(
         .child(div().flex_none().mb(px(SWELL_ROOM)).child(end))
 }
 
-/// A wheel turned either way scrolls the tabs sideways.
 fn scroll_tabs(
     this: &mut Companion,
     event: &ScrollEvent,
@@ -2136,8 +1970,6 @@ fn scroll_tabs(
     this.scroll_tabs_by(-if x == 0. { y } else { x });
 }
 
-/// The + at the end of the tabs, which morphs into the field where a new collection's name
-/// is typed, and back.
 fn new_collection(rig: &Rig, naming: Option<Naming>, cx: &Context<Companion>) -> impl IntoElement {
     let colors = cx.theme().colors;
     let morph = rig.new_field.value();
@@ -2189,7 +2021,6 @@ fn new_collection(rig: &Rig, naming: Option<Naming>, cx: &Context<Companion>) ->
         }))
 }
 
-/// From `from` at 0 to `to` at 1.
 fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     let lerp = |a: f32, b: f32| a + (b - a) * t;
     Hsla {

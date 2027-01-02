@@ -1,6 +1,3 @@
-//! The volume, as Mimiq's voice: a wave of bars, and the giant number, which fills up
-//! like a glass. Either can be dragged.
-
 use gpui::{App, Bounds, Div, Pixels, Point, canvas, div, fill, point, prelude::*, px, size};
 use ui::{ActiveTheme, Spring};
 
@@ -8,33 +5,26 @@ use super::FEET;
 use super::sheet::{CAPITALS, WORD_SIZE, WORD_TOP};
 use crate::companion::motion;
 
-// The wave: a bar is a dot past the volume.
 const BARS: usize = 31;
 const WIDTH: f32 = 350.;
 const PITCH: f32 = 10.;
 const BAR: f32 = 4.;
 const LOWEST: f32 = 6.;
 const HIGHEST: f32 = 38.;
-/// How tall it gets when it barely sings, for 1 at its loudest.
 const QUIET: f32 = 0.3;
 
-// Each bar dances at its own height and pace.
 const HEIGHTS: [f32; 2] = [0.45, 0.55];
 const DANCE: [f32; 2] = [0.62, 0.38];
 const PACE: f32 = 5.;
 const BEAT: f32 = 7.;
 
-// What fills the number, for its capitals' height being 1: it goes a little past both ends, for the
-// number to be full, or empty, and ripples less and less towards them.
 const BRIM: f32 = 0.022;
 const RIPPLE: f32 = 0.0195;
 const CALM_WHEN_EMPTY: f32 = 8.;
 const CALM_WHEN_FULL: f32 = 15.;
-/// In pixels, and in radians per second.
 const RIPPLE_LENGTH: f32 = 44.;
 const RIPPLE_SPEED: f32 = 3.;
 
-/// What is held to change the volume.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Handle {
     Wave,
@@ -42,7 +32,6 @@ pub enum Handle {
 }
 
 impl Handle {
-    /// The volume where the cursor is, in the window.
     pub fn volume_at(self, at: Point<Pixels>) -> f32 {
         let volume = match self {
             Self::Wave => {
@@ -55,7 +44,6 @@ impl Handle {
     }
 }
 
-/// The top of what fills the number.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Surface {
     level: f32,
@@ -64,7 +52,6 @@ pub struct Surface {
 }
 
 impl Surface {
-    /// How far up the number it is, `x` pixels along: 0 at its foot, 1 at its top.
     pub fn at(&self, x: f32) -> f32 {
         self.level - self.ripple * (x / RIPPLE_LENGTH + self.phase).sin()
     }
@@ -73,7 +60,6 @@ impl Surface {
 pub struct Voice {
     pub held: Option<Handle>,
     clock: f32,
-    /// How high each bar dances, from 0 to 1.
     bars: [Spring; BARS],
     volume: Spring,
 }
@@ -88,7 +74,6 @@ impl Voice {
         }
     }
 
-    /// Empties, to fill up again.
     pub fn pour(&mut self) {
         self.volume.jump(0.);
         for bar in &mut self.bars {
@@ -96,7 +81,6 @@ impl Voice {
         }
     }
 
-    /// `beat`: Mimiq starts a note.
     pub fn step(&mut self, volume: f32, beat: bool, dt: f32) {
         self.clock += dt;
         self.volume.to(volume);
@@ -115,7 +99,6 @@ impl Voice {
         }
     }
 
-    /// What fills the number, unless it is empty.
     pub fn surface(&self) -> Option<Surface> {
         let volume = self.volume.value();
         let rough = (CALM_WHEN_EMPTY * volume).min(CALM_WHEN_FULL * (1. - volume));

@@ -1,7 +1,3 @@
-//! A newer version, over the compact companion: a bubble offers it, fills up while it installs
-//! under the eyes of the companion, then, once the new version has taken the place of this one,
-//! empties into what's new in it.
-
 use std::ffi::OsStr;
 
 use gpui::{Context, Div, FontWeight, SharedString, Window, canvas, div, prelude::*, px};
@@ -18,14 +14,11 @@ use super::{
 const GONE: f32 = 0.01;
 const FULL: f32 = 0.995;
 const HEIGHTS: [f32; 3] = [34., 28., 28.];
-/// Before the words, and after them when nothing follows.
 const PADDING: f32 = 12.;
-/// "Updating…" has more room around it.
 const UPDATING_PADDING: f32 = 20.;
 const GAP: f32 = 10.;
 const BUTTON_HEIGHT: f32 = 24.;
 const BUTTON_PADDING: f32 = 10.;
-/// The button that puts the update off, and the room on its left and right.
 const PUT_OFF: f32 = 22.;
 const PUT_OFF_ICON: f32 = 10.;
 const PUT_OFF_ROOM: [f32; 2] = [3., 5.];
@@ -33,14 +26,11 @@ const ARROW: f32 = 11.;
 const ARROW_GAP: f32 = 5.;
 const UPDATE: &str = "Update";
 
-// It shows the bubble with its eyes, then follows how full it is.
 const LOOK_AT_OFFER: [f32; 2] = [-0.25, -0.75];
 const LOOK_AT_OFFER_FOR: f32 = 1300.;
 const LOOK_AT_ENDS: [f32; 2] = [-0.6, 0.5];
 const LOOK_UP: f32 = -0.8;
-/// When it is not there to stay, how long it stays out to offer the update, in seconds.
 const OFFERED_FOR: f64 = 8.;
-/// Launched by the update, the bubble is still full this long, in seconds: as it was left.
 const FULL_FOR: f64 = 0.45;
 const NEWS_FOR: f64 = 9.;
 const SMILE_FOR: f32 = 1550.;
@@ -64,7 +54,6 @@ impl Said {
         }
     }
 
-    /// Its size, around its words and the button's as wide as `text` says.
     fn size(self, version: &str, text: impl Fn(SharedString) -> f32) -> [f32; 2] {
         let words = text(self.words(version));
         let width = match self {
@@ -79,28 +68,21 @@ impl Said {
     }
 }
 
-/// What a version just updated to brings, until it has been told.
 struct News {
     version: Version,
-    /// When its bubble was first seen, still full, and when it began to empty.
     seen_at: Option<f64>,
     told_at: Option<f64>,
 }
 
 pub struct Offer {
-    /// What the bubble says, or said last.
     said: Said,
     version: SharedString,
-    /// From 0 to 1 as it appears.
     shown: Spring,
     size: [Spring; 2],
-    /// The opacity of each of the words it can say.
     words: [Spring; 3],
-    /// How far the white goes, from the left, and how far it has emptied, from 0 to 1.
     fill: Spring,
     drain: Spring,
     news: Option<News>,
-    /// When it was offered since the launch.
     offered_at: Option<f64>,
 }
 
@@ -131,7 +113,6 @@ impl Offer {
         self.shown.target() > 0.
     }
 
-    /// How much room it takes above the head, for the bubbles that rise over it.
     pub fn height(&self) -> f32 {
         (self.size[1].value() + BUBBLE_ABOVE) * self.shown.value().clamp(0., 1.)
     }
@@ -140,7 +121,6 @@ impl Offer {
         self.fill.value() >= FULL
     }
 
-    /// Appears saying it, or turns into it.
     fn say(&mut self, said: Said, size: [f32; 2]) {
         let appears = !self.is_shown();
         if appears {
@@ -161,7 +141,6 @@ impl Offer {
         }
         for (spring, other) in self.words.iter_mut().zip(Said::ALL) {
             let opacity = f32::from(other == said);
-            // The white uncovers what's new: there is nothing to fade.
             if appears || said == Said::News {
                 spring.jump(opacity);
             } else {
@@ -170,7 +149,6 @@ impl Offer {
         }
         match said {
             Said::Ready => self.fill.jump(0.),
-            // Seen again, it is as full as it should be by now.
             Said::Updating if appears => self.fill.jump(self.fill.target()),
             Said::Updating => {}
             Said::News => self.drain.to(1.),
@@ -185,7 +163,6 @@ impl Offer {
         self.shown.to_with(0., motion::QUICK);
     }
 
-    /// The bubble as it is now: its words, and over them the white with "Updating…" on it.
     fn render(&self, words: Div, colors: &Colors) -> Div {
         let [width, height] = [self.size[0].value(), self.size[1].value()];
         let filled = [self.drain.value(), self.fill.value()];
@@ -206,13 +183,10 @@ impl Offer {
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
             .child(words)
-            // Over the border too.
             .children(white.map(|white| white.mt(px(-1.)).ml(px(-1.))))
     }
 }
 
-/// The white part of a pill of that size that fills up, `from` and `to` a share of its width, with
-/// what the pill says on it.
 pub(crate) fn filled_pill(
     [width, height]: [f32; 2],
     [from, to]: [f32; 2],
@@ -241,7 +215,6 @@ pub(crate) fn filled_pill(
     })
 }
 
-/// What the bubble holds, as large as it is, its border included.
 fn layer(width: f32, height: f32) -> Div {
     div()
         .absolute()
@@ -253,7 +226,6 @@ fn layer(width: f32, height: f32) -> Div {
 }
 
 impl Companion {
-    /// Launched by an update: it is there as the last version left it, watching the bubble full.
     pub(super) fn enter_updated(&mut self, version: Version) {
         let offer = &mut self.rig.offer;
         offer.news = Some(News {
@@ -270,7 +242,6 @@ impl Companion {
         }
     }
 
-    /// The update was chosen in the tray icon's menu, or in the settings: it comes out for it, wherever it hides.
     pub fn update(&mut self, cx: &mut Context<Self>) {
         if self.away() {
             self.come_out(cx);
@@ -286,7 +257,6 @@ impl Companion {
 
     fn put_off_update(&mut self, cx: &mut Context<Self>) {
         play(Sound::Tick);
-        // News again once it is back.
         self.rig.offer.offered_at = None;
         Updates::global(cx).update(cx, |updates, cx| updates.put_off(cx));
     }
@@ -307,14 +277,11 @@ impl Companion {
         }
     }
 
-    /// Whether an update keeps it busy: it doesn't fall asleep meanwhile.
     pub(super) fn busy_updating(&self) -> bool {
         let offer = &self.rig.offer;
         self.over_offer || (offer.is_shown() && offer.said != Said::Ready)
     }
 
-    /// Shows the bubble for what there is to say of an update, if anything, and lets the new
-    /// version in once it is installed.
     pub(super) fn follow_update(&mut self, window: &Window, cx: &mut Context<Self>) {
         let now = self.timeline.now();
         let updates = Updates::global(cx);
@@ -354,7 +321,6 @@ impl Companion {
         self.rig.offer.version = version.into();
         self.rig.offer.say(said, size);
         if !was_shown {
-            // Near the top or the left of the screen, it steps aside for the bubble to fit.
             let side = self.rig.geometry.companion;
             self.make_room(
                 [size[0].max(side), side + BUBBLE_ABOVE + size[1]],
@@ -362,7 +328,6 @@ impl Companion {
             );
             match said {
                 Said::Ready => self.show_offer(now),
-                // Already there as this version launched.
                 Said::Updating if news.is_some() => {
                     self.rig.offer.shown.jump(1.);
                     for spring in &mut self.rig.shift {
@@ -385,8 +350,6 @@ impl Companion {
         }
     }
 
-    /// Whether the newer version may be offered now: when nothing else goes on. Out for a copy
-    /// only, it does it once, for a while; never seen, the tray icon's menu does it instead.
     fn may_offer(&self, now: f64) -> bool {
         let offer = &self.rig.offer;
         let offered = offer.is_shown() && offer.said == Said::Ready;
@@ -404,7 +367,6 @@ impl Companion {
     }
 
     fn show_offer(&mut self, now: f64) {
-        // It may be back after a nap: only the first time is news.
         if self.rig.offer.offered_at.replace(now).is_some() {
             return;
         }
@@ -417,7 +379,6 @@ impl Companion {
         });
     }
 
-    /// The full bubble empties into what's new, then leaves after a while.
     fn tell_news(&mut self, now: f64) -> Option<Said> {
         let over = self.over_offer;
         let news = self.rig.offer.news.as_mut()?;
@@ -460,7 +421,6 @@ impl Companion {
         if !self.timeline.busy() && !self.asleep() && !self.away() {
             self.rig.look_override = None;
         }
-        // The open panel has its own room, and gives it back as it closes.
         if self.mode == Mode::Idle && !self.dragging {
             let home = self.home_shift();
             for (spring, home) in self.rig.shift.iter_mut().zip(home) {
@@ -469,7 +429,6 @@ impl Companion {
         }
     }
 
-    /// The bubble. Where it is, the window takes clicks.
     pub(super) fn offer_bubble(
         &self,
         above_head: [f32; 2],
@@ -486,7 +445,6 @@ impl Companion {
         if opacity < GONE {
             return None;
         }
-        // As the words' bubble: it pops up from below, and leaves upwards at its size.
         let (below, scale) = if offer.is_shown() {
             (BUBBLE_RISE * (1. - shown), lerp(BUBBLE_FROM, 1., shown))
         } else {
@@ -509,7 +467,6 @@ impl Companion {
         )
     }
 
-    /// What it says on the dark, with its buttons while it can be clicked.
     fn offer_words(&self, colors: &Colors, cx: &Context<Self>) -> Div {
         let offer = &self.rig.offer;
         let [width, height] = [offer.size[0].value(), offer.size[1].value()];
@@ -546,7 +503,6 @@ impl Companion {
                     .into_any_element(),
             })
         });
-        // Over the border too, as the white: the words don't move as it goes over them.
         layer(width, height)
             .top(px(-1.))
             .left(px(-1.))
@@ -610,7 +566,6 @@ fn text_width(text: SharedString, window: &Window) -> f32 {
 mod tests {
     use super::*;
 
-    /// Five pixels a letter.
     fn size(said: Said) -> [f32; 2] {
         said.size("1.1", |text| text.chars().count() as f32 * 5.)
     }
@@ -650,7 +605,6 @@ mod tests {
         offer.fill.to(0.9);
         run(&mut offer, 3.);
         assert!(!offer.is_full());
-        // The panel was opened meanwhile.
         offer.hide();
         offer.fill.to(0.95);
         offer.say(Said::Updating, size(Said::Updating));
@@ -667,7 +621,6 @@ mod tests {
         offer.hide();
         run(&mut offer, 1.);
         assert!(offer.height() < 0.1);
-        // Another one starts empty.
         offer.say(Said::Ready, size(Said::Ready));
         assert_eq!([offer.fill.value(), offer.drain.value()], [0., 0.]);
     }

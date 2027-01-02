@@ -1,31 +1,20 @@
-//! Browsing with the wheel: turned over the compact companion, it goes through the history in
-//! the bubble, newest first, and a click pastes the clip shown. The companion takes on the
-//! colors it goes by.
-
 use gpui::{Context, ScrollEvent, px};
 use sound::{Sound, play_note};
 
 use super::mimic::{Mimic, Paint};
 use super::{Companion, Mode, READ_AHEAD, motion, panel};
 
-/// Pixels per wheel line.
 const LINE: f32 = 20.;
-/// A clip per notch of a wheel set to three lines.
 const STEP: f32 = 3. * LINE;
-/// Seconds the bubble stays after the wheel last turned.
 const LINGER: f32 = 3.;
 const LABEL_CHARS: usize = 28;
-/// The eyes read the bubble.
 const LOOK_AT_BUBBLE: [f32; 2] = [-0.3, -1.];
 const FLICK: f32 = -3.;
-/// The newest clip's note, and how many go down the scale from it as they get older.
 const NEWEST_NOTE: i32 = 3;
 const NOTES: usize = 9;
 
 pub(super) struct Browsing {
-    /// The clip shown, as its row in the history.
     pub row: usize,
-    /// How far the wheel turned towards older clips since the last one shown.
     travel: f32,
     turned_at: f64,
 }
@@ -79,7 +68,6 @@ impl Companion {
         }
     }
 
-    /// Stops once the cursor leaves the companion, or the wheel rests a while.
     pub(super) fn linger_browsing(&mut self, now: f64) {
         if self
             .browsing
@@ -114,12 +102,10 @@ impl Companion {
     }
 }
 
-/// The clip's place in the history and its name, cut short.
 fn label(row: usize, name: &str) -> String {
     format!("{} · {}", row + 1, shorten(name))
 }
 
-/// A clip's name, cut short for a bubble.
 pub(super) fn shorten(name: &str) -> String {
     let mut chars = name.chars();
     let mut short: String = chars.by_ref().take(LABEL_CHARS).collect();

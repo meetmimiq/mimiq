@@ -1,20 +1,11 @@
-//! The eyes' liquid merge: once they get close, both outlines become one, the iso-line of a
-//! smooth minimum of their signed distances, traced with marching squares.
-
 use std::collections::HashMap;
 
-/// How far the eyes reach for each other, times the smaller eye's half-width.
 const BLEND: f32 = 0.35;
-/// The sampling grid's finest step, in the contours' units.
 const STEP: f32 = 0.75;
-/// The most steps the grid takes across the smaller eye's half-width, so that big eyes cost no
-/// more than small ones.
 const STEPS_ACROSS: f32 = 12.;
 
 type Point = [f32; 2];
 
-/// The merged outlines, or `None` when the eyes are too far apart to touch, or so overlapped
-/// that drawing both is the same.
 pub fn merge(a: &[Point], b: &[Point]) -> Option<Vec<Vec<Point>>> {
     let (box_a, box_b) = (Box2::of(a), Box2::of(b));
     let half_width = box_a.half_width().min(box_b.half_width());
@@ -96,7 +87,6 @@ fn smooth_min(a: f32, b: f32, k: f32) -> f32 {
     a.min(b) - h * h * k * 0.25
 }
 
-/// Negative inside the polygon.
 fn signed_distance(p: Point, polygon: &[Point]) -> f32 {
     let mut nearest = f32::MAX;
     let mut inside = false;
@@ -162,7 +152,6 @@ impl Box2 {
     }
 }
 
-/// Crossing points keyed by the grid edge they sit on, each linked to its two neighbours.
 #[derive(Default)]
 struct Graph {
     nodes: HashMap<usize, (Point, Vec<usize>)>,

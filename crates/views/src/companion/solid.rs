@@ -1,26 +1,15 @@
-//! The companion's volume: a skin stretched around balls, turned towards what it looks at and seen
-//! in perspective. It has no shading: its silhouette and its eyes, laid on its front, tell which
-//! way it faces. Positions are relative to its centre, z towards us.
-
 use std::f32::consts::TAU;
 
 use super::form::{self, Skin};
 use super::lerp;
 
-/// From its middle to its front, and how far it is seen from, in sides of the compact body.
 const DEPTH: f32 = 0.39;
 const SEEN_FROM: f32 = 4.5;
 const OUTLINE_POINTS: usize = 96;
-/// How much what goes past the edge still faces us, in corner radii: only turning hides it.
 const EDGE_FACES: f32 = 0.15;
-/// How finely the ball under a point is looked for, between rows that are not alike: how many times
-/// the way from the top one to the bottom one is halved, and how far around its middle balls are
-/// compared.
 const HALVINGS: usize = 10;
 const COMPARED: f32 = 1e-3;
-/// Off the skin, how much worse a ball is for each pixel to it.
 const OFF_SKIN: f32 = 4.;
-/// Among the points at the very top, the one on the left comes first.
 const LEFT_FIRST: f32 = 1e-3;
 const GLOW_POINTS: usize = 24;
 
@@ -29,21 +18,14 @@ type At = [f32; 2];
 #[derive(Clone, Copy, Debug)]
 pub struct Solid {
     skin: Skin,
-    /// What is this far forward keeps its size.
     front: f32,
-    /// From 0 (flat) to 1.
     volume: f32,
-    /// Sines and cosines.
     yaw: (f32, f32),
     pitch: (f32, f32),
-    /// One over the distance it is seen from: 0 without perspective.
     near: f32,
 }
 
 impl Solid {
-    /// A block whose corners are balls. `turn` is its yaw, to the right, and its pitch, downwards,
-    /// in radians. `flatness` goes from 0 to 1, a plain rounded rectangle facing us. `side` is the
-    /// compact body's.
     pub fn new(
         [width, height]: [f32; 2],
         radius: f32,
@@ -66,7 +48,6 @@ impl Solid {
         }
     }
 
-    /// Moves and grows its balls.
     pub fn shaped(mut self, added: Skin) -> Self {
         for (row, added) in self.skin.iter_mut().zip(added) {
             for (value, added) in row.iter_mut().zip(added) {
@@ -94,7 +75,6 @@ impl Solid {
         ]
     }
 
-    /// How large what is at `z` looks: facing us, a block keeps its size.
     fn scale(&self, z: f32) -> f32 {
         (1. - self.front * self.near) / (1. - z * self.near)
     }
@@ -104,7 +84,6 @@ impl Solid {
         [x * scale, y * scale]
     }
 
-    /// In each direction, the ball that goes the furthest.
     pub fn seen(&self) -> Seen {
         let balls: [_; 12] = std::array::from_fn(|i| {
             let [left, right, y, z, radius] = self.skin[i / 4];
@@ -123,26 +102,22 @@ impl Solid {
         Seen(directions().map(furthest).collect())
     }
 
-    /// How much what is at `at` faces us, `normal` pointing out of it: not at all below 0.
     fn faces_us(&self, at: [f32; 3], normal: [f32; 3]) -> f32 {
         let outwards: f32 = at.iter().zip(normal).map(|(p, n)| p * n).sum();
         normal[2] - self.near * outwards
     }
 
-    /// An outline drawn on the front, laid on its curves and cut where it goes round the back.
     pub fn on_front(&self, outline: impl IntoIterator<Item = At>) -> Vec<At> {
         let points: Vec<_> = outline.into_iter().map(|p| self.lay(p)).collect();
         cut(&points)
     }
 
-    /// Whether a point is on it, seen from the front.
     pub fn covers(&self, at: At) -> bool {
         let [x, y, _, radius] = ball_under(&self.skin, at);
         (at[0] - x).hypot(at[1] - y) <= radius
     }
 
-    /// `N` points `inset` inside its silhouette, evenly spread when it faces us. As it turns, each
-    /// stays the same way from its centre: counted along the silhouette, they would jump.
+    /// Counted along the silhouette, the points would jump as it turns.
     pub fn around<const N: usize>(&self, inset: f32) -> [At; N] {
         let facing = Self {
             yaw: (0., 1.),
@@ -157,7 +132,6 @@ impl Solid {
         std::array::from_fn(|i| ways[i].map(|way| way * room[i]))
     }
 
-    /// Where a point of the front is seen, and how much the body faces us there.
     fn lay(&self, at: At) -> (At, f32) {
         let [x, y, z, radius] = ball_under(&self.skin, at);
         let (dx, dy) = (at[0] - x, at[1] - y);
@@ -168,8 +142,6 @@ impl Solid {
     }
 }
 
-/// Of the balls a skin goes round, `[x, y, z, radius]`, the one that is the furthest forward under
-/// a point of its front, or the closest to it.
 fn ball_under([top, middle, bottom]: &Skin, at: At) -> [f32; 4] {
     let in_row = |[left, right, y, z, radius]: [f32; 5]| [at[0].max(left).min(right), y, z, radius];
     let alike = |i: usize| top[i] == middle[i] && middle[i] == bottom[i];
@@ -177,7 +149,6 @@ fn ball_under([top, middle, bottom]: &Skin, at: At) -> [f32; 4] {
         let [left, right, _, z, radius] = *top;
         return in_row([left, right, at[1].min(bottom[2]).max(top[2]), z, radius]);
     }
-    // From the top row, at 0, to the bottom one, at 1, by the middle one.
     let ball = |share: f32| {
         let (from, to, share) = if share < 0.5 {
             (top, middle, share * 2.)
@@ -198,7 +169,6 @@ fn ball_under([top, middle, bottom]: &Skin, at: At) -> [f32; 4] {
     ball((from + to) / 2.)
 }
 
-/// How far forward the skin of a ball is under a point, less and less as it is off it.
 fn forward([x, y, z, radius]: [f32; 4], at: At) -> f32 {
     let (dx, dy) = (at[0] - x, at[1] - y);
     let (away, reach) = (dx * dx + dy * dy, radius * radius);
@@ -209,14 +179,11 @@ fn forward([x, y, z, radius]: [f32; 4], at: At) -> f32 {
     }
 }
 
-/// The body from where it is seen: in each direction, the ball that goes the furthest.
 pub struct Seen(Vec<[f32; 3]>);
 
 impl Seen {
-    /// The outline of the body, `inset` inside its edge.
     pub fn silhouette(&self, inset: f32) -> Vec<At> {
-        // Reaching a little past their ball, the points' own edges touch it: straight sides fall
-        // right on the body's.
+        // A little past their ball, for the edges between the points to touch it.
         let reach = 1. / (TAU / OUTLINE_POINTS as f32 / 2.).cos();
         let point = |(&[x, y, radius], [cos, sin]): (&[f32; 3], At)| {
             let radius = (radius - inset).max(0.) * reach;
@@ -226,7 +193,6 @@ impl Seen {
     }
 }
 
-/// All the way round, clockwise from the right.
 fn directions() -> impl Iterator<Item = At> {
     (0..OUTLINE_POINTS).map(|i| {
         let (sin, cos) = ((i as f32 + 0.5) / OUTLINE_POINTS as f32 * TAU).sin_cos();
@@ -234,7 +200,6 @@ fn directions() -> impl Iterator<Item = At> {
     })
 }
 
-/// `N` points evenly spread along an outline, from its top left.
 fn evenly<const N: usize>(outline: &[At]) -> [At; N] {
     let high = |at: &At| at[1] + at[0] * LEFT_FIRST;
     let first = (0..outline.len())
@@ -258,8 +223,6 @@ fn evenly<const N: usize>(outline: &[At]) -> [At; N] {
     })
 }
 
-/// Circles of light one within the other around `at`, `radii` wide, kept inside `edge`, a
-/// silhouette around it.
 pub fn glow(
     [x, y]: At,
     radii: impl Iterator<Item = f32>,
@@ -284,8 +247,6 @@ fn ways() -> [At; GLOW_POINTS] {
     })
 }
 
-/// How far a convex `edge`, its points going round clockwise, is from a point inside it, each of
-/// `ways`.
 fn room<const N: usize>(edge: &[At], [x, y]: At, ways: [At; N]) -> [f32; N] {
     let cross = |a: At, b: At| a[0] * b[1] - a[1] * b[0];
     let corner = |i: usize| {
@@ -311,7 +272,6 @@ fn room<const N: usize>(edge: &[At], [x, y]: At, ways: [At; N]) -> [f32; N] {
     })
 }
 
-/// What is left of an outline where the number that goes with each point is over 0.
 fn cut(points: &[(At, f32)]) -> Vec<At> {
     let mut left = Vec::with_capacity(points.len());
     for (i, &(at, inside)) in points.iter().enumerate() {
@@ -350,7 +310,6 @@ mod tests {
         for step in round.windows(2) {
             assert!((apart(step[0], step[1]) - length / 200.).abs() < 0.02);
         }
-        // From its top left.
         assert!(apart(round[0], [-11.5 + length / 400., -21.]) < 0.4);
         assert!(round.iter().all(|[x, y]| x.abs().max(y.abs()) < 21.01));
     }
@@ -414,7 +373,6 @@ mod tests {
         let panel = Solid::new([360., 480.], 22., [0.5, -0.4], 1., 48.);
         let [from, to] = extent(&panel.seen().silhouette(0.), 1);
         assert!(close(from, -240.) && close(to, 240.));
-        // The last one is past the rounded corner.
         let outline = [[150., -200.], [170., -225.], [179., -239.]];
         for (seen, drawn) in panel.on_front(outline).iter().zip(outline) {
             assert!(close(seen[0], drawn[0]) && close(seen[1], drawn[1]));

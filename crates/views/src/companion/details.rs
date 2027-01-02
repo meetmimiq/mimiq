@@ -1,6 +1,3 @@
-//! A clip's details: all of its content, larger, and what is known about it. Opened from the
-//! clip's menu, the clip's row unfolds into it, and it folds back into the row.
-
 use std::cell::Cell;
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
@@ -29,137 +26,92 @@ use super::panel::{
 use super::rig::Rig;
 use super::{COPIED_FOR, Companion, lerp, motion, rich};
 
-/// What the row shows is gone by the time it is this far unfolded.
 const ROW_GONE_AT: f32 = 0.3;
-/// How far below its place each thing on the page comes in from, and the preview's text.
 const ITEM_RISE: f32 = 14.;
 const WORDS_RISE: f32 = 8.;
-/// The back button waits for the box's top to be this close to the panel's, not to be cut by it.
 const BACK_ROOM: f32 = 10.;
 const INSET: f32 = 10.;
 const GAP: f32 = 10.;
-// The footer's pills.
 const BUTTON_PADDING: f32 = 11.;
 const BUTTON_GAP: f32 = 6.;
 const BUTTON_ICON: f32 = 12.;
 const BUTTONS_GAP: f32 = 6.;
 const NOTATION_LABEL_WIDTH: f32 = 46.;
 const NOTATION_ICON: f32 = 12.;
-// Hover group: a notation's copy icon lights up over its line.
 const NOTATION: &str = "notation";
-// Hover group: the chevron lights up over the line that unfolds what is under it.
 const UNFOLDS: &str = "unfolds";
 const CHEVRON: f32 = 12.;
 const CHEVRON_GAP: f32 = 4.;
 const PREVIEW_RADIUS: f32 = 10.;
-/// An image clips itself to the corners: its frame's do not cut what it holds. Inside the
-/// frame's border.
+/// A frame's rounded corners do not cut the image in it.
 const IMAGE_RADIUS: f32 = PREVIEW_RADIUS - BORDER;
 const PREVIEW_PADDING: f32 = 10.;
-/// Between a link's page title and the link.
 const LINK_GAP: f32 = 2.;
-/// The tallest a preview gets: past it, an image shrinks and a text scrolls in its box.
 const PREVIEW_MAX_HEIGHT: f32 = 220.;
-/// The tallest an image gets over a file's name or its own text: with that line, the preview is
-/// as tall as the others.
 const IMAGE_OVER_LINE_MAX_HEIGHT: f32 = 181.;
-/// Over and under an image file smaller than its place.
 const SMALL_IMAGE_MARGIN: f32 = 24.;
 const SWATCH_HEIGHT: f32 = 96.;
 const INFO_ROW_HEIGHT: f32 = 30.;
 const INFO_PADDING: f32 = 10.;
-/// SVG code drawn in its line. A sixth of it is margin on each side, taken back on the right to
-/// line up with the values above and below.
 const INFO_DRAWING: f32 = 28.;
 const INFO_DRAWING_MARGIN: f32 = INFO_DRAWING / 6.;
 const APP_ICON: f32 = 14.;
 const APP_ICON_GAP: f32 = 6.;
-/// A link's image while it loads: most pages' images are this wide for their height.
 const LINK_IMAGE_RATIO: f32 = 1.91;
-/// Found, the image comes into focus from this blur as the loading text fades out.
 const LINK_IMAGE_FADE: Duration = Duration::from_millis(400);
 const LINK_IMAGE_BLUR: f32 = 2.;
-/// The loading link image's glow, from dim to bright and back.
 const LOADING_PULSE: f32 = 1.4;
 const LOADING_OPACITY: [f32; 2] = [0.35, 0.8];
-/// Past this, the text shown stops: laying out more would stall the frame.
+/// Laying out more would stall the frame.
 const SHOWN_CHARS: usize = 20_000;
-/// Past this, the files listed stop: each is looked at on the disk.
+/// Each is looked at on the disk.
 const SHOWN_FILES: usize = 100;
 const FILE_ICON: f32 = 14.;
-/// An image file's thumbnail, and the place of the others' icon.
 const FILE_TILE: f32 = 20.;
 const FILE_TILE_RADIUS: f32 = 4.;
-/// Among several, a file's picture is as tall as its name and its folder under it.
 const FILE_TILE_TALL: f32 = 32.;
 const FILE_ICON_TALL: f32 = 20.;
 const FILE_TILE_TALL_RADIUS: f32 = 6.;
 const FILE_ROW_PADDING: f32 = 8.;
-/// Its row, over the divider.
 const FILE_ROW_TALL: f32 = 52.;
 const FILE_IMAGE_RADIUS: f32 = 6.;
-/// Between the row, lit up under the cursor, and the image.
 const FILE_IMAGE_GAP: f32 = 4.;
-/// Left over and under a row that opens, out of the fades at the page's edges.
 const ROW_MARGIN: f32 = 20.;
-/// How much of an image's text shows with it as its file's row opens.
 const TEXT_PEEK: f32 = 40.;
-/// The line under a file's name, where its folder is.
 const FILE_FOLDER_HEIGHT: f32 = 16.;
 
 pub struct Details {
     pub clip: Clip,
-    /// An image clip's full image, and its size as PNG.
     pub image: Option<(Arc<Image>, usize)>,
-    /// A link's page image, when its page can be opened: looked for, found or not.
     pub link_image: Option<LinkPreview>,
-    /// A link's page title, once found.
     pub title: Option<String>,
-    /// A text as it looked where it was copied, when it did look like something.
     rich_text: Option<RichText>,
-    /// The files copied, as found on the disk when the details opened.
     pub files: Vec<CopiedFile>,
-    /// Among several files, the one whose row was opened last. It may be folding back.
     opened: Option<usize>,
     pub measured: Rc<Measured>,
-    /// The row's place in the list, or the card's, when it was opened: it shrinks back there if
-    /// the clip is no longer shown.
     pub from: [f32; 2],
-    /// What the search found in it, as its row or its card shows it.
     pub excerpt: Option<Rc<Excerpt>>,
-    /// Going back to the list: it stays until the list is back in place.
     pub closing: bool,
-    /// The color's notation last copied, by its place among them, or the image's text, and when:
-    /// it says so a moment.
     pub copied: Option<(usize, Instant)>,
 }
 
-/// The page's heights, as last laid out.
 #[derive(Default)]
 pub struct Measured {
-    /// All that scrolls.
     content: Cell<f32>,
     preview: Cell<f32>,
-    /// The text in the preview's box, or the files, their rows folded.
     text: Cell<f32>,
-    /// The preview's box inside its border, whose width the text wraps at.
     inside: Cell<f32>,
-    /// The text read in the image, unfolded.
     read_text: Cell<f32>,
 }
 
-/// From the panel's content edges to the back button and the footer's pills: concentric with
-/// the panel's rounded corners, inside its border.
 fn corner_inset(theme: &ui::Theme) -> f32 {
     f32::from(theme.metrics.panel_radius) - BORDER - COG / 2.
 }
 
-/// The band over the details, as tall as its back button in the corner, and the gap under it.
 fn header_height(theme: &ui::Theme) -> f32 {
     corner_inset(theme) + COG + GAP
 }
 
-/// Where the details scroll, in a panel this tall.
 pub fn scroll(details: Option<&Details>, panel_height: f32, cx: &App) -> panel::Scroll {
     let header = header_height(cx.theme());
     panel::Scroll {
@@ -170,10 +122,8 @@ pub fn scroll(details: Option<&Details>, panel_height: f32, cx: &App) -> panel::
     }
 }
 
-/// Where the text in the preview's box scrolls, with the page scrolled this far.
 pub fn text_scroll(details: Option<&Details>, scrolled: f32, cx: &App) -> panel::Scroll {
     let folded = details.map_or(0., |details| details.measured.text.get());
-    // What a file's row opens onto makes the box taller: the page scrolls it.
     let unfolded = details.map_or(0., Details::unfolded);
     panel::Scroll {
         top: header_height(cx.theme()) - scrolled + BORDER,
@@ -226,26 +176,19 @@ impl Details {
     }
 }
 
-/// A file or folder of a `Files` clip.
 pub struct CopiedFile {
     pub path: PathBuf,
     name: SharedString,
     found: Found,
-    /// An image larger than its thumbnail, once it is read.
     image: Option<Arc<Image>>,
-    /// The text read in an image copied with other files, the words searched marked.
     read_text: Option<Marked>,
-    /// From 0 (folded) to 1 (open): an image's row among several, over the image and its text.
     row: Spring,
-    /// How tall these are, as last laid out.
     under_row: Rc<Cell<f32>>,
 }
 
 enum Found {
-    /// A file, this many bytes.
     File(u64),
     Folder,
-    /// No longer there.
     Gone,
 }
 
@@ -253,7 +196,7 @@ impl CopiedFile {
     fn at(path: &Path) -> Self {
         Self {
             path: path.to_owned(),
-            // A drive's root has no name: it goes by its path.
+            // A drive's root has no name.
             name: path
                 .file_name()
                 .unwrap_or(path.as_os_str())
@@ -277,16 +220,11 @@ impl CopiedFile {
     }
 }
 
-/// A link's page image, while it is looked for and once it is found.
 pub enum LinkPreview {
-    /// Looked for since then.
     Loading(Instant),
     Found {
         image: Arc<Image>,
-        /// Its width over its height.
         ratio: f32,
-        /// Since when it was looked for, and when it was found: the loading text glows on as it
-        /// fades out. `None` if it was saved: it shows at once.
         looked_for: Option<[Instant; 2]>,
     },
     Missing,
@@ -303,7 +241,6 @@ impl LinkPreview {
 }
 
 impl Details {
-    /// Takes the text read in the clip's images if it was since the details opened.
     pub fn follow(&mut self, clips: &Clips) {
         if self.clip.read_text.is_none() {
             let shown = clips.shown().iter().find(|clip| clip.id == self.clip.id);
@@ -312,7 +249,6 @@ impl Details {
         }
     }
 
-    /// Takes the text read in each of several files, if they were.
     pub fn take_file_texts(&mut self, clips: &Clips) {
         if self.has_rows() && self.clip.read_text.is_some() {
             let words = Words::new(clips.query());
@@ -330,12 +266,10 @@ impl Details {
         }
     }
 
-    /// Several files are listed, a row each: an image's opens onto it.
     fn has_rows(&self) -> bool {
         self.files.len() > 1
     }
 
-    /// The only file copied, still there.
     fn only_file(&self) -> Option<&CopiedFile> {
         match self.files.as_slice() {
             [file] if file.is_there() => Some(file),
@@ -343,15 +277,12 @@ impl Details {
         }
     }
 
-    /// Among several files, the one whose row is open, or still folding back.
     fn open_file(&self) -> Option<&CopiedFile> {
         self.files
             .get(self.opened?)
             .filter(|file| file.row.value() > 0.)
     }
 
-    /// The file the footer's actions are about: the only one, or among several the one whose row
-    /// is open. `None` when they are about all of them.
     pub fn picked_file(&self) -> Option<&Path> {
         let file = if self.has_rows() {
             self.open_file().filter(|file| file.row.target() > 0.)
@@ -361,8 +292,6 @@ impl Details {
         file.map(|file| file.path.as_path())
     }
 
-    /// The text read in the clip's only image, or in the one a file's row is open onto, when it
-    /// has some.
     pub fn read_text(&self) -> Option<&str> {
         if self.has_rows() {
             let text = self.open_file()?.read_text.as_ref()?;
@@ -374,8 +303,6 @@ impl Details {
             .filter(|text| !text.is_empty())
     }
 
-    /// How much an action of the footer shows, from 0 to 1: those about the file whose row is open
-    /// come and go with it.
     fn extra_shown(&self, extra: Extra) -> f32 {
         let of_row = matches!(extra, Extra::CopyText | Extra::Open);
         if !of_row || !self.has_rows() {
@@ -389,14 +316,12 @@ impl Details {
             .clamp(0., 1.)
     }
 
-    /// The text of the clip's only image, when the search found something in it.
     pub fn found_text(&self) -> Option<&Marked> {
         self.read_text()
             .filter(|_| !self.has_rows())
             .and(self.excerpt.as_ref()?.read_text.as_ref())
     }
 
-    /// Among several files, the first one whose text holds the most of the words searched.
     pub fn found_row(&self, query: &str) -> Option<usize> {
         let words = Words::new(query);
         let found = self.files.iter().enumerate().filter_map(|(i, file)| {
@@ -406,8 +331,6 @@ impl Details {
         found.max().map(|(_, Reverse(i))| i)
     }
 
-    /// Opens the row of a file onto its image, or folds it back. The others fold back: only one
-    /// is open at a time. Whether it opens.
     pub fn toggle_row(&mut self, i: usize, cx: &App) -> bool {
         let opens = self
             .files
@@ -424,7 +347,6 @@ impl Details {
         opens
     }
 
-    /// Opens the row of a file at once.
     pub fn open_row(&mut self, i: usize, cx: &App) {
         self.expect_under_row(i, cx);
         self.files[i].row.jump(1.);
@@ -438,7 +360,6 @@ impl Details {
         }
     }
 
-    /// About how tall what a file's row opens onto is: its image, and the start of its text.
     fn about_under_row(&self, i: usize, cx: &App) -> f32 {
         let file = &self.files[i];
         let width = self.measured.inside.get() - 2. * INFO_PADDING;
@@ -449,8 +370,6 @@ impl Details {
         FILE_IMAGE_GAP + image + text + INFO_PADDING
     }
 
-    /// Where the files scroll in their box, and the page, `view` tall, to show the row of a file
-    /// with its image, once it is open and the others folded.
     pub fn scrolled_to_row(&self, i: usize, view: f32, scrolled: [f32; 2], cx: &App) -> [f32; 2] {
         let rows = self.files.len();
         row_in_view([i, rows], self.about_under_row(i, cx), view, scrolled)
@@ -462,7 +381,6 @@ impl Details {
         }
     }
 
-    /// How tall what the files' rows are open onto is, as far as they are.
     fn unfolded(&self) -> f32 {
         let files = self.files.iter();
         files
@@ -470,8 +388,6 @@ impl Details {
             .sum()
     }
 
-    /// How much taller the page still gets as something unfolds in it, or shorter as it folds
-    /// back. `None` when nothing does.
     pub fn left_to_unfold(&self, read_text: &Spring) -> Option<f32> {
         let rows = self.files.iter();
         let mut moving = rows
@@ -484,7 +400,6 @@ impl Details {
         Some(left.sum())
     }
 
-    /// A file to read larger than its thumbnail: an image that was not yet.
     pub fn unread_image(&self, i: usize) -> Option<&Path> {
         let file = self.files.get(i)?;
         let unread = file.image.is_none() && file.is_there() && is_image_file(&file.path);
@@ -497,7 +412,6 @@ impl Details {
         }
     }
 
-    /// Takes what was found on the link's page, if it is still waited for.
     pub fn set_link_page(&mut self, page: LinkPage) {
         let Some(LinkPreview::Loading(since)) = self.link_image else {
             return;
@@ -507,8 +421,6 @@ impl Details {
     }
 }
 
-/// [`Details::scrolled_to_row`] for the row `i` of so many, over what is `under_row`. Both
-/// scroll no more than it takes.
 fn row_in_view(
     [i, rows]: [usize; 2],
     under_row: f32,
@@ -536,20 +448,14 @@ fn large_image(image: LargeImage) -> Arc<Image> {
     Arc::new(Image::from_bytes(format, image.bytes))
 }
 
-/// Where the details grow from, in the panel's content: the clip's row or card, as `[left, top,
-/// width, height]`, and its tile or preview in it, from its corner.
 #[derive(Clone, Copy, Debug)]
 pub struct Origin {
     pub bounds: [f32; 4],
     pub tile: [f32; 4],
     pub tile_radius: f32,
-    /// A card in the grid: its preview shows more than a row's tile.
     pub card: bool,
 }
 
-/// The details' page, in the panel's content `size`: a header like the list's, the content
-/// scrolling under it, and a footer if the clip has actions of its own. The clip's `row`, or
-/// card, laid out as listed, unfolds into it from `origin`.
 pub fn render(
     details: &Details,
     rig: &Rig,
@@ -574,14 +480,12 @@ pub fn render(
         rig.geometry.panel_radius - BORDER,
         unfolded,
     );
-    // The row's highlight fades into the body.
     let highlight = Hsla {
         a: colors.row_hover.a * (1. - unfolded),
         ..colors.row_hover
     };
 
     let corner_inset = corner_inset(theme);
-    // Back to the list, a pill like the footer's, under the clip's kind.
     let back_shown = items.next().unwrap_or(1.);
     let back = button(
         "details-back",
@@ -627,7 +531,7 @@ pub fn render(
             let measured = measured.clone();
             move |height| measured.content.set(height)
         }))
-        // Hidden while the row's tile grows into it, and measured for that.
+        // Still laid out while hidden: it is measured.
         .child(
             div()
                 .relative()
@@ -658,8 +562,7 @@ pub fn render(
                 panel::scroll_wheel(this, Scrolled::Details, event, cx)
             }))
             .child(content)
-            // Only as wide as the content: without a footer, they would show past the panel's
-            // rounded corners.
+            // Any wider, they would show past the panel's rounded corners.
             .child(
                 div()
                     .absolute()
@@ -674,7 +577,6 @@ pub fn render(
                     )),
             );
 
-    // Concentric with the panel's rounded corner, as the list's cog.
     let extras = extras(details).map(|extra| {
         let id_name = match extra {
             Extra::CopyText => "details-copy-text",
@@ -705,7 +607,6 @@ pub fn render(
         .gap(px(BUTTONS_GAP))
         .children(extras);
 
-    // It stands still in the panel: the box's edges uncover it as they part.
     let page = div()
         .absolute()
         .top(px(-top))
@@ -741,7 +642,6 @@ pub fn render(
         .id("details")
         .rounded(px(radius))
         .bg(colors.body.blend(highlight))
-        // In the list's place, it takes the mouse from it until it goes back.
         .when(!closing, |details| {
             details
                 .occlude()
@@ -763,8 +663,6 @@ pub fn render(
     let row_shown = fading(unfolded);
     let row = (row_shown > 0.).then(|| {
         let [grown_left, grown_top, grown_width, grown_height] = grown;
-        // A card's line stays under its growing preview. A row's text keeps to its tile's right,
-        // which pushes it out.
         let row = if origin.card {
             row.left(px(grown_left - tile_left - left))
                 .w(px(row_width + grown_width - tile_width))
@@ -791,14 +689,12 @@ pub fn render(
         .children(row)
 }
 
-/// `item` of the page, come in this far: it rises to its place as it fades in.
 fn coming_in<E: Styled>(item: E, shown: f32) -> E {
     item.relative()
         .top(px((1. - shown) * ITEM_RISE))
         .opacity(shown.clamp(0., 1.))
 }
 
-/// Notes the height its parent is laid out at.
 fn measure(height: impl Fn(f32) + 'static) -> impl IntoElement {
     canvas(
         move |bounds, _, _| height(f32::from(bounds.size.height)),
@@ -808,7 +704,6 @@ fn measure(height: impl Fn(f32) + 'static) -> impl IntoElement {
     .size_full()
 }
 
-/// `frame`, noting how wide it is inside its border.
 fn noting_inside(frame: Div, details: &Details) -> Div {
     let measured = details.measured.clone();
     frame.relative().child(
@@ -821,20 +716,15 @@ fn noting_inside(frame: Div, details: &Details) -> Div {
     )
 }
 
-/// How far what the row shows still does, grown this far.
 fn fading(grown: f32) -> f32 {
     (1. - grown / ROW_GONE_AT).clamp(0., 1.)
 }
 
-/// Where the preview is on the page, as far as the body shows it.
 struct PreviewPlace {
-    /// In the panel's content, as `[left, top, width, height]`.
     bounds: [f32; 4],
-    /// How much of its top is scrolled out of sight.
     hidden: f32,
 }
 
-/// Its height comes from the last layout.
 fn preview_place(details: &Details, rig: &Rig, size: [f32; 2], cx: &App) -> PreviewPlace {
     let header = header_height(cx.theme());
     let top = header - rig.details_scroll.value();
@@ -851,8 +741,6 @@ fn preview_place(details: &Details, rig: &Rig, size: [f32; 2], cx: &App) -> Prev
     }
 }
 
-/// The row's tile, or the card's preview, on its way from `origin` to the preview's `place`,
-/// `bounds` so far.
 fn growing_preview(
     details: &Details,
     rig: &Rig,
@@ -872,8 +760,7 @@ fn growing_preview(
     let rounded = |tile: f32, preview: f32| lerp(tile, preview, rig.page.unfolded());
     let radius = rounded(origin.tile_radius, PREVIEW_RADIUS);
     let inner = radius - BORDER;
-    // As wide as the preview's text, which wraps there: a border is not quite `BORDER` wide
-    // on the device's pixels, and a line that just fits would wrap a word earlier.
+    // A border is not quite `BORDER` wide on the device's pixels: a line that just fits would wrap.
     let inside = match details.measured.inside.get() {
         measured if measured > 0. => measured,
         _ => width - 2. * BORDER,
@@ -883,7 +770,6 @@ fn growing_preview(
         .relative()
         .size_full()
         .rounded(px(radius));
-    // Laid out as in the card, it stays so as it fades.
     let card_content = div()
         .absolute()
         .top_0()
@@ -901,7 +787,6 @@ fn growing_preview(
         .w(px(inside))
         .opacity(words)
         .child(text_contents(details, width, cx));
-    // From the tile's crop to the whole image, fit in its place, its corners this round.
     let growing_image = |source: ImageSource, fit: ObjectFit, [top, bottom]: [f32; 2]| {
         div()
             .absolute()
@@ -934,7 +819,6 @@ fn growing_preview(
             )
     };
     let frame = match clip.kind {
-        // The image takes the whole tile, then leaves its place to what is under it.
         Kind::Image | Kind::Files if let Some(image) = PreviewImage::of(details, cx) => {
             let corners = image
                 .corners(inside)
@@ -966,8 +850,6 @@ fn growing_preview(
                 panel::swatch(frame, rgba(hex).into(), inner, &colors)
             })
             .when(origin.card, |frame| frame.child(card_content)),
-        // The glyph, or the card's content, gives way to the text, laid out as in the preview and
-        // revealed.
         _ if origin.card => frame.child(card_content).child(growing_text),
         _ => frame
             .child(
@@ -991,16 +873,11 @@ fn growing_preview(
         .child(frame)
 }
 
-/// What is done with a clip besides copying and pasting it, as its kind allows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Extra {
-    /// The text read in an image, or in the file shown large.
     CopyText,
-    /// A link in the browser, an image or a file with its app.
     Open,
-    /// Files in an Explorer window on their folder, or only the one whose row is open.
     ShowInFolder,
-    /// The web page it was copied from, in the browser.
     OpenPage,
 }
 
@@ -1023,8 +900,6 @@ impl Extra {
     }
 }
 
-/// What the footer offers, as the clip's kind allows and from what was found on the disk: a file
-/// only if it is still there, alone or with its row open, a folder if any of the files is.
 fn extras(details: &Details) -> impl Iterator<Item = Extra> + use<> {
     let clip = &details.clip;
     let there = details
@@ -1051,7 +926,6 @@ fn extras(details: &Details) -> impl Iterator<Item = Extra> + use<> {
     .filter_map(|(extra, offered)| offered.then_some(extra))
 }
 
-/// Without actions, only the margin under the content is left of the footer.
 fn footer_height(details: &Details) -> f32 {
     if extras(details).next().is_some() {
         FOOTER_HEIGHT
@@ -1060,7 +934,6 @@ fn footer_height(details: &Details) -> f32 {
     }
 }
 
-/// A pill of the footer. Once the page is on its way out, it no longer takes the mouse.
 fn button(
     id: &'static str,
     name: IconName,
@@ -1089,15 +962,12 @@ fn button(
         .child(label)
 }
 
-/// Whether the color's notation in this place, or the image's text, was copied a moment ago.
 fn just_copied(details: &Details, notation: usize) -> bool {
     details
         .copied
         .is_some_and(|(copied, at)| copied == notation && at.elapsed() < COPIED_FOR)
 }
 
-/// A color in each notation, a line each, copied with a click. The next of the page's `items`
-/// to come in are the box, then its lines.
 fn notations(
     details: &Details,
     items: &mut impl Iterator<Item = f32>,
@@ -1131,7 +1001,6 @@ fn notations(
                             .flex()
                             .items_center()
                             .gap(px(GAP))
-                            // Its hover stays inside the card's rounded corners.
                             .when(i == 0, |line| line.rounded_t(inner_radius))
                             .when(i == last, |line| line.rounded_b(inner_radius))
                             .when(i < last, |line| {
@@ -1174,9 +1043,6 @@ fn notations(
     )
 }
 
-/// The clip's content, whole: its text, its image as large as fits, its color.
-/// `scrolled` is how far the page and the text in its box are, and `scrollbar_shown` how much
-/// the text's scrollbar shows. The text read in its image is `unfolded` this far.
 fn preview(
     details: &Details,
     width: f32,
@@ -1215,7 +1081,6 @@ fn preview(
         Kind::Link => noting_inside(frame, details)
             .child(text_contents(details, width, cx))
             .into_any_element(),
-        // At most so tall, the rest scrolling in the box.
         Kind::Text | Kind::Code | Kind::Files => {
             let scroll = text_scroll(Some(details), page_scrolled, cx);
             let max = scroll.max();
@@ -1248,7 +1113,6 @@ fn preview(
                         .child(top.rounded_t(px(inner)))
                         .child(bottom.rounded_b(px(inner)))
                 })
-                // Next to the page's, which scrolls what a row is open onto, it would be one too many.
                 .when(!details.closing && unfolded == 0., |frame| {
                     frame.children(panel::scrollbar(
                         Scrolled::Text,
@@ -1272,8 +1136,7 @@ fn preview_frame(colors: &ui::Colors) -> Div {
         .overflow_hidden()
 }
 
-/// An image, or its thumbnail until it is there: read, it still takes a few frames to be
-/// decoded.
+/// Read, an image still takes a few frames to be decoded.
 fn image_source(image: Option<Arc<Image>>, thumbnail: Arc<Image>) -> ImageSource {
     let Some(image) = image else {
         return thumbnail.into();
@@ -1286,12 +1149,10 @@ fn image_source(image: Option<Arc<Image>>, thumbnail: Arc<Image>) -> ImageSource
     })
 }
 
-/// The image a preview shows: an image clip's, or a file copied.
 struct PreviewImage {
     source: ImageSource,
     size: [f32; 2],
     fit: ObjectFit,
-    /// A file's name or its own text is under it.
     over_line: bool,
 }
 
@@ -1323,7 +1184,6 @@ impl PreviewImage {
         })
     }
 
-    /// How tall its place is in a preview `width` wide inside.
     fn height(&self, width: f32) -> f32 {
         let [own_width, own_height] = self.size;
         let max = if self.over_line {
@@ -1338,7 +1198,6 @@ impl PreviewImage {
         }
     }
 
-    /// How round its top and bottom corners are there, where they meet the preview's.
     fn corners(&self, width: f32) -> [f32; 2] {
         let [own_width, own_height] = self.size;
         let height = self.height(width);
@@ -1351,7 +1210,6 @@ impl PreviewImage {
         }
     }
 
-    /// Whether it is left smaller than its place there.
     fn is_small(&self, width: f32) -> bool {
         let [own_width, own_height] = self.size;
         matches!(self.fit, ObjectFit::ScaleDown)
@@ -1360,7 +1218,6 @@ impl PreviewImage {
     }
 }
 
-/// Points down over what is folded, up over what is unfolded.
 fn chevron(unfolded: f32, colors: &ui::Colors) -> impl IntoElement {
     let turn = 0.75 - unfolded.clamp(0., 1.) / 2.;
     icon(IconName::ChevronLeft, colors.text_muted)
@@ -1369,8 +1226,6 @@ fn chevron(unfolded: f32, colors: &ui::Colors) -> impl IntoElement {
         .with_transformation(Transformation::rotate(percentage(turn)))
 }
 
-/// The line under the preview's image: the file's name, and what unfolds the text read in the
-/// image, `unfolded` this far under it. `None` when there is neither.
 fn under_image(details: &Details, unfolded: f32, cx: &Context<Companion>) -> Option<Div> {
     let colors = cx.theme().colors;
     let text = details.read_text();
@@ -1441,8 +1296,6 @@ fn under_image(details: &Details, unfolded: f32, cx: &Context<Companion>) -> Opt
     )
 }
 
-/// The text in a preview `width` wide. A link reads as its page's title, then itself, under
-/// the page's image.
 fn text_contents(details: &Details, width: f32, cx: &Context<Companion>) -> AnyElement {
     let colors = cx.theme().colors;
     let clip = &details.clip;
@@ -1478,9 +1331,6 @@ fn text_contents(details: &Details, width: f32, cx: &Context<Companion>) -> AnyE
         .into_any_element()
 }
 
-/// The files copied, a line each: its image or an icon, its name, and its size or what it is.
-/// Several, each has its folder under its name, and an image's row opens onto it. Alone, its
-/// size and its folder are in the info below. Their box is `width` wide inside.
 fn files(details: &Details, width: f32, cx: &Context<Companion>) -> impl IntoElement {
     let colors = cx.theme().colors;
     let all = Kind::paths(&details.clip.content).count();
@@ -1566,14 +1416,12 @@ fn files(details: &Details, width: f32, cx: &Context<Companion>) -> impl IntoEle
                     .text_color(colors.text_muted)
                     .child(what)
             }))
-            // Without a chevron, its place: the sizes line up.
             .when(any_opens, |row| {
                 let chevron = opens(file).then(|| chevron(open, &colors));
                 row.child(div().flex_none().size(px(CHEVRON)).children(chevron))
             })
             .when(opens(file) && !details.closing, |row| {
                 row.cursor_pointer()
-                    // It stays inside the box's rounded corners.
                     .when(i == 0, |row| row.rounded_t(px(IMAGE_RADIUS)))
                     .when(i + 1 == count && open == 0., |row| {
                         row.rounded_b(px(IMAGE_RADIUS))
@@ -1599,7 +1447,6 @@ fn files(details: &Details, width: f32, cx: &Context<Companion>) -> impl IntoEle
         .children(more)
 }
 
-/// What a file's row opens onto, `open` this far: its image, and the text read in it.
 fn under_row(file: &CopiedFile, open: f32, width: f32, cx: &App) -> Div {
     let colors = cx.theme().colors;
     let width = width - 2. * INFO_PADDING;
@@ -1637,8 +1484,6 @@ fn under_row(file: &CopiedFile, open: f32, width: f32, cx: &App) -> Div {
         )
 }
 
-/// A link as shown, without its scheme nor the slash of a site alone: `x.com/zed/status/1`
-/// for `https://x.com/zed/status/1`, `github.com` for `https://github.com/`.
 pub(super) fn shown_link(link: &str) -> &str {
     let rest = link
         .strip_prefix("https://")
@@ -1649,8 +1494,7 @@ pub(super) fn shown_link(link: &str) -> &str {
         .unwrap_or(rest)
 }
 
-/// `link` wrapping only where its line is full: GPUI would break it after a hyphen, leaving the
-/// line half empty. The word joiners that prevent it show nothing.
+/// GPUI would break it after a hyphen, leaving the line half empty: word joiners prevent it.
 fn unbroken(link: &str) -> String {
     const WORD_JOINER: char = '\u{2060}';
     link.chars()
@@ -1659,8 +1503,6 @@ fn unbroken(link: &str) -> String {
         .collect()
 }
 
-/// A link's page image, `width` wide, or where it will be while it loads: the top of the
-/// link's box, over a divider.
 fn link_image(details: &Details, width: f32, cx: &Context<Companion>) -> Option<AnyElement> {
     let colors = cx.theme().colors;
     let frame = div().w_full().border_b_1().border_color(colors.tile_border);
@@ -1728,13 +1570,11 @@ fn link_image(details: &Details, width: f32, cx: &Context<Companion>) -> Option<
     }
 }
 
-/// From 0 to 1, slow at both ends, as CSS's `ease-in-out`.
 fn ease_in_out(x: f32) -> f32 {
     let x = x.clamp(0., 1.);
     x * x * (3. - 2. * x)
 }
 
-/// The clip's text, whole up to a point, as it looked where it was copied. Code is monospaced.
 fn text_preview(details: &Details, cx: &App) -> Div {
     let theme = cx.theme();
     let clip = &details.clip;
@@ -1759,8 +1599,6 @@ fn text_frame() -> Div {
     div().p(px(PREVIEW_PADDING)).text_size(px(ROW_TEXT_SIZE))
 }
 
-/// What is known about the clip, a line each. The next of the page's `items` to come in are the
-/// box, then its lines.
 fn info(
     details: &Details,
     items: &mut impl Iterator<Item = f32>,
@@ -1768,7 +1606,6 @@ fn info(
 ) -> impl IntoElement {
     let colors = cx.theme().colors;
     let clip = &details.clip;
-    // A click on the app shows only the clips copied from there.
     let source = clip.source_app.as_ref().map_or_else(
         || div().child("Unknown").into_any_element(),
         |app| {
@@ -1797,7 +1634,6 @@ fn info(
                 .into_any_element()
         },
     );
-    // A click on the site shows only the clips copied from there.
     let page = clip.source_site().map(|site| {
         let filter = site.clone();
         div()
@@ -1858,7 +1694,6 @@ fn info(
                 lines.push(("Site", site.into_any_element()));
             }
         }
-        // As copied: the other notations are above.
         Kind::Color => lines.push(("Value", text(clip.content.trim().to_owned()))),
         Kind::Image => {
             if let Some(image) = &clip.image {
@@ -1881,7 +1716,6 @@ fn info(
                 }
                 _ => lines.push(("Items", text(items.to_string()))),
             }
-            // Several, each has its folder under its name, above.
             if let Some(folder) = Kind::paths(&clip.content)
                 .next()
                 .filter(|_| items == 1)
@@ -1932,8 +1766,6 @@ fn text(value: impl Into<SharedString>) -> AnyElement {
         .into_any_element()
 }
 
-/// A path, without its middle folders when it is too long for its line, against its line's end
-/// or its start.
 fn path(value: String, at_end: bool) -> AnyElement {
     container_query(move |size, window, _| {
         let style = window.text_style();
@@ -1964,8 +1796,6 @@ fn path(value: String, at_end: bool) -> AnyElement {
     .into_any_element()
 }
 
-/// `path` with as few of its middle folders as it takes to fit left out: `C:\Users\…\src\ui`.
-/// Its drive, or its server, and its last folder always stay.
 fn shortened(path: &str, fits: impl Fn(&str) -> bool) -> String {
     if fits(path) {
         return path.to_owned();
@@ -1984,7 +1814,6 @@ fn shortened(path: &str, fits: impl Fn(&str) -> bool) -> String {
     shown
 }
 
-/// What the clip is. Files copied are told apart from folders as found on the disk.
 fn label(details: &Details) -> &'static str {
     match details.clip.kind {
         Kind::Text => "Text",
@@ -2010,7 +1839,6 @@ fn files_label(files: &[CopiedFile]) -> &'static str {
     }
 }
 
-/// The local date and time: "Dec 14, 2026 at 14:32".
 fn copied_on(at: i64) -> String {
     Timestamp::from_millisecond(at)
         .map(|at| {
@@ -2021,7 +1849,6 @@ fn copied_on(at: i64) -> String {
         .unwrap_or_default()
 }
 
-/// A size in bytes, in the largest unit under a thousand: "840 B", "12.4 KB", "3.1 MB".
 fn bytes(size: usize) -> String {
     const UNITS: [&str; 3] = ["KB", "MB", "GB"];
     if size < 1000 {
@@ -2044,20 +1871,15 @@ mod tests {
     fn a_row_scrolls_into_sight_with_its_image() {
         let row = FILE_ROW_TALL + BORDER;
         let box_height = PREVIEW_MAX_HEIGHT - 2. * BORDER;
-        // Already in sight, nothing moves.
         assert_eq!(row_in_view([0, 9], 200., 400., [0., 0.]), [0., 0.]);
         assert_eq!(row_in_view([2, 9], 200., 400., [0., 5.]), [0., 5.]);
-        // Under the page's end, it only comes up as much as it takes.
         let under = 4. * row + 200. + ROW_MARGIN - 400.;
         assert_eq!(row_in_view([3, 4], 200., 400., [0., 0.]), [0., under]);
-        // Cut by the end of its box, the list scrolls first.
         let [list, page] = row_in_view([6, 9], 200., 400., [0., 0.]);
         assert_eq!(list, 7. * row + ROW_MARGIN - box_height);
         assert_eq!(list + page, 7. * row + 200. + ROW_MARGIN - 400.);
-        // The last one, to the list's end.
         let [list, _] = row_in_view([8, 9], 200., 400., [0., 0.]);
         assert_eq!(list, 9. * row - BORDER - box_height);
-        // Taller than the page, or over its start: from its own start.
         let start = 3. * row - ROW_MARGIN;
         assert_eq!(row_in_view([3, 4], 900., 400., [0., 0.]), [0., start]);
         assert_eq!(row_in_view([0, 4], 200., 400., [0., 300.]), [0., 0.]);
@@ -2077,7 +1899,6 @@ mod tests {
         let with_text = image(photo, ObjectFit::Contain, true);
         assert_eq!(with_text.height(338.), IMAGE_OVER_LINE_MAX_HEIGHT);
         assert_eq!(with_text.corners(338.), [IMAGE_RADIUS; 2]);
-        // From side to side, its bottom is straight over the line.
         let wide = image([676., 200.], ObjectFit::ScaleDown, true);
         assert_eq!(wide.height(338.), 100.);
         assert_eq!(wide.corners(338.), [IMAGE_RADIUS, 0.]);

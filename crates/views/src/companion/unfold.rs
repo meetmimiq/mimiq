@@ -1,45 +1,30 @@
-//! A clip's row, or its card, unfolding into its details, and folding back. The box's edges, the
-//! preview and each thing on the page have a spring of their own: they follow one another instead
-//! of moving as one. The rest of the list parts to make room.
-
 use gpui::SpringConfig;
 use ui::Spring;
 
 use super::{lerp, motion};
 
-// The preview leads, the box follows, its bottom last.
 const WIDTH: SpringConfig = motion::spring(420., 33.);
 const RISE: SpringConfig = motion::spring(330., 31.);
 const TOP: SpringConfig = motion::spring(360., 35.);
 const BOTTOM: SpringConfig = motion::spring(300., 33.);
-/// Folding back, they all go together, without a bounce.
 const FOLD: SpringConfig = motion::spring(430., 41.);
-// What is on the page comes in one after another, and leaves at once, ahead of the box.
 const ITEM: SpringConfig = motion::spring(420., 29.);
 const ITEM_GONE: SpringConfig = motion::spring(1100., 66.);
-/// In seconds from the start, then from one to the next.
 const ITEMS_AFTER: f32 = 0.07;
 const ITEMS_APART: f32 = 0.026;
-/// Those further down come in with the last one.
 const ITEMS: usize = 16;
-/// The preview's text shows from this wide on, whole a little further.
 const WORDS_FROM: f32 = 0.9;
 const WORDS_OVER: f32 = 0.09;
-/// The list stays as it is until the row has unfolded this far.
 const LIST_FADES_FROM: f32 = 0.26;
-/// Folded back, to less than half a pixel.
 const FOLDED: f32 = 0.001;
-/// Two places in the list closer than this are the same.
 const SAME_PLACE: f32 = 1.;
 
-/// From 0 (the clip list) to 1 (a clip's details).
 pub struct Unfold {
     width: Spring,
     rise: Spring,
     top: Spring,
     bottom: Spring,
     items: [Spring; ITEMS],
-    /// Seconds since it opened, while it does.
     opened_for: Option<f32>,
     turned: Spring,
 }
@@ -77,7 +62,6 @@ impl Unfold {
         self.opened_for = None;
     }
 
-    /// Folded back at once. The eyes still take their time.
     pub fn fold(&mut self) {
         for edge in self.edges() {
             edge.jump(0.);
@@ -126,29 +110,24 @@ impl Unfold {
             .all(|edge| edge.value() < FOLDED)
     }
 
-    /// The preview is in its place, for good.
     pub fn is_settled(&self) -> bool {
         [&self.width, &self.rise]
             .iter()
             .all(|side| side.target() == 1. && side.is_at_rest())
     }
 
-    /// How far the companion has turned to the details.
     pub fn turned(&self) -> f32 {
         self.turned.value().clamp(0., 1.)
     }
 
-    /// How tall the box is, from the row's height to the panel's.
     pub fn unfolded(&self) -> f32 {
         ((self.top.value() + self.bottom.value()) / 2.).clamp(0., 1.)
     }
 
-    /// How wide the preview and the box are, from the tile's and the row's.
     pub fn widened(&self) -> f32 {
         self.width.value().clamp(0., 1.)
     }
 
-    /// How large the preview is, from the tile. It goes a hair past its size.
     pub fn grown(&self) -> f32 {
         (self.width.value() + self.rise.value()) / 2.
     }
@@ -157,7 +136,6 @@ impl Unfold {
         (1. - (self.unfolded() - LIST_FADES_FROM) / (1. - LIST_FADES_FROM)).clamp(0., 1.)
     }
 
-    /// How far each thing on the page has come in, from its top to its bottom.
     pub fn items(&self) -> impl Iterator<Item = f32> {
         let last = self.items[ITEMS - 1].value();
         self.items
@@ -166,15 +144,11 @@ impl Unfold {
             .chain(std::iter::repeat(last))
     }
 
-    /// How far the preview's text shows. It is laid out at its full width: it waits for the
-    /// preview to be about as wide, rather than show cut.
     pub fn words(&self) -> f32 {
         let wide = (self.width.value() - WORDS_FROM) / WORDS_OVER;
         self.items[0].value().clamp(0., 1.) * wide.clamp(0., 1.)
     }
 
-    /// The box, as `[left, top, width, height]`, growing out of the `row`'s bounds to all of
-    /// `size`.
     pub fn bounds(
         &self,
         [left, top, width, height]: [f32; 4],
@@ -193,8 +167,6 @@ impl Unfold {
         ]
     }
 
-    /// The preview, as `[left, top, width, height]`, growing out of the `tile`'s bounds to its
-    /// `place`.
     pub fn preview(&self, tile: [f32; 4], place: [f32; 4]) -> [f32; 4] {
         let (across, up) = (self.width.value(), self.rise.value());
         [
@@ -205,8 +177,6 @@ impl Unfold {
         ]
     }
 
-    /// The list parting around the row `at` this place in it, `[left, top]`, whose bounds the
-    /// box grows from.
     pub fn parting(&self, at: [f32; 2], row: [f32; 4], size: [f32; 2]) -> Parting {
         let [left, top, width, height] = self.bounds(row, size);
         Parting {
@@ -219,7 +189,6 @@ impl Unfold {
     }
 }
 
-/// How far the unfolding row pushes what is on each of its sides.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Parting {
     at: [f32; 2],
@@ -230,8 +199,6 @@ pub struct Parting {
 }
 
 impl Parting {
-    /// How far what is at `[left, top]` in the list is pushed, `[x, y]`: what is above goes up,
-    /// what is below goes down, and the cards on the same line go aside.
     pub fn push(&self, [left, top]: [f32; 2]) -> [f32; 2] {
         let [at_left, at_top] = self.at;
         if top < at_top - SAME_PLACE {
@@ -297,7 +264,6 @@ mod tests {
         let items: Vec<f32> = page.items().take(5).collect();
         assert!(items.windows(2).all(|pair| pair[0] >= pair[1]));
         assert!(items[0] > 0.3 && items[4] == 0.);
-        // Closed before they all came, none comes in any more.
         page.close();
         run(&mut page, 0.3);
         assert!(page.items().take(ITEMS).all(|item| item < 0.02));
@@ -323,7 +289,6 @@ mod tests {
                         assert!(y + h <= box_top + box_height + 1., "{top} {height}");
                     }
                 };
-                // Turned back half-way, then again.
                 check(0.12, true);
                 check(0.08, false);
                 check(1., true);

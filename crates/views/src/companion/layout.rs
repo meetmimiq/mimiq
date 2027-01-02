@@ -1,18 +1,12 @@
-//! Where the clip list's rows, or the grid's cards, and period headers sit, from the top of the
-//! list.
-
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use state::{Clip, ClipsView};
 
 use super::panel::{CARD_HEIGHT, CARD_PITCH, GRID_COLUMNS, LIST_INSET, ROW_HEIGHT, ROW_PITCH};
 
-/// A period header's height, from its top to the first row's.
 pub const SECTION_PITCH: f32 = 26.;
-/// The extra space above every header but the first.
 const SECTION_GAP: f32 = 8.;
 
-/// When a clip was copied, in the calendar's local days.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Period {
     Today,
@@ -23,7 +17,6 @@ pub enum Period {
 }
 
 impl Period {
-    /// How many days ago each one starts, but the last, which never does.
     const STARTS: [(Self, i64); 4] = [
         (Self::Today, 0),
         (Self::Yesterday, 1),
@@ -31,8 +24,7 @@ impl Period {
         (Self::Month, 29),
     ];
 
-    /// When each one starts, at midnight, in Unix milliseconds. Comparing a clip's time to these
-    /// is much faster than finding its day, for a long list laid out at every frame.
+    /// Much faster than finding each clip's day, at every frame.
     fn starts(now: i64, tz: &TimeZone) -> [(Self, i64); 4] {
         let today = Timestamp::from_millisecond(now)
             .unwrap_or_default()
@@ -68,24 +60,19 @@ impl Period {
 pub struct Section {
     pub period: Period,
     pub top: f32,
-    /// The row it heads.
     pub first: usize,
 }
 
 #[derive(Default)]
 pub struct Layout {
     pub view: ClipsView,
-    /// Each clip's top.
     pub rows: Vec<f32>,
-    /// Each clip's column, from the left: always the first in a list.
     pub columns: Vec<usize>,
     pub sections: Vec<Section>,
-    /// How many more clips the list has after these, not read yet.
     pub unread: usize,
 }
 
 impl Layout {
-    /// `now` and the clips' times are Unix times in milliseconds.
     pub fn new(clips: &[Clip], now: i64, view: ClipsView) -> Self {
         let starts = Period::starts(now, &TimeZone::system());
         Self::of_periods(
@@ -94,7 +81,6 @@ impl Layout {
         )
     }
 
-    /// Clips only, without headers.
     pub fn plain(rows: usize, view: ClipsView) -> Self {
         let mut layout = Self::of_periods((0..rows).map(|_| Period::Today), view);
         layout.rows.iter_mut().for_each(|top| *top -= SECTION_PITCH);
@@ -138,7 +124,6 @@ impl Layout {
         layout
     }
 
-    /// How many clips sit side by side.
     pub fn per_line(&self) -> usize {
         match self.view {
             ClipsView::List => 1,
@@ -146,7 +131,6 @@ impl Layout {
         }
     }
 
-    /// From a line's top to the next one's.
     pub fn pitch(&self) -> f32 {
         match self.view {
             ClipsView::List => ROW_PITCH,
@@ -154,7 +138,6 @@ impl Layout {
         }
     }
 
-    /// How tall a row, or a card, is.
     pub fn item_height(&self) -> f32 {
         match self.view {
             ClipsView::List => ROW_HEIGHT,
@@ -162,7 +145,6 @@ impl Layout {
         }
     }
 
-    /// How tall the list's content is, inset and unread clips included.
     pub fn height(&self) -> f32 {
         self.rows.last().map_or(0., |top| {
             let per_line = self.per_line();
@@ -172,7 +154,6 @@ impl Layout {
         })
     }
 
-    /// Clip `i`'s place from the list's top left corner, its columns `column_pitch` apart.
     pub fn spot(&self, i: usize, column_pitch: f32) -> [f32; 2] {
         let column = self.columns.get(i).copied().unwrap_or(0);
         [
@@ -181,7 +162,6 @@ impl Layout {
         ]
     }
 
-    /// Where clip `i`'s line starts showing, its header included when it opens a section.
     pub fn reach(&self, i: usize) -> f32 {
         let top = self.rows.get(i).copied().unwrap_or(0.);
         self.sections
@@ -190,7 +170,6 @@ impl Layout {
             .map_or(top, |section| section.top)
     }
 
-    /// The clip on the line below clip `i`'s, or above it, in its column or the nearest one.
     pub fn next_line(&self, i: usize, down: bool) -> Option<usize> {
         let top = *self.rows.get(i)?;
         let column = self.columns[i];
@@ -317,7 +296,6 @@ mod tests {
             layout.sections[1].top,
             SECTION_PITCH + 2. * CARD_PITCH + SECTION_GAP
         );
-        // The cards beside a section's first are under its header too.
         assert_eq!(layout.reach(1), 0.);
         assert_eq!(layout.reach(3), layout.rows[3]);
     }
@@ -338,7 +316,6 @@ mod tests {
     #[test]
     fn days_are_local() {
         let tz = TimeZone::fixed(jiff::tz::offset(2));
-        // 23:00 UTC is already the next day at UTC+2.
         let (late, next) = (DAY - HOUR, DAY + HOUR);
         let period = |tz: TimeZone| Period::of(late, &Period::starts(next, &tz));
         assert_eq!(period(TimeZone::UTC), Period::Yesterday);

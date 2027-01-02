@@ -1,8 +1,3 @@
-//! The stage of Mimiq Wrapped, and the score of its moments: what comes on how many
-//! milliseconds after a moment began, and where, in pixels from the top-left corner of the
-//! panel's inside. The eyes play every moment: they gulp what was said, drop each moment's figure
-//! into a row of chips at the bottom, and the chips open into the summary's tiles at the end.
-
 use std::f32::consts::PI;
 
 use gpui::{FontWeight, Hsla, SharedString, SpringConfig, rgba};
@@ -23,14 +18,11 @@ use super::wrapped::{
 };
 use super::{lerp, noise};
 
-/// The stage's physics step, the springs' own, in ms.
 const STEP: f32 = 1000. / 240.;
 const SALT: usize = 7;
 
-/// The stage's margin, on both sides.
 pub const INSET: f32 = 16.;
 const LABEL_Y: f32 = 49.;
-/// A label by the eyes, small at the top left.
 const LABEL_BESIDE: f32 = 30.;
 const TOP_EYES: [f32; 2] = [17., 6.5];
 const DOCK_BOTTOM: f32 = 26.;
@@ -38,7 +30,6 @@ pub const DOCK_GAP: f32 = 6.;
 pub const CHIP_TEXT: f32 = 11.5;
 pub const CHIP_PADDING: [f32; 2] = [10., 4.];
 pub const CHIP_HEIGHT: f32 = 22.;
-/// What comes before a chip's words: an app's icon, or a color's dot.
 pub const CHIP_ICON: f32 = 13.;
 pub const CHIP_DOT: f32 = 8.;
 pub const CHIP_MARK_GAP: f32 = 5.;
@@ -49,12 +40,9 @@ pub const SMALL: f32 = 11.;
 const RISE: f32 = 8.;
 pub const BLURRED: f32 = 8.;
 const FIGURE_FROM: f32 = 1.5;
-/// A figure's first glyph starts this share of its size in from its left.
 const BEARING: f32 = 0.04;
-/// Figures are set this tight, in ems.
 pub const TIGHT: f32 = -0.045;
-/// Eyes this big are squashed no wider than leaves this many radii between their centres, or
-/// they would merge.
+/// Any wider, they would merge.
 const BIG_EYES: f32 = 12.;
 const SQUASH_ROOM: f32 = 2.5;
 const GULPED_SCALE: f32 = 0.05;
@@ -69,59 +57,43 @@ const CHIP_FROM: f32 = 0.5;
 
 const GRAVITY: f32 = 2200.;
 const DROP_GRAVITY: f32 = 2600.;
-/// Seconds a dot takes to light up or out.
 const LIGHTS_IN: f32 = 0.3;
 
-// Copies: a dot for so many copies, piled by month in two columns.
 pub const DOT: f32 = 9.;
 const DOT_PITCH: f32 = 11.;
 const MONTHS_BASE: f32 = 386.;
 const MAX_DOTS: usize = 260;
 const MAX_PILE: usize = 30;
-// Apps: the same dots, sorted again into a pile for each app.
 const APPS_BASE: f32 = 382.;
-/// When the first one leaves for its app.
 const SORTS_AFTER: f32 = 450.;
 const COLUMN_GAP: f32 = 14.;
 const PER_LINE: usize = 6;
-/// Fewer side by side when the piles fit taller.
 const MIN_PER_LINE: usize = 5;
-/// The tallest pile's height, as near as the dots allow.
 const PILE_HEIGHT: f32 = 182.;
 const MIN_PITCH: f32 = 5.;
 const APP_ICON: f32 = 22.;
 const APP_FIGURE: f32 = 56.;
-/// The top app's icon and the gap after it, beside its name, as shares of the name's size.
 pub const APP_FIGURE_ICON: f32 = 44. / 56.;
 pub const APP_FIGURE_GAP: f32 = 12. / 56.;
-// Kinds: a bar for each, the first one pushed out by the eyes.
 const BARS_TOP: f32 = 200.;
 const BAR_PITCH: f32 = 46.;
 pub const BAR_HEIGHT: f32 = 36.;
 const BAR_LENGTH: f32 = 250.;
 const BAR_TEXT: f32 = 13.;
-/// The pushed bar ends this far from the eye pushing it.
 const PUSH_GAP: f32 = 6.;
 const SHOWN_KINDS: usize = 5;
-// Hours.
 const HOURS_BASE: f32 = 392.;
 const HOURS_HEIGHT: f32 = 146.;
 const HOUR_GAP: f32 = 4.;
-// The clip used the most, held up on a card.
 pub const CARD_HEIGHT: f32 = 176.;
 const CARD_Y: f32 = 160.;
 const CARD_FROM: f32 = -150.;
-// Colors.
 const SWATCHES: usize = 4;
 pub const SWATCH: f32 = 62.;
 const FLOOD_RADIUS: f32 = 640.;
-/// Shrinking back under this, the color lets the words and the eyes go.
 const FLOOD_LETS_GO: f32 = 280.;
 const FLOOD_LEFT: f32 = 4.;
-/// The eyes by the color's name, their middle this far in from the right margin, and the room
-/// they take from it.
 const COLOR_EYES: [f32; 2] = [22., 50.];
-// Summary.
 const TILE_GAP: f32 = 8.;
 const ROWS: [[f32; 2]; 3] = [[72., 110.], [190., 106.], [304., 106.]];
 const BUTTONS_Y: f32 = 446.;
@@ -137,14 +109,10 @@ const HOUR_GROWS: SpringConfig = spring(300., 22.);
 const CARD_FALLS: SpringConfig = spring(60., 10.);
 const CARD_FADES: SpringConfig = spring(20., 9.);
 
-/// The notes the dots fall on, in turn.
 const RAIN: [i32; 7] = [0, 3, 1, 4, 2, 5, -1];
-/// How far apart the notes of a run are, in ms.
 const RUN_EVERY: f32 = 44.;
-/// How many notes the tallest hour is above the lowest ones, and where these start.
 const HOUR_NOTES: f32 = 9.;
 const LOWEST_HOUR: i32 = -5;
-/// The eyes hop along the hours, touching them every pi times this.
 const STRIDE: f32 = 9.;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -160,7 +128,6 @@ pub enum Moment {
 }
 
 impl Moment {
-    /// Those the year has something to say on.
     pub fn of(wrapped: &Wrapped) -> Vec<Self> {
         if wrapped.copies == 0 {
             return vec![Self::Year];
@@ -180,18 +147,15 @@ impl Moment {
         .collect()
     }
 
-    /// How far up the scale it sounds: a note higher than the one before.
     fn note(self) -> i32 {
         self as i32 - Self::Copies as i32
     }
 
-    /// Whether it leaves a chip at the bottom, for the summary.
     fn docks(self) -> bool {
         !matches!(self, Self::Year | Self::Summary)
     }
 }
 
-/// What a text is written in, on the panel or on the color filling it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tone {
     Text,
@@ -204,10 +168,8 @@ pub enum Look {
         text: SharedString,
         size: f32,
         tone: Tone,
-        /// Wrapped across the stage, centred.
         wrap: bool,
     },
-    /// Words whose end lights up in the accent.
     Lit {
         start: SharedString,
         end: SharedString,
@@ -217,11 +179,9 @@ pub enum Look {
         size: f32,
         tone: Tone,
     },
-    /// The top app's icon and name, its name `size` big.
     App {
         size: f32,
     },
-    /// The icon of an app, or of all the others past the top ones.
     Icon {
         app: usize,
         size: f32,
@@ -240,40 +200,30 @@ pub enum Look {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Role {
-    /// Gulped by the eyes when the moment goes.
     Said,
-    /// Goes down into the row below as the moment's chip.
     Figure(Moment),
     Chip(Moment),
     Card,
     Buttons,
-    /// On its way out.
     Leaving,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Id(u32);
 
-/// Something on stage: words, a figure, a picture, a chip.
 pub struct Actor {
     id: Id,
     role: Role,
     pub look: Look,
-    /// Which of its points is at `x`: 0 its left, 0.5 its middle, 1 its right. Its middle is
-    /// at `y`.
     pub anchor: f32,
-    /// Measured, for what is placed by it.
     pub width: f32,
     pub x: Spring,
     pub y: Spring,
     pub scale: Spring,
     pub opacity: Spring,
     pub blur: Spring,
-    /// From 0 to 1: a chip just added, or a note's end lit.
     pub lit: Spring,
-    /// Coming on, it rises from this far below.
     rise: f32,
-    /// Coming on, it lands from this big.
     pop_from: Option<f32>,
     shows_at: f32,
     fades_at: f32,
@@ -317,12 +267,10 @@ impl Actor {
     }
 }
 
-/// A dot standing for some copies: spat out by the eyes, piled up, sorted again, dropped.
 pub struct Dot {
     pub x: f32,
     pub y: f32,
     pub size: f32,
-    /// From 0 to 1, in the accent.
     pub lit: f32,
     vx: f32,
     vy: f32,
@@ -334,7 +282,6 @@ pub struct Dot {
     flying: bool,
     landed: bool,
     falling: bool,
-    /// Sorted again: when, where to, in which group, how big, and how much higher it is thrown.
     sorts_at: f32,
     sorted: ([f32; 2], usize, f32, f32),
     drops_at: f32,
@@ -367,8 +314,6 @@ impl Dot {
         self.flying || self.landed || self.falling
     }
 
-    /// Throws it up at `vy`, or as fast as it takes to reach its place, and across at the speed
-    /// that lands it there.
     fn throw(&mut self, vy: f32) {
         let fall = self.to[1] - self.y;
         let vy = vy.min(-(2. * GRAVITY * (-fall).max(0.)).sqrt());
@@ -379,7 +324,6 @@ impl Dot {
         self.landed = false;
     }
 
-    /// Whether it lands now.
     fn tick(&mut self, now: f32, dt: f32, eyes: [f32; 2]) -> bool {
         if now >= self.lights_at {
             self.lights_at = f32::INFINITY;
@@ -422,7 +366,6 @@ impl Dot {
     }
 }
 
-/// A bar for a kind of clip, as long as its share.
 pub struct Bar {
     pub label: SharedString,
     pub label_width: f32,
@@ -435,7 +378,6 @@ pub struct Bar {
     grows: SpringConfig,
 }
 
-/// An hour of the day, as tall as its copies.
 pub struct HourBar {
     pub x: f32,
     pub width: f32,
@@ -444,7 +386,6 @@ pub struct HourBar {
     pub lit: f32,
     lit_to: f32,
     grows_at: f32,
-    /// How far down it has fallen.
     pub fall: f32,
     speed: f32,
     drops_at: f32,
@@ -460,7 +401,6 @@ impl HourBar {
     }
 }
 
-/// The color copied the most, filling the panel from the eyes.
 pub struct Flood {
     pub color: Hsla,
     pub x: Spring,
@@ -470,31 +410,24 @@ pub struct Flood {
     gone_at: f32,
 }
 
-/// A summary's tile, grown out of a chip.
 pub struct Tile {
     pub moment: Moment,
-    /// The chip it was.
     pub was: Look,
     pub x: Spring,
     pub y: Spring,
     pub width: Spring,
     pub height: Spring,
-    /// Its full size.
     pub size: [f32; 2],
-    /// From 0 to 1 as its content comes in.
     pub content: Spring,
     content_at: f32,
 }
 
-/// Where the eyes are sent: their centres, and their radius.
 #[derive(Clone, Copy, Debug)]
 pub struct Placement {
     pub at: [[f32; 2]; 2],
     pub radius: f32,
 }
 
-/// The apps' piles: how many dots in each, how wide, how many dots side by side, and how far
-/// apart.
 struct Columns {
     counts: Vec<usize>,
     width: f32,
@@ -511,7 +444,6 @@ impl Columns {
         self.x(column) + self.width / 2.
     }
 
-    /// A dot's size: smaller as they are closer together.
     fn dot(&self) -> f32 {
         DOT * self.pitch / DOT_PITCH
     }
@@ -521,17 +453,14 @@ impl Columns {
     }
 }
 
-/// Measures text, as shaped in the app's font.
 pub trait Measure {
     fn width(&self, text: &str, size: f32, weight: FontWeight) -> f32;
 
-    /// A figure's, set tight.
     fn figure(&self, text: &str, size: f32) -> f32 {
         self.width(text, size, FontWeight::SEMIBOLD) + TIGHT * size * text.chars().count() as f32
     }
 }
 
-/// A moment's window of time in a step: what falls in it happens now.
 #[derive(Clone, Copy)]
 struct Beats {
     from: f32,
@@ -545,26 +474,19 @@ impl Beats {
 }
 
 pub struct Scene {
-    /// The panel's inside.
     pub size: [f32; 2],
-    /// The panel, whose bottom-right corner the eyes are placed from.
     panel: [f32; 2],
-    /// Words take it on the color filling the panel.
     ink: Hsla,
     time: f32,
-    /// When the moment shown began.
     began: f32,
     carry: f32,
     pub moment: Moment,
-    /// How long the moment shown plays.
     lasts: f32,
     next_id: u32,
     pub actors: Vec<Actor>,
     label: Option<Id>,
     figure: Option<Id>,
     note: Option<Id>,
-    /// When the summary's eyes come back to the top, once the color has gone back into its
-    /// chip, and how many tiles it then unfolds.
     unfolds: (f32, usize),
     pub dots: Vec<Dot>,
     piles: [usize; 12],
@@ -576,10 +498,8 @@ pub struct Scene {
     pushing: bool,
     bars_gone_at: f32,
     pub hours: Vec<HourBar>,
-    /// The eyes hop along the hours' tops, this far across.
     path: Option<Spring>,
     pub flood: Option<Flood>,
-    /// From 0 to 1 as the color covers the panel: words then show on it.
     pub flooded: Spring,
     pub tiles: Vec<Tile>,
     pub eyes: Placement,
@@ -630,8 +550,6 @@ impl Scene {
         }
     }
 
-    /// An empty stage, to start again from a moment further on or back, with the chips of those
-    /// before it already in their row.
     pub fn again(
         &self,
         rig: &Rig,
@@ -656,12 +574,10 @@ impl Scene {
         scene
     }
 
-    /// From 0 to 1 as the moment shown plays.
     pub fn progress(&self) -> f32 {
         ((self.time - self.began) / self.lasts).clamp(0., 1.)
     }
 
-    /// Plays `to` on from `from`, the moment before it.
     pub fn follow(
         &mut self,
         from: Moment,
@@ -674,7 +590,6 @@ impl Scene {
         self.begin(to, 0., rig);
     }
 
-    /// Plays `moment` after `delay` ms.
     pub fn begin(&mut self, moment: Moment, delay: f32, rig: &mut Rig) {
         self.moment = moment;
         self.began = self.time + delay;
@@ -728,7 +643,6 @@ impl Scene {
             self.said("Your year with Mimiq", [middle, 214.], SAID, 0.5, 0.);
             play(Sound::Hello);
         }
-        // Its eyes open on each syllable of its name.
         if b.at(40.) {
             squash(rig, 0.9, 1.14);
         }
@@ -897,7 +811,6 @@ impl Scene {
             }
             self.sort_dots(&groups);
         }
-        // "Wee": the dots all leap to their app.
         if b.at(SORTS_AFTER) {
             play_with(Sound::Throw, 1., 0.7);
         }
@@ -1000,7 +913,6 @@ impl Scene {
                 Role::Figure(Moment::Kinds),
             ));
         }
-        // They push the first bar out, and the others follow.
         if b.at(700.) {
             self.pushing = true;
             play(Sound::Push);
@@ -1044,7 +956,6 @@ impl Scene {
             if !self.bars.is_empty() {
                 play(Sound::Retract);
             }
-            // They pull the first bar back in on their way, and the others follow.
             self.place_eyes(
                 rig,
                 [[INSET + 10., BARS_TOP], [INSET + 32., BARS_TOP]],
@@ -1084,7 +995,6 @@ impl Scene {
             squash(rig, 1.35, 0.7);
             play(Sound::Perch);
         }
-        // The day is heard as it rises: each hour as high as its copies.
         if b.at(320.) {
             play_run(
                 Sound::Glint,
@@ -1103,7 +1013,7 @@ impl Scene {
             }
         }
         if b.at(520.) {
-            // Let go of the first bar, or it would follow them along the hours.
+            // Let go of, or it would follow them along the hours.
             self.pushing = false;
             if let Some(first) = self.bars.first_mut() {
                 first.width.to_with(0., motion::QUICK);
@@ -1182,7 +1092,6 @@ impl Scene {
             }
             play(Sound::Card);
         }
-        // They come down to hold the card by its top corners.
         if b.at(700.) {
             let top = CARD_Y - CARD_HEIGHT / 2.;
             self.place_eyes(
@@ -1245,7 +1154,6 @@ impl Scene {
             squash(rig, 0.8, 1.25);
             play(Sound::Inhale);
         }
-        // Mimiq takes the color from its eyes out, as its body does when one is copied.
         let mut color: Hsla = rgba(top).into();
         color.a = 1.;
         if b.at(820.) {
@@ -1312,7 +1220,6 @@ impl Scene {
             self.lasts = at + 560. + chips as f32 * UNFOLDS_EVERY + 900.;
         }
         let (at, unfolding) = self.unfolds;
-        // The color goes back into a chip, by the others.
         if self.flood.is_some() && b.at(380.) {
             play(Sound::Retract);
             play_run(Sound::Pop, [(460., Moment::Colors.note(), 0.7)]);
@@ -1348,7 +1255,6 @@ impl Scene {
                 0.,
             );
         }
-        // Each chip rises and opens into its tile.
         for i in 0..unfolding {
             if b.at(at + 560. + i as f32 * UNFOLDS_EVERY) {
                 self.unfold(wrapped);
@@ -1371,8 +1277,6 @@ impl Scene {
         }
     }
 
-    /// Clears what the moment `from` left on stage for `to`: its figure goes down into its
-    /// chip, its words into the eyes, and the rest drops or falls away.
     fn leave(
         &mut self,
         from: Moment,
@@ -1555,7 +1459,6 @@ impl Scene {
         self.actors.iter_mut().find(|actor| actor.id == id)
     }
 
-    /// Brings it on after `delay`, rising from `rise` below.
     fn appear(&mut self, id: Id, rise: f32, delay: f32) {
         let now = self.time;
         if let Some(actor) = self.actor(id) {
@@ -1564,7 +1467,6 @@ impl Scene {
         }
     }
 
-    /// Brings it on now, landing from `from` times its size.
     fn pop_in(&mut self, id: Id, from: f32) {
         let now = self.time;
         if let Some(actor) = self.actor(id) {
@@ -1573,7 +1475,6 @@ impl Scene {
         }
     }
 
-    /// Muted words rising into place after `delay`.
     fn said(&mut self, text: &str, at: [f32; 2], size: f32, anchor: f32, delay: f32) -> Id {
         let look = Look::Words {
             text: text.to_owned().into(),
@@ -1586,7 +1487,6 @@ impl Scene {
         id
     }
 
-    /// A figure landing big, its first glyph's edge at `x`.
     fn big(
         &mut self,
         text: SharedString,
@@ -1606,7 +1506,6 @@ impl Scene {
         id
     }
 
-    /// `size`, or smaller for `text` to fit across the stage.
     fn fit(&self, text: &str, size: f32, measure: &dyn Measure) -> f32 {
         fit_in(text, size, self.size[0] - 2. * INSET, measure)
     }
@@ -1621,7 +1520,6 @@ impl Scene {
         }
     }
 
-    /// The words on stage go into the eyes, which swell with them.
     fn gulp(&mut self, rig: &Rig) {
         let [x, y] = self.eyes_centre(rig);
         let now = self.time;
@@ -1646,7 +1544,6 @@ impl Scene {
         }
     }
 
-    /// The chips in their row, left to right.
     fn dock(&self) -> Vec<Id> {
         let mut chips: Vec<_> = self
             .actors
@@ -1664,7 +1561,6 @@ impl Scene {
         self.size[1] - DOCK_BOTTOM
     }
 
-    /// Adds `moment`'s chip to the row, coming on a little later, as the newest.
     fn chip(&mut self, moment: Moment, wrapped: &Wrapped, measure: &dyn Measure) -> Id {
         let text = chip_text(moment, wrapped);
         let mark = match moment {
@@ -1701,7 +1597,6 @@ impl Scene {
         id
     }
 
-    /// The row's chips, side by side; once it is full, it slides left to make room.
     fn fit_dock(&mut self, at_once: bool) {
         let dock = self.dock();
         let widths: Vec<f32> = dock
@@ -1724,7 +1619,6 @@ impl Scene {
         }
     }
 
-    /// `moment`'s figure flies down and becomes its chip.
     fn dock_figure(&mut self, moment: Moment, wrapped: &Wrapped, measure: &dyn Measure) {
         play_run(Sound::Pop, [(DOCK_LANDS, moment.note(), 0.7)]);
         let chip = self.chip(moment, wrapped, measure);
@@ -1746,7 +1640,6 @@ impl Scene {
         }
     }
 
-    /// The first chip left rises and opens into its tile.
     fn unfold(&mut self, wrapped: &Wrapped) {
         let Some(&first) = self.dock().first() else {
             return;
@@ -1783,8 +1676,6 @@ impl Scene {
         });
     }
 
-    /// Where each moment's tile goes in the summary: the copies across the top, the app, kind
-    /// and rush hour side by side, then the clip on two thirds and the color on one.
     fn tile_rects(&self, wrapped: &Wrapped) -> Vec<(Moment, [f32; 4])> {
         let shown = Moment::of(wrapped);
         let has = |moment| shown.contains(&moment);
@@ -1815,8 +1706,6 @@ impl Scene {
         rects
     }
 
-    /// The copies' dots, hidden, each with its place in its month's pile: they fill the piles
-    /// level by level.
     fn month_dots(&self) -> Vec<Dot> {
         let pitch = self.month_pitch();
         let highest = self.piles.iter().copied().max().unwrap_or_default();
@@ -1838,7 +1727,6 @@ impl Scene {
         (self.size[0] - 2. * INSET) / 12.
     }
 
-    /// Spits dot `i` out of the eyes.
     fn launch(&mut self, i: usize, rig: &mut Rig) {
         let [x, y] = self.eyes_centre(rig);
         let vy = -60. - self.random() * 180.;
@@ -1852,8 +1740,6 @@ impl Scene {
         }
     }
 
-    /// Sorts the dots again, in random order, into a pile for each app and one for the others,
-    /// each dot splitting into several when fewer copies per dot fill the piles better.
     fn sort_dots(&mut self, groups: &[usize]) {
         let each = per_app_dot(groups, self.per_dot);
         let piles: Vec<usize> = groups.iter().map(|copies| pile(*copies, each)).collect();
@@ -1904,8 +1790,6 @@ impl Scene {
         self.columns = Some(columns);
     }
 
-    /// Makes `count` dots out of the ones there are, the new ones on top of those they split
-    /// from, in turn.
     fn split_dots(&mut self, count: usize) {
         let from = self.dots.len();
         for i in from..count {
@@ -1922,7 +1806,6 @@ impl Scene {
         }
     }
 
-    /// Lights a pile's dots from the bottom up, one every `every` ms.
     fn light_group(&mut self, group: usize, every: f32) {
         let now = self.time;
         let mut pile: Vec<_> = self
@@ -1937,7 +1820,6 @@ impl Scene {
         }
     }
 
-    /// The dots fall out of the bottom, each when its turn comes within `spread` ms.
     fn drop_dots(&mut self, spread: f32) {
         let now = self.time;
         self.dots.retain(Dot::shown);
@@ -1969,15 +1851,12 @@ impl Scene {
         }
     }
 
-    /// The top of the hour under `x`.
     fn hour_top(&self, x: f32) -> f32 {
         let pitch = (self.size[0] - 2. * INSET) / 24.;
         let hour = (((x - INSET) / pitch).floor().max(0.) as usize).min(23);
         self.hours.get(hour).map_or(HOURS_BASE, HourBar::top)
     }
 
-    /// Sends the eyes to `centre`, `apart` from each other and `radius` wide, thrown up by `hop`
-    /// on the way.
     fn eyes_to(&mut self, rig: &mut Rig, [x, y]: [f32; 2], apart: f32, radius: f32, hop: f32) {
         let at = [[x - apart / 2., y], [x + apart / 2., y]];
         self.place_eyes(rig, at, radius, motion::TRAVEL);
@@ -2006,7 +1885,6 @@ impl Scene {
         ])
     }
 
-    /// From the stage to the eyes' place, from the panel's bottom-right corner.
     pub fn to_rig(&self, [x, y]: [f32; 2]) -> [f32; 2] {
         [x + BORDER - self.panel[0], y + BORDER - self.panel[1]]
     }
@@ -2021,7 +1899,6 @@ impl Scene {
     }
 }
 
-/// Squashes the eyes `x` wide and `y` tall, big eyes no wider than keeps them apart.
 fn squash(rig: &mut Rig, x: f32, y: f32) {
     let [left, right] = &rig.eyes;
     let radius = left.radius.target().max(right.radius.target());
@@ -2045,7 +1922,6 @@ fn shapes(rig: &mut Rig, shapes: [EyeShape; 2]) {
     }
 }
 
-/// The run of notes of a pile lighting up, a dot every `every` ms.
 fn lights_up(dots: usize, every: f32) {
     let notes = (dots as f32 * every / RUN_EVERY).clamp(3., 10.) as i32;
     play_run(
@@ -2054,13 +1930,11 @@ fn lights_up(dots: usize, every: f32) {
     );
 }
 
-/// `size`, or smaller for `text` to fit in `room`.
 fn fit_in(text: &str, size: f32, room: f32, measure: &dyn Measure) -> f32 {
     let width = measure.figure(text, size).max(1.);
     size.min(size * room / width)
 }
 
-/// `from`, moved `by` toward `to`, without passing it.
 fn approach(from: f32, to: f32, by: f32) -> f32 {
     if from < to {
         (from + by).min(to)
@@ -2069,7 +1943,6 @@ fn approach(from: f32, to: f32, by: f32) -> f32 {
     }
 }
 
-/// What a moment's chip says.
 pub fn chip_text(moment: Moment, wrapped: &Wrapped) -> String {
     match moment {
         Moment::Copies => match wrapped.copies {
@@ -2101,7 +1974,6 @@ pub fn chip_text(moment: Moment, wrapped: &Wrapped) -> String {
     }
 }
 
-/// The copies of each top app, then of all the others when there are some.
 pub fn app_groups(wrapped: &Wrapped) -> Vec<usize> {
     let mut groups: Vec<usize> = wrapped.apps.iter().map(|app| app.copies).collect();
     let others = wrapped.copies.saturating_sub(groups.iter().sum());
@@ -2111,7 +1983,6 @@ pub fn app_groups(wrapped: &Wrapped) -> Vec<usize> {
     groups
 }
 
-/// `share` as a whole percentage.
 pub fn percent(share: f32) -> u32 {
     (share * 100.).round() as u32
 }
@@ -2123,7 +1994,6 @@ pub fn percent_label(share: f32) -> String {
     }
 }
 
-/// `(3, "pm")` for 15.
 pub fn twelve_hours(hour: usize) -> (usize, &'static str) {
     let half = if hour < 12 { "am" } else { "pm" };
     match hour % 12 {
@@ -2132,8 +2002,6 @@ pub fn twelve_hours(hour: usize) -> (usize, &'static str) {
     }
 }
 
-/// How many copies a dot stands for in the apps' piles: a round number, no more than in the months',
-/// few enough for the tallest pile to fit `PILE_HEIGHT`, so it comes up as near it as it can.
 fn per_app_dot(groups: &[usize], per_month_dot: usize) -> usize {
     let lines = (PILE_HEIGHT / DOT_PITCH) as usize;
     let fits = |each: usize| {
@@ -2157,7 +2025,6 @@ fn per_app_dot(groups: &[usize], per_month_dot: usize) -> usize {
     per_month_dot
 }
 
-/// How many copies a dot stands for: a round number, few enough dots for the stage.
 fn per_dot(months: &[usize; 12]) -> usize {
     let fits = |each: usize| {
         let piles = months.map(|copies| pile(copies, each));
@@ -2178,7 +2045,6 @@ fn per_dot(months: &[usize; 12]) -> usize {
     }
 }
 
-/// The dots for `copies`, at least one when there are some.
 fn pile(copies: usize, each: usize) -> usize {
     if copies == 0 {
         return 0;
@@ -2186,8 +2052,6 @@ fn pile(copies: usize, each: usize) -> usize {
     ((copies as f64 / each as f64).round() as usize).max(1)
 }
 
-/// `total` shared out by `weights`, the remainders to the largest fractions, and one at least
-/// to each weight there is, when another has some to spare.
 fn spread(total: usize, weights: &[usize]) -> Vec<usize> {
     let sum = weights.iter().sum::<usize>().max(1) as f64;
     let exact: Vec<f64> = weights
@@ -2223,7 +2087,6 @@ mod tests {
 
     #[test]
     fn a_thrown_dot_comes_down_on_its_place() {
-        // Spat down into a pile, then thrown up onto a higher one.
         for (from, to, vy) in [
             ([179., 206.], [24., 386.], -60.),
             ([60., 386.], [320., 250.], -40.),

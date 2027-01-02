@@ -1,6 +1,3 @@
-//! Mimiq Wrapped, the year in review: the companion tells it moment by moment, its eyes going
-//! from one to the next across the whole panel. A click goes on, or back on the left side.
-
 use std::cmp::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
@@ -27,35 +24,27 @@ use super::wrapped_scene::{
 };
 use super::{COPIED_FOR, Companion, Mode, motion, panel, wrapped_card};
 
-/// How far the eyes look around on stage, in pixels.
 pub const STAGE_LOOK: f32 = 2.;
-/// From the tray, the panel grows first.
 const AFTER_OPENING: f32 = 320.;
 
 const PROGRESS_HEIGHT: f32 = 3.;
 const PROGRESS_GAP: f32 = 4.;
-/// Clicked on this share of the panel, on the left, it goes back.
 const BACK_SIDE: f32 = 0.3;
-/// An actor's room above and below its middle: as much as the tallest one needs.
 const BAND: f32 = 120.;
 const LINE_HEIGHT: f32 = 1.25;
 
-// On the color filling the panel, everything takes the ink that shows best on it.
 const INK_MUTED: f32 = 0.6;
 const INK_CHIP: f32 = 0.1;
 const INK_CHIP_NEW: f32 = 0.2;
 const INK_TRACK: f32 = 0.16;
 const TRACK: f32 = 0.1;
-/// The dots, faint, a little less so with a color to light them.
 const DIM: [f32; 2] = [0.28, 0.45];
-/// The accent is the color copied the most, lifted when too dark to read on the panel.
 const ACCENT_LIGHTNESS: [f32; 2] = [0.6, 0.64];
 const ACCENT_SATURATION: f32 = 0.8;
 
 const BAR_RADIUS: f32 = 12.;
 const BAR_TEXT: f32 = 13.;
 const BAR_LABEL_INSET: f32 = 12.;
-/// A bar's label goes outside it when it would not fit with this much room.
 const BAR_LABEL_ROOM: f32 = 24.;
 const BAR_LABEL_FADE: f32 = 30.;
 const LEGEND_DOT: f32 = 9.;
@@ -64,7 +53,6 @@ const ICON_CORNER: f32 = 0.24;
 const ICON_LETTER: f32 = 0.55;
 const ICON_DOT: f32 = 0.13;
 const ICON_DOTS_GAP: f32 = 0.1;
-/// The chip a tile was fades out this many times faster than its content comes in.
 const WAS_FADES: f32 = 3.;
 const CONTENT_RISE: f32 = 6.;
 const CARD_PADDING: [f32; 2] = [18., 16.];
@@ -73,7 +61,6 @@ const CARD_ICON: f32 = 16.;
 const CARD_TEXT: f32 = 20.;
 const CARD_LINES: usize = 3;
 
-// The summary's tiles.
 const TILE_PADDING: f32 = 14.;
 const TILE_LABEL_TOP: f32 = 13.;
 const TILE_VALUE_TOP: f32 = 36.;
@@ -83,12 +70,9 @@ const TILE_COPIES: f32 = 44.;
 const TILE_CLIP_TEXT: f32 = 13.;
 const TILE_TIMES: f32 = 22.;
 const TILE_ICON: f32 = 18.;
-/// The words after a tile's value, as `pm` after the rush hour.
 const TILE_SUFFIX: f32 = 14.;
 const TILE_HEX: f32 = 15.;
 const TILE_SUFFIX_GAP: f32 = 4.;
-/// The most used clip's picture, in its tile: as far from the tile's edges, and as wide as a
-/// share of it.
 const TILE_PICTURE_INSET: f32 = 8.;
 const TILE_PICTURE_WIDTH: f32 = 0.5;
 const SHARES_TOP: f32 = 84.;
@@ -107,7 +91,6 @@ const BUTTON_PADDING: f32 = 14.;
 const BUTTON_ICON: f32 = 13.;
 const BUTTONS_GAP: f32 = 8.;
 
-/// The hours it sleeps through, when yours are its rush hour.
 const NIGHT: [std::ops::Range<usize>; 2] = [0..6, 23..24];
 pub const MONTHS: [&str; 12] = [
     "January",
@@ -130,13 +113,10 @@ pub struct Show {
     moments: Vec<Moment>,
     at: usize,
     scene: Scene,
-    /// The stage turned away from, fading out.
     leaving: Option<(Scene, Spring)>,
-    /// The moment to turn to, on the next frame, where text can be measured.
+    /// On the next frame, where text can be measured.
     turn: Option<usize>,
-    /// When the summary was copied as an image.
     copied: Option<Instant>,
-    /// On its way out.
     pub closing: bool,
 }
 
@@ -164,15 +144,11 @@ impl Show {
     }
 }
 
-/// The pictures the show draws, decoded once rather than on every frame.
+/// Decoded once rather than on every frame.
 struct Pictures {
-    /// The apps' icons, as `Wrapped::apps` lists them.
     apps: Vec<Option<Arc<Image>>>,
-    /// The clip used the most, its preview drawn.
     clip: Option<Clip>,
-    /// The icon of the app it was copied from.
     source: Option<Arc<Image>>,
-    /// Its whole image, or its thumbnail when that cannot be read.
     image: Option<Arc<Image>>,
 }
 
@@ -205,17 +181,14 @@ impl Pictures {
     }
 }
 
-/// December and January: the panel then offers it.
 pub fn in_season() -> bool {
     matches!(Zoned::now().month(), 12 | 1)
 }
 
-/// The list's opacity as the show comes over it.
 pub fn list_opacity(rig: &Rig) -> f32 {
     (1. - rig.wrapped.value()).clamp(0., 1.)
 }
 
-/// Text measured as the window shapes it.
 struct Shaper<'a> {
     window: &'a Window,
     family: &'static str,
@@ -246,7 +219,6 @@ impl Measure for Shaper<'_> {
 }
 
 impl Companion {
-    /// Opens the panel if it is closed, and starts the show.
     pub fn open_wrapped(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.wrapped_open() {
             return;
@@ -254,7 +226,6 @@ impl Companion {
         let opening = self.mode != Mode::Open;
         if opening {
             self.open(window, cx);
-            // The list waits under the show: it is there at once, rather than step by step.
             self.timeline.interrupt();
             let rig = &mut self.rig;
             for reveal in [&mut rig.header, &mut rig.search, &mut rig.footer]
@@ -292,12 +263,10 @@ impl Companion {
         self.wrapped.as_ref().is_some_and(|show| !show.closing)
     }
 
-    /// Plays the show on by `dt` seconds, before the rig steps.
     pub(super) fn advance_wrapped(&mut self, dt: f32, window: &Window, family: &'static str) {
         let Some(show) = &mut self.wrapped else {
             return;
         };
-        // Leaving, it keeps its hands off the eyes, now going back to the list or the companion.
         if !show.closing {
             let measure = Shaper { window, family };
             if let Some(to) = show.turn.take() {
@@ -318,7 +287,6 @@ impl Companion {
         }
     }
 
-    /// Back to the list.
     fn close_wrapped(&mut self) {
         if !self.wrapped_open() {
             return;
@@ -329,7 +297,6 @@ impl Companion {
         play(Sound::Collapse);
     }
 
-    /// Lets the show fade out, over the list or the closing panel.
     pub(super) fn leave_wrapped(&mut self) {
         if let Some(show) = &mut self.wrapped {
             show.closing = true;
@@ -338,8 +305,6 @@ impl Companion {
         }
     }
 
-    /// Where the eyes rest in the panel, and their radius: in its header, or where the show
-    /// has sent them.
     pub(super) fn panel_eyes(&self) -> ([[f32; 2]; 2], f32) {
         let geometry = &self.rig.geometry;
         match &self.wrapped {
@@ -351,7 +316,6 @@ impl Companion {
         }
     }
 
-    /// Turns to the next moment or the one before, and past the last one, back to the list.
     fn turn_moment(&mut self, forward: bool) {
         let Some(show) = self.wrapped.as_mut().filter(|show| !show.closing) else {
             return;
@@ -372,7 +336,6 @@ impl Companion {
         }
     }
 
-    /// Copies the summary as an image to share.
     fn copy_card(&mut self, cx: &mut Context<Self>) {
         let Some(show) = &self.wrapped else {
             return;
@@ -397,7 +360,6 @@ impl Companion {
         .detach();
     }
 
-    /// The keys while the show is on: none reaches the list nor the search field under it.
     pub(super) fn wrapped_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
             "escape" => self.close_wrapped(),
@@ -409,7 +371,6 @@ impl Companion {
     }
 }
 
-/// The colors of the show, on the panel or on the color filling it.
 struct Palette {
     text: Hsla,
     muted: Hsla,
@@ -418,9 +379,7 @@ struct Palette {
     chip: Hsla,
     chip_new: Hsla,
     track: Hsla,
-    /// The color copied the most, as it is.
     top: Option<Hsla>,
-    /// What shows on it.
     on_top: Hsla,
     on_top_muted: Hsla,
     colors: ui::Colors,
@@ -465,7 +424,6 @@ pub(super) fn opaque(hex: u32) -> Hsla {
     color
 }
 
-/// The color copied the most, lifted when too dark to read on the panel.
 pub(super) fn accent(top: Hsla) -> Hsla {
     if top.l >= ACCENT_LIGHTNESS[0] {
         return top;
@@ -473,7 +431,6 @@ pub(super) fn accent(top: Hsla) -> Hsla {
     hsla(top.h, top.s.min(ACCENT_SATURATION), ACCENT_LIGHTNESS[1], 1.)
 }
 
-/// From `from` at 0 to `to` at 1, alpha too.
 fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     let (from, to) = (from.to_rgb(), to.to_rgb());
     let lerp = |a: f32, b: f32| a + (b - a) * t;
@@ -486,7 +443,6 @@ fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     .into()
 }
 
-/// The show over the list, in the panel's content.
 pub fn render(show: &Show, rig: &Rig, cx: &Context<Companion>) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let colors = theme.colors;
@@ -501,7 +457,6 @@ pub fn render(show: &Show, rig: &Rig, cx: &Context<Companion>) -> impl IntoEleme
         .leaving
         .as_ref()
         .map(|(scene, fade)| (scene, fade.value().clamp(0., 1.)));
-    // The color filling the panel covers its border too.
     let floods: Vec<Div> = leaving
         .into_iter()
         .chain([(&show.scene, 1.)])
@@ -563,7 +518,6 @@ pub fn render(show: &Show, rig: &Rig, cx: &Context<Companion>) -> impl IntoEleme
             .bottom(px(panel::BORDER))
             .rounded(px(radius))
     };
-    // Over the panel's border, which the color filling it covers.
     div()
         .id("wrapped")
         .absolute()
@@ -588,7 +542,6 @@ pub fn render(show: &Show, rig: &Rig, cx: &Context<Companion>) -> impl IntoEleme
         .child(inside().overflow_hidden().child(stages).child(progress))
 }
 
-/// The color filling the panel from the eyes out, placed in the panel's outer bounds.
 fn flood(scene: &Scene) -> Option<Div> {
     let flood = scene.flood.as_ref()?;
     let reach = flood.radius.value().max(0.);
@@ -603,7 +556,6 @@ fn flood(scene: &Scene) -> Option<Div> {
     )
 }
 
-/// Everything on a stage, from the color filling it up to what is said.
 fn stage(scene: &Scene, show: &Show, palette: &Palette, cx: &Context<Companion>) -> Div {
     let dots = scene.dots.iter().filter(|dot| dot.shown()).map(|dot| Quad {
         bounds: [
@@ -698,7 +650,6 @@ struct Quad {
     color: Hsla,
 }
 
-/// Rounded boxes, painted at once over their parent.
 fn quads(quads: Vec<Quad>) -> impl IntoElement {
     canvas(
         |_, _, _| (),
@@ -721,7 +672,6 @@ fn quads(quads: Vec<Quad>) -> impl IntoElement {
     .size_full()
 }
 
-/// An actor at its place, as big, sharp and visible as it is.
 fn place(
     actor: &Actor,
     stage_width: f32,
@@ -731,7 +681,6 @@ fn place(
 ) -> Option<AnyElement> {
     let mut opacity = actor.opacity.value().clamp(0., 1.);
     if matches!(actor.look, Look::Chip { .. }) {
-        // Pushed out on the left, a chip fades away.
         opacity *= ((actor.x.value() + 5. * INSET) / (6. * INSET)).clamp(0., 1.);
     }
     if opacity <= 0.002 {
@@ -884,7 +833,6 @@ fn figure(text: SharedString, size: f32) -> Div {
         .child(text)
 }
 
-/// A chip's words, after an app's icon or a color's dot.
 fn chip(moment: Moment, text: SharedString, show: &Show, palette: &Palette) -> Div {
     let mark = match moment {
         Moment::Apps => show
@@ -917,7 +865,6 @@ fn chip(moment: Moment, text: SharedString, show: &Show, palette: &Palette) -> D
         .child(text)
 }
 
-/// App `app`'s icon, or the first letter of its name.
 fn app_icon(show: &Show, app: usize, size: f32, colors: &ui::Colors) -> AnyElement {
     match show.pictures.apps.get(app).cloned().flatten() {
         Some(icon) => img(icon)
@@ -941,7 +888,6 @@ fn app_icon(show: &Show, app: usize, size: f32, colors: &ui::Colors) -> AnyEleme
     }
 }
 
-/// The apps past the top ones: a tile of three dots.
 fn others_icon(size: f32, colors: &ui::Colors) -> AnyElement {
     icon_tile(size, colors)
         .gap(px(size * ICON_DOTS_GAP))
@@ -965,7 +911,6 @@ fn icon_tile(size: f32, colors: &ui::Colors) -> Div {
         .bg(colors.chip_active)
 }
 
-/// The clip used the most, on a card: where it was copied from, and what it is.
 fn card(width: f32, show: &Show, palette: &Palette, cx: &Context<Companion>) -> AnyElement {
     let colors = &palette.colors;
     let shell = div()
@@ -1084,7 +1029,6 @@ fn buttons(show: &Show, cx: &Context<Companion>) -> AnyElement {
         .into_any_element()
 }
 
-/// A summary's tile, growing out of its chip.
 fn place_tile(tile: &Tile, show: &Show, palette: &Palette, cx: &Context<Companion>) -> AnyElement {
     let colors = &palette.colors;
     let [width, height] = [tile.width.value().max(0.), tile.height.value().max(0.)];
@@ -1300,7 +1244,6 @@ fn tile_content(tile: &Tile, show: &Show, palette: &Palette, cx: &Context<Compan
         }
         Moment::MostUsed => {
             let uses = wrapped.most_used.as_ref().map_or(0, |(_, uses)| *uses);
-            // An image shows itself, beside how often it was used.
             let picture = show.pictures.image.clone().map(|image| {
                 let inner = f32::from(cx.theme().metrics.card_radius) - TILE_PICTURE_INSET;
                 div()
@@ -1368,7 +1311,6 @@ fn tile_content(tile: &Tile, show: &Show, palette: &Palette, cx: &Context<Compan
     }
 }
 
-/// A bar split into shares, the first one in the accent.
 fn shares(list: &[usize], width: f32, palette: &Palette) -> Div {
     let total = list.iter().sum::<usize>().max(1) as f32;
     let room = width - 2. * TILE_PADDING - SHARES_GAP * list.len().saturating_sub(1) as f32;
@@ -1409,7 +1351,6 @@ pub fn intro(wrapped: &Wrapped) -> String {
     } else {
         "A look back at everything you copied, so far."
     };
-    // Installed along the way, or an older history was cleared.
     let since = wrapped
         .first_day
         .filter(|day| day.day_of_year() > 7)
@@ -1432,13 +1373,11 @@ pub fn times_label(uses: usize) -> String {
     }
 }
 
-/// `3 pm`.
 pub fn hour_label(hour: usize) -> String {
     let (hour, half) = twelve_hours(hour);
     format!("{hour} {half}")
 }
 
-/// `between 3 and 4 pm`, the hour starting at `hour`.
 pub fn between_label(hour: usize) -> String {
     let (from, from_half) = twelve_hours(hour);
     let (to, to_half) = twelve_hours((hour + 1) % 24);
@@ -1453,7 +1392,6 @@ fn day_label(day: Date) -> String {
     day.strftime("%b %-d").to_string()
 }
 
-/// As it is usually written, without its alpha when it is opaque.
 pub fn hex_label(color: u32) -> String {
     if color & 0xff == 0xff {
         format!("#{:06X}", color >> 8)
@@ -1462,7 +1400,6 @@ pub fn hex_label(color: u32) -> String {
     }
 }
 
-/// `12480` as `12,480`.
 pub fn grouped(number: usize) -> String {
     let digits = number.to_string();
     let mut grouped = String::new();
@@ -1523,7 +1460,6 @@ mod tests {
         }
     }
 
-    /// Text about as wide as Outfit sets it.
     struct Rough;
 
     impl Measure for Rough {
@@ -1585,7 +1521,6 @@ mod tests {
                 .any(|actor| matches!(actor.look, Look::Buttons))
         );
 
-        // Turned on at once, every moment still plays out.
         let mut scene = Scene::new(rig, &wrapped, black());
         scene.begin(Moment::Year, 0., rig);
         for pair in moments.windows(2) {
@@ -1595,7 +1530,6 @@ mod tests {
         play_for(&mut scene, rig, &wrapped, 6.);
         assert_eq!(scene.tiles.len(), 5);
 
-        // Back to a moment, its chips wait below it.
         let mut again = scene.again(rig, &wrapped, &moments[..3], &Rough);
         again.begin(moments[3], 0., rig);
         play_for(&mut again, rig, &wrapped, 3.);

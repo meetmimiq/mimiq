@@ -1,5 +1,3 @@
-//! A copied text drawn as it looked where it was copied, on the panel's dark background.
-
 use std::ops::Range;
 
 use gpui::{
@@ -11,9 +9,7 @@ use ui::Theme;
 
 /// Outfit has no bold, but this and a heavier one.
 const BOLD: FontWeight = FontWeight::SEMIBOLD;
-/// The largest titles', then the size of all the others.
 const TITLES: [f32; 3] = [17., 15., 13.5];
-/// How far each list is set in from the one it is in, its items' markers in that room.
 const LIST_INDENT: f32 = 16.;
 const LINE: f32 = 1.;
 

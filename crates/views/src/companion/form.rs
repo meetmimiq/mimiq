@@ -1,19 +1,12 @@
-//! The shapes it can take when it is closed. Each one is a skin stretched around balls, as its
-//! block is: from a shape to another, and to the panel, the balls only move and grow.
-
 use state::Form;
 use ui::Spring;
 
 use super::motion;
 use super::rig::DESIGN;
 
-/// Two balls and all there is between them, side by side: `[left, right, y, z, radius]`, from the
-/// middle of the body. They have mirrors at the back.
 pub type Row = [f32; 5];
-/// Around a top row, a middle one and a bottom one.
 pub type Skin = [Row; 3];
 
-// In the 200-unit design.
 const BLOCK: Skin = straight([-48., 48., -48., 26., 52.], [-48., 48., 48., 26., 52.]);
 const JELLY: Skin = straight([-17., 17., -23., 6., 75.], [-60., 60., 64., 36., 36.]);
 const ONIGIRI: Skin = straight([0., 0., -42., 26., 48.], [-54., 54., 52., 26., 48.]);
@@ -23,7 +16,6 @@ const GEM: Skin = [
     [0., 0., 64., 24., 36.],
 ];
 
-/// Going straight from a top row to a bottom one: the middle one is halfway.
 pub const fn straight(top: Row, bottom: Row) -> Skin {
     let mut middle = top;
     let mut i = 0;
@@ -43,7 +35,6 @@ fn skin(form: Form) -> Skin {
     }
 }
 
-/// How large the eyes are for there to be room for them, and how much lower they are.
 fn eyes(form: Form) -> [f32; 2] {
     match form {
         Form::Block => [1., 0.],
@@ -53,7 +44,6 @@ fn eyes(form: Form) -> [f32; 2] {
     }
 }
 
-/// The body going from a shape to another.
 pub struct Morph {
     form: Form,
     skin: [[Spring; 5]; 3],
@@ -70,7 +60,6 @@ impl Morph {
         }
     }
 
-    /// The shape it has, or is taking.
     pub fn form(&self) -> Form {
         self.form
     }
@@ -86,14 +75,12 @@ impl Morph {
         }
     }
 
-    /// What sets it apart from a block, a compact body being `side` wide.
     pub fn added(&self, side: f32) -> Skin {
         [0, 1, 2].map(|row| {
             std::array::from_fn(|i| (self.skin[row][i].value() - BLOCK[row][i]) * side / DESIGN)
         })
     }
 
-    /// How large the eyes are and how much lower, a compact body being `side` wide.
     pub fn eyes(&self, side: f32) -> [f32; 2] {
         let [size, lower] = &self.eyes;
         [size.value(), lower.value() * side / DESIGN]
@@ -127,7 +114,6 @@ mod tests {
         Solid::new([SIDE, SIDE], 0.26 * SIDE, turn, 0., SIDE).shaped(morph.added(SIDE))
     }
 
-    /// How far inside an outline a point is, below 0 when it is out of it.
     fn inside(outline: &[[f32; 2]], [x, y]: [f32; 2]) -> f32 {
         let (mut within, mut away) = (false, f32::INFINITY);
         for (i, a) in outline.iter().enumerate() {
@@ -226,7 +212,6 @@ mod tests {
                         let outline = solid.seen().silhouette(inset);
                         let middle = [0., 0.2 * SIDE];
                         assert!(inside(&outline, middle) > 1., "{from:?} {to:?}");
-                        // Gone round once, without a gap.
                         for (i, a) in outline.iter().enumerate() {
                             let b = outline[(i + 1) % outline.len()];
                             assert!((a[0] - b[0]).hypot(a[1] - b[1]) < SIDE, "{from:?} {to:?}");

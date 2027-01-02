@@ -1,5 +1,3 @@
-//! The companion in small, to pick what it looks like.
-
 use gpui::{Hsla, Pixels, Point};
 use state::{Form, Wear};
 use ui::{Colors, Metrics};
@@ -12,19 +10,16 @@ use super::pose::Pose;
 use super::rig::{Geometry, Rig};
 
 const GAZE_RANGE: f32 = 260.;
-// When it is picked.
 const HOP: f32 = -170.;
 const HOP_STRETCH: f32 = 3.;
 
 pub struct Mini {
     rig: Rig,
     outfit: Option<Outfit>,
-    /// The bottom-right corner of its body.
     anchor: [f32; 2],
 }
 
 impl Mini {
-    /// It is `side` wide, its middle at `middle`.
     pub fn new(
         form: Form,
         flat: bool,

@@ -1,6 +1,3 @@
-//! The installer's window, and the uninstaller's: Mimiq in front of a word, and a button that fills
-//! up as it installs, or empties as it leaves.
-
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -27,11 +24,9 @@ const MAX_FRAME: f32 = 0.05;
 const SIDE: f32 = 128.;
 const FEET: [f32; 2] = [WINDOW.width / 2., 250.];
 
-// Its name, behind it.
 const WORD_TOP: f32 = 34.;
 const WORD_SIZE: f32 = 142.;
 const WORD_TIGHT: f32 = -0.045;
-/// How much of the text's color it has.
 const WORD_SHOWN: f32 = 0.085;
 const WORD_RISING: SpringConfig = SpringConfig::new(300., 21., 1.);
 const WORD_RISES_BY: f32 = 40.;
@@ -41,7 +36,6 @@ const PILL_HEIGHT: f32 = 42.;
 const PILL_TEXT: f32 = 16.;
 const SWITCH_TOP: f32 = 342.;
 const FULL: f32 = 0.995;
-/// As far as it gets before it is known to be done.
 const WAITS_AT: f32 = 0.88;
 
 const CLOSE: Size<f32> = Size {
@@ -52,11 +46,9 @@ const CLOSE_FONT: &str = "Segoe Fluent Icons";
 const CLOSE_GLYPH: &str = "\u{E8BB}";
 const CLOSE_GLYPH_SIZE: f32 = 10.;
 
-/// What the window is for.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Job {
     Install(PathBuf),
-    /// Runs this uninstaller, for the app in this folder.
     Uninstall {
         folder: PathBuf,
         uninstaller: PathBuf,
@@ -102,7 +94,6 @@ impl Job {
         }
     }
 
-    /// How full the button is as it starts, and once it is done.
     fn filling(&self) -> [f32; 2] {
         match self {
             Self::Install(_) => [0., 1.],
@@ -110,7 +101,6 @@ impl Job {
         }
     }
 
-    /// Whether it worked. `option` is on or off.
     fn run(&self, option: bool) -> bool {
         match self {
             Self::Install(installer) => platform::set_up(installer, option),
@@ -125,7 +115,6 @@ impl Job {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Step {
     Asking,
-    /// Asked again before the clips are deleted.
     Sure,
     Working,
     Failed,
@@ -141,14 +130,11 @@ impl Step {
         }
     }
 
-    /// Too late to choose once it works.
     fn has_option(self) -> bool {
         matches!(self, Self::Asking | Self::Sure | Self::Failed)
     }
 }
 
-/// Opens the window: the app quits once it is closed, or fails if it can't be opened, for the
-/// installer or the uninstaller to do without it.
 pub fn open(job: Job, cx: &mut App) {
     cx.on_window_closed(|cx, _| cx.quit()).detach();
     let bounds = Bounds::centered(None, size(px(WINDOW.width), px(WINDOW.height)), cx);
@@ -169,11 +155,9 @@ pub fn open(job: Job, cx: &mut App) {
 struct Setup {
     job: Job,
     step: Step,
-    /// The job is done: the button goes to its end.
     worked: bool,
     option: bool,
     stage: Stage,
-    /// From 0 to 1 as the word stands up.
     risen: Spring,
     width: Spring,
     fill: Spring,
@@ -183,7 +167,6 @@ struct Setup {
 impl Setup {
     fn new(job: Job, theme: &Theme) -> Self {
         let option = match job {
-            // Installed again, it is as it was.
             Job::Install(_) => {
                 platform::installed_app().is_none_or(|app| platform::starts_at_sign_in(&app))
             }
@@ -288,7 +271,6 @@ impl Setup {
                 self.stage.rejoice();
                 play(Sound::Hello);
             }
-            // Its light goes out.
             Job::Uninstall { .. } => {
                 self.stage.turn_off();
                 play(Sound::Yawn);
@@ -349,7 +331,6 @@ impl Setup {
         let line = window
             .text_system()
             .shape_line(word, px(WORD_SIZE), &[run], None);
-        // The last letter is brought closer too, to nothing.
         let width = line.width() - px(WORD_TIGHT * WORD_SIZE);
         let risen = self.risen.value();
         div()
@@ -449,7 +430,6 @@ impl Setup {
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.step(window);
-        // Mimiq breathes, blinks and follows the cursor.
         window.request_animation_frame();
         let theme = *cx.theme();
         let colors = theme.colors;

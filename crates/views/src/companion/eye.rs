@@ -4,23 +4,17 @@ use ui::Spring;
 use super::eye_shapes::{Contour, EyeShape, POINTS};
 use super::motion;
 
-/// The share of a shape past which an eye looks like it.
 const LIKENESS: f32 = 0.9;
 
-/// One eye. Positions are relative to the body's bottom-right corner; the shape is a weighted
-/// average of `EyeShape` contours, one spring per weight.
 pub struct Eye {
     pub x: Spring,
     pub y: Spring,
     pub radius: Spring,
     pub scale_x: Spring,
     pub scale_y: Spring,
-    /// Degrees.
     pub rotation: Spring,
-    /// 1 open, towards 0 closed.
     pub blink: Spring,
     weights: [Spring; EyeShape::ALL.len()],
-    /// What a round eye looks like: some days, it is not round.
     rest: EyeShape,
 }
 
@@ -47,13 +41,11 @@ impl Eye {
         }
     }
 
-    /// Opens with a start.
     pub fn pop_open(&mut self) {
         self.set_shape(EyeShape::Circle, motion::POP);
         self.scale_y.kick(3.);
     }
 
-    /// Takes `rest` for its round shape from now on.
     pub fn set_rest(&mut self, rest: EyeShape) {
         if rest == self.rest {
             return;
@@ -73,12 +65,10 @@ impl Eye {
         }
     }
 
-    /// Whether it is round, or what it takes for it, as `rest`.
     pub fn rests_as(&self, rest: EyeShape) -> bool {
         self.rest == rest
     }
 
-    /// Whether it is, or is turning into, a sign.
     pub fn is_sign(&self) -> bool {
         EyeShape::ALL
             .into_iter()
@@ -86,7 +76,6 @@ impl Eye {
             .any(|(shape, weight)| shape.is_sign() && weight.target() > 0.)
     }
 
-    /// Whether it has all but turned into `shape`.
     pub fn looks_like(&self, shape: EyeShape) -> bool {
         let total: f32 = self
             .weights
@@ -96,7 +85,6 @@ impl Eye {
         self.weights[shape as usize].value() > LIKENESS * total
     }
 
-    /// Takes the shape at once, without morphing.
     pub fn jump_shape(&mut self, shape: EyeShape) {
         let shape = self.or_rest(shape);
         for (candidate, weight) in EyeShape::ALL.into_iter().zip(&mut self.weights) {
@@ -124,7 +112,6 @@ impl Eye {
         self.weights.iter_mut().for_each(f);
     }
 
-    /// The outline, offset by `look` and with its radius times `scale`.
     pub fn contour(&self, look: [f32; 2], scale: f32) -> Contour {
         let weights = self.weights.map(|weight| weight.value().max(0.));
         let total: f32 = weights.iter().sum();

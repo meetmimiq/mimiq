@@ -1,5 +1,3 @@
-//! The About poster's update button: it looks for a newer version, then fills up as it installs it.
-
 use gpui::{Context, Div, FontWeight, SharedString, Stateful, div, prelude::*, px};
 use state::{Check, Stage, Updates};
 use ui::{ActiveTheme, Spring};
@@ -7,18 +5,14 @@ use ui::{ActiveTheme, Spring};
 use crate::companion::motion;
 use crate::companion::offer::filled_pill;
 
-/// Where its code is.
 pub const SOURCE: &str = "https://github.com/meetmimiq/mimiq";
 
 const WIDTH: f32 = 184.;
 const TEXT: f32 = 15.;
 
-/// What there is to say of the updates.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Said {
-    /// Nobody asked yet.
     Unknown,
-    /// Run from where it was built.
     NotInstalled,
     Checking,
     UpToDate,
@@ -44,7 +38,6 @@ impl Said {
         }
     }
 
-    /// Whether a click on the button does something.
     pub fn can_act(self) -> bool {
         !matches!(self, Self::NotInstalled | Self::Checking | Self::Updating)
     }
@@ -52,7 +45,6 @@ impl Said {
 
 pub struct Progress {
     pub said: Said,
-    /// The last update didn't work.
     pub failed: bool,
     fill: Spring,
 }
@@ -66,7 +58,6 @@ impl Progress {
         }
     }
 
-    /// What it said before, if it says something else now.
     pub fn follow(&mut self, updates: &Updates) -> Option<Said> {
         let said = Said::of(updates);
         let before = std::mem::replace(&mut self.said, said);
@@ -85,7 +76,6 @@ impl Progress {
         self.fill.step(dt);
     }
 
-    /// How full the button is, from 0 to 1.
     pub fn fill(&self) -> f32 {
         self.fill.value().clamp(0., 1.)
     }
@@ -199,7 +189,6 @@ mod tests {
                 assert_eq!(Said::new(true, stage, check), Said::Updating);
             }
         }
-        // A newer version found earlier is still there when the last check fails.
         let said = Said::new(true, Stage::Ready, Check::Failed);
         assert_eq!(said, Said::Ready);
         assert!(said.can_act());

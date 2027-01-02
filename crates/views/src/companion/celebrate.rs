@@ -1,6 +1,3 @@
-//! Milestones: at a round number of copies, on the anniversary of the first one, or at midnight
-//! on New Year's Eve, the companion jumps for joy, turning right round, under its own confetti.
-
 use std::f32::consts::TAU;
 
 use gpui::Hsla;
@@ -14,7 +11,6 @@ use super::rig::Rig;
 use super::wrapped::grouped;
 use super::{Companion, lerp, motion, noise};
 
-// It crouches, then hops twice, a burst of confetti on each hop.
 const CROUCH: [f32; 2] = [1.12, 0.82];
 const HOPS: [(f32, f32, Sound); 2] = [
     (170., -480., Sound::Cheer),
@@ -27,16 +23,12 @@ const BUBBLE_FOR: f32 = 3200.;
 const COLORS: [u32; 7] = [RED, PINK, ORANGE, YELLOW, GREEN, BLUE, PURPLE];
 const BURST: usize = 26;
 const PIECE: [f32; 2] = [4., 2.4];
-/// Sideways, in pixels per second: mostly left, the window ends just right of the body.
 const ASIDE: [f32; 2] = [-170., 50.];
 const UPWARDS: [f32; 2] = [150., 330.];
 const GRAVITY: f32 = 330.;
-/// The share of its speed a piece loses in a second, as paper does.
 const DRAG: f32 = 1.5;
-/// In radians per second.
 const SPIN: f32 = 7.;
 const FLUTTER: f32 = 13.;
-/// The thinnest a piece looks as it flutters, seen from its edge.
 const THINNEST: f32 = 0.2;
 const LASTS: [f32; 2] = [1.3, 2.1];
 const FADES_FOR: f32 = 0.35;
@@ -48,20 +40,16 @@ struct Piece {
     angle: f32,
     spin: f32,
     flutter: f32,
-    /// Seconds before it is gone.
     left: f32,
 }
 
-/// Positions are relative to the body's bottom-right corner.
 #[derive(Default)]
 pub struct Confetti {
     pieces: Vec<Piece>,
-    /// How many were ever thrown, for no two bursts to look the same.
     thrown: usize,
 }
 
 impl Confetti {
-    /// Throws some up from the head of a body `side` wide.
     fn burst(&mut self, side: f32) {
         let from = self.thrown;
         self.thrown += BURST;
@@ -97,7 +85,6 @@ impl Confetti {
         self.pieces.is_empty()
     }
 
-    /// The outline and the color of each piece.
     pub fn pieces(&self) -> Vec<([[f32; 2]; 4], Hsla)> {
         self.pieces
             .iter()
@@ -122,8 +109,6 @@ impl Confetti {
 }
 
 impl Companion {
-    /// Celebrates the milestone passed, once nothing else goes on: after the copy itself, the
-    /// panel, a drag or a full screen app.
     pub(super) fn celebrate_when_free(&mut self) {
         if self.presence == Presence::Never {
             self.milestone = None;
@@ -166,8 +151,6 @@ impl Companion {
     }
 }
 
-/// The new year, if it came between the day `before` and `today`. Found out later than its first
-/// day, it is old news.
 pub(super) fn new_year(before: Date, today: Date) -> Option<Milestone> {
     (before.year() < today.year() && today.day_of_year() == 1)
         .then(|| Milestone::NewYear(today.year()))
@@ -203,7 +186,6 @@ mod tests {
         assert_eq!(new_year(eve, day), Some(Milestone::NewYear(2027)));
         assert_eq!(new_year(date(2026, 12, 30), eve), None);
         assert_eq!(new_year(day, date(2027, 1, 2)), None);
-        // The computer slept through it.
         assert_eq!(new_year(eve, date(2027, 1, 2)), None);
     }
 

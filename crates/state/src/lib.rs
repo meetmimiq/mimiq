@@ -1,6 +1,3 @@
-//! The app's state, shared by the views: the clips, kept in step with the system clipboard,
-//! with the icons of the sites they link to, the settings, and the app's newer versions.
-
 mod favicon;
 mod image_text;
 mod link_page;
@@ -36,39 +33,27 @@ use storage::{Picture, Recorded, Store};
 pub use update::{Check, Stage, UpdateAsked, UpdateFailed, Updates, Version};
 pub use wrapped::{Wrapped, WrappedApp};
 
-/// How often the clipboard is checked for a new copy.
 const POLL: Duration = Duration::from_millis(150);
-/// How many clips are read at a time: the latest, or the latest that match the search, then the
-/// older ones as the list is scrolled to them.
 const PAGE: usize = 100;
-/// The most pages read at once: a list thrown to its end is read over a few frames.
 const PAGES_AT_ONCE: usize = 5;
-/// Tries to read a copy the clipboard keeps locked, before giving up on it.
+/// Another app may keep the clipboard locked.
 const READ_TRIES: u8 = 4;
-/// Some apps write the clipboard twice for one copy: the second write is not a copy again.
+/// Some apps write the clipboard twice for one copy.
 const SAME_COPY_WITHIN: Duration = Duration::from_secs(1);
-/// How often clips past the history's period are forgotten, besides at each copy.
 const FORGET_EVERY: Duration = Duration::from_secs(60 * 60);
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
-/// How long a site found without an icon is left alone before it is looked at again.
 const FAVICON_RECHECK_MS: i64 = 7 * DAY_MS;
 const LINK_PAGE_RECHECK_MS: i64 = 7 * DAY_MS;
-/// An app's icon side, for the row's glyph on a 300% screen.
 const APP_ICON: u32 = 48;
-/// A file's icon, in pixels: drawn smaller, it stays sharp on a high-density screen.
 const FILE_ICON: u32 = 64;
 
 #[derive(Clone, Debug)]
 pub enum ClipsEvent {
-    /// A copy was recorded: a new clip, an older one back on top, or the latest one again.
     Copied { clip: Box<Clip>, duplicate: bool },
-    /// A copy its app marked as private, such as a password, left out of the history.
     Ignored,
-    /// The copy just recorded passed one.
     Milestone(Milestone),
 }
 
-/// What the panel lists: every copy, or one collection.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     History,
@@ -80,39 +65,24 @@ pub struct Clips {
     tab: Tab,
     collections: Vec<Collection>,
     query: String,
-    /// The app or the site the shown clips are narrowed to.
     source: Option<Source>,
-    /// The icon of the app or the site the clips are narrowed to, even when none of them is
-    /// shown.
     source_icon: Option<Arc<[u8]>>,
-    /// The kind the shown clips are narrowed to.
     kind: Option<Kind>,
     shown: Vec<Clip>,
-    /// How many rows of the list were asked for: fewer are shown when it has no more.
     wanted: usize,
-    /// How many clips the tab holds.
     count: usize,
-    /// How many the history holds, whichever tab is shown.
     in_history: usize,
-    /// The clipboard change last handled.
     sequence: u32,
-    /// The clipboard change made by pasting a clip, which is not a copy.
     own_write: Option<u32>,
     read_tries: u8,
-    /// How the last copy looks is being read.
     reading_formatting: bool,
     last_copy: Option<(ClipId, Instant)>,
     settings: Entity<Settings>,
-    /// For how many days clips are kept, as last read in the settings.
     keep_days: Option<u32>,
     forgotten_at: Instant,
-    /// The sites whose icon was looked for since launch, found or not.
     favicons_tried: HashSet<String>,
-    /// The previews drawn since launch.
     previews: HashMap<Look, Preview>,
-    /// Those tried, drawn or not. A file copied again is tried again.
     previews_tried: HashSet<Look>,
-    /// The apps whose icon was saved since launch.
     app_icons_saved: HashSet<String>,
     reading_images: bool,
     _watch: Task<()>,
@@ -125,7 +95,6 @@ impl Global for GlobalClips {}
 
 impl EventEmitter<ClipsEvent> for Clips {}
 
-/// Opens the database, loads the settings and starts watching the clipboard.
 pub fn init(cx: &mut App) {
     let settings = settings::init(cx);
     let clips = cx.new(|cx| Clips::new(settings, cx));
@@ -133,13 +102,10 @@ pub fn init(cx: &mut App) {
     update::init(cx);
 }
 
-/// Where image clips are saved as files, for other apps to read them: dropped on them or
-/// opened. Emptied at launch.
 fn image_files() -> PathBuf {
     std::env::temp_dir().join("Mimiq")
 }
 
-/// The database in the data folder, else one in memory: nothing is then saved.
 fn open_store() -> Store {
     Store::default_path()
         .ok_or_else(|| "no data folder".to_string())
@@ -188,7 +154,7 @@ impl Clips {
             wanted: PAGE,
             count: 0,
             in_history: 0,
-            // What is on the clipboard at launch was copied before: it is not a new copy.
+            // Copied before the launch: not a new copy.
             sequence: platform::clipboard_sequence(),
             own_write: None,
             read_tries: 0,
@@ -211,13 +177,10 @@ impl Clips {
         clips
     }
 
-    /// The tab's clips read so far, or those that match the search, newest first.
     pub fn shown(&self) -> &[Clip] {
         &self.shown
     }
 
-    /// How many rows the list has, those not read yet included. What matches a search is only
-    /// known as far as it was read.
     pub fn rows(&self) -> usize {
         if self.filtered() || self.all_read() {
             self.shown.len()
@@ -230,7 +193,6 @@ impl Clips {
         self.shown.len() < self.wanted
     }
 
-    /// Reads the list up to its first `rows`, where it is scrolled to.
     pub fn read_up_to(&mut self, rows: usize, cx: &mut Context<Self>) {
         if rows <= self.shown.len() || self.all_read() {
             return;
@@ -245,7 +207,6 @@ impl Clips {
         cx.notify();
     }
 
-    /// Lets go of the clips past the first ones, once the list is out of sight.
     pub fn read_less(&mut self) {
         self.wanted = PAGE;
         self.shown.truncate(PAGE);
@@ -265,7 +226,6 @@ impl Clips {
         cx.notify();
     }
 
-    /// Back to the whole history: no search, nor any filter.
     pub fn show_history(&mut self, cx: &mut Context<Self>) {
         self.set_query(String::new(), cx);
         self.set_source(None, cx);
@@ -277,7 +237,6 @@ impl Clips {
         &self.collections
     }
 
-    /// Makes a collection, or finds the one already named so, and shows it.
     pub fn create_collection(&mut self, name: &str, cx: &mut Context<Self>) {
         let name = name.trim();
         if name.is_empty() {
@@ -291,7 +250,6 @@ impl Clips {
         cx.notify();
     }
 
-    /// Puts a clip in a collection. Whether it was not there yet.
     pub fn add_to_collection(
         &mut self,
         collection: CollectionId,
@@ -312,8 +270,6 @@ impl Clips {
         added
     }
 
-    /// Puts files dropped from another app in a collection: they stay out of the history
-    /// until they are copied. Whether they were not there yet.
     pub fn keep_files(
         &mut self,
         collection: CollectionId,
@@ -335,7 +291,6 @@ impl Clips {
         added
     }
 
-    /// Renames a collection, unless another one has the name. Whether it was renamed.
     pub fn rename_collection(
         &mut self,
         collection: CollectionId,
@@ -358,16 +313,12 @@ impl Clips {
         renamed
     }
 
-    /// Deletes a collection: its clips stay where else they are. The history shows if it was
-    /// the tab shown.
     pub fn delete_collection(&mut self, collection: CollectionId, cx: &mut Context<Self>) {
         self.log(self.store.delete_collection(collection));
         self.reload(cx);
         cx.notify();
     }
 
-    /// Moves a clip of the shown collection to `to`, counted from the top.
-    /// Moves a collection's tab to `to`, counted among the tabs after the favorites'.
     pub fn move_collection(&mut self, collection: CollectionId, to: usize, cx: &mut Context<Self>) {
         self.log(self.store.move_collection(collection, to));
         self.reload(cx);
@@ -383,7 +334,6 @@ impl Clips {
         cx.notify();
     }
 
-    /// Takes a clip out of the shown tab: left nowhere, it is deleted.
     pub fn remove(&mut self, id: ClipId, cx: &mut Context<Self>) {
         self.log(match self.tab {
             Tab::History => self.store.remove_from_history(id),
@@ -397,7 +347,6 @@ impl Clips {
         &self.query
     }
 
-    /// Searches the tab: only the clips containing `query` are shown.
     pub fn set_query(&mut self, query: String, cx: &mut Context<Self>) {
         if query == self.query {
             return;
@@ -412,13 +361,10 @@ impl Clips {
         self.source.as_ref()
     }
 
-    /// The icon of the app or the site the clips are narrowed to.
     pub fn source_icon(&self) -> Option<Arc<[u8]>> {
         self.source_icon.clone()
     }
 
-    /// Shows only the clips copied from this app or this site, in every tab, or from anywhere
-    /// again.
     pub fn set_source(&mut self, source: Option<Source>, cx: &mut Context<Self>) {
         if source == self.source {
             return;
@@ -444,7 +390,6 @@ impl Clips {
         self.kind
     }
 
-    /// Shows only the clips of this kind, in every tab, or of every kind again.
     pub fn set_kind(&mut self, kind: Option<Kind>, cx: &mut Context<Self>) {
         if kind == self.kind {
             return;
@@ -455,24 +400,18 @@ impl Clips {
         cx.notify();
     }
 
-    /// Whether some of the tab's clips are left out: by the search, by their source or by their
-    /// kind.
     pub fn filtered(&self) -> bool {
         !self.query.trim().is_empty() || self.source.is_some() || self.kind.is_some()
     }
 
-    /// How many clips the tab holds.
     pub fn count(&self) -> usize {
         self.count
     }
 
-    /// How many clips the history holds, whichever tab is shown.
     pub fn in_history(&self) -> usize {
         self.in_history
     }
 
-    /// The title and image a link's page shows when it is shared, as saved: `None` if it never
-    /// was looked at. Saved long ago, they are looked for again, for the next time.
     pub fn saved_link_page(&self, link: &str, cx: &mut Context<Self>) -> Option<LinkPage> {
         let saved = self.store.link_page(link.trim()).unwrap_or_else(|error| {
             eprintln!("mimiq: the link's page could not be read ({error})");
@@ -487,8 +426,6 @@ impl Clips {
         })
     }
 
-    /// Looks for the title and image a link's page shows when it is shared, away from the UI
-    /// thread, then saves them.
     pub fn find_link_page(&self, link: &str, cx: &mut Context<Self>) -> Task<LinkPage> {
         let link = link.trim().to_owned();
         let fetch = cx.background_executor().spawn({
@@ -511,7 +448,6 @@ impl Clips {
         })
     }
 
-    /// An image clip's full image, as PNG.
     pub fn image(&self, id: ClipId) -> Option<Vec<u8>> {
         self.store.image(id).unwrap_or_else(|error| {
             eprintln!("mimiq: the image could not be read ({error})");
@@ -519,7 +455,6 @@ impl Clips {
         })
     }
 
-    /// The texts read in a clip's image files, each with the file's place among them.
     pub fn file_texts(&self, id: ClipId) -> Vec<(usize, String)> {
         self.store.file_texts(id).unwrap_or_else(|error| {
             eprintln!("mimiq: the files' texts could not be read ({error})");
@@ -527,7 +462,6 @@ impl Clips {
         })
     }
 
-    /// An image clip's full image saved as a PNG file, named after when it was copied.
     pub fn image_file(&self, clip: &Clip) -> Option<PathBuf> {
         let png = self.image(clip.id)?;
         let name = Timestamp::from_millisecond(clip.copied_at)
@@ -545,8 +479,6 @@ impl Clips {
         Some(path)
     }
 
-    /// What a shown clip gives when it is dragged out to another app: its files that are still
-    /// there, its image saved as a PNG file, or its text as it was copied.
     pub fn drag_out(&self, id: ClipId) -> Option<DragOut> {
         let clip = self.shown.iter().find(|clip| clip.id == id)?;
         match clip.kind {
@@ -559,22 +491,18 @@ impl Clips {
         }
     }
 
-    /// Copies `text`, as if from another app: it is recorded as a copy made in Mimiq.
     pub fn copy_text(&mut self, text: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
     }
 
-    /// Copies an image, as PNG, as if from another app.
     pub fn copy_image(&mut self, png: Vec<u8>, cx: &mut Context<Self>) {
         put_image(png, cx);
     }
 
-    /// Counts a paste, or a drop in another app, for the year in review.
     pub fn count_paste(&mut self, id: ClipId) {
         self.log(self.store.log_paste(id, now()));
     }
 
-    /// How a clip's text looks, as it was copied.
     fn formatting(&self, id: ClipId) -> Formatting {
         let [html, rtf] = self.store.formatting(id).unwrap_or_else(|error| {
             eprintln!("mimiq: the text's formatting could not be read ({error})");
@@ -583,12 +511,10 @@ impl Clips {
         Formatting { html, rtf }
     }
 
-    /// How `text`, a clip's or its start, looked where it was copied, when its app said so.
     pub fn rich_text(&self, id: ClipId, text: &str) -> Option<RichText> {
         RichText::read(&self.formatting(id).html?, text)
     }
 
-    /// Puts a clip shown on the clipboard, as [`Self::write_clip`] does.
     pub fn write_to_clipboard(&mut self, id: ClipId, cx: &mut Context<Self>) -> bool {
         let Some(clip) = self.shown.iter().find(|clip| clip.id == id).cloned() else {
             return false;
@@ -596,10 +522,6 @@ impl Clips {
         self.write_clip(&clip, cx)
     }
 
-    /// Puts a clip on the clipboard, ready to paste, and moves it back on top, shown or not.
-    /// Its text looks as it was copied.
-    /// Of its files, only those still there: without any, the clipboard is left as it is.
-    /// Whether it was put.
     pub fn write_clip(&mut self, clip: &Clip, cx: &mut Context<Self>) -> bool {
         let id = clip.id;
         if clip.kind == Kind::Image {
@@ -636,14 +558,12 @@ impl Clips {
         cx.notify();
     }
 
-    /// Empties the history: the clips in a collection stay there.
     pub fn clear_history(&mut self, cx: &mut Context<Self>) {
         self.log(self.store.clear_history());
         self.reload(cx);
         cx.notify();
     }
 
-    /// How many clips would be deleted at once by keeping them for `days` only.
     pub fn lost_if_kept(&self, days: Option<u32>) -> usize {
         let Some(days) = days else {
             return 0;
@@ -655,7 +575,6 @@ impl Clips {
         })
     }
 
-    /// Forgets the clips older than the period the settings keep.
     fn trim(&mut self, cx: &App) {
         self.forgotten_at = Instant::now();
         if let Some(days) = self.settings.read(cx).keep_history_days() {
@@ -700,10 +619,9 @@ impl Clips {
             ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => Some(paths),
             _ => None,
         });
-        // Files first, whose text is only their paths run together; then text: apps such as
-        // Excel add a picture of what they copy.
+        // Files come with their paths as text, and apps such as Excel add a picture of what they
+        // copy.
         if let Some(files) = files {
-            // They may have changed since they were last copied.
             for path in files.paths() {
                 self.previews_tried.remove(&Look::File(path.clone()));
                 self.previews_tried.remove(&Look::Icon(path.clone()));
@@ -744,7 +662,6 @@ impl Clips {
         }
     }
 
-    /// Saves how the `text` just copied looks, read away from the UI thread.
     fn read_formatting(&mut self, id: ClipId, text: String, cx: &mut Context<Self>) {
         self.reading_formatting = true;
         let read = cx
@@ -772,7 +689,6 @@ impl Clips {
         .detach();
     }
 
-    /// A copy recorded, from the web `page` the browser named, if any.
     fn recorded(
         &mut self,
         recorded: Result<Recorded, storage::Error>,
@@ -847,7 +763,6 @@ impl Clips {
         self.look_up_shown(0, cx);
     }
 
-    /// These `rows` of the tab, or of what matches the search.
     fn read(&self, rows: Range<usize>) -> Result<Vec<Clip>, storage::Error> {
         let (query, source, kind) = (self.query.trim(), self.source.as_ref(), self.kind);
         match self.tab {
@@ -857,7 +772,6 @@ impl Clips {
         }
     }
 
-    /// Finds the icons and draws the previews of the clips shown, from the row `from`.
     fn look_up_shown(&mut self, from: usize, cx: &mut Context<Self>) {
         self.fetch_favicons(cx);
         self.show_previews();
@@ -865,20 +779,16 @@ impl Clips {
         self.draw_previews(looks, cx);
     }
 
-    /// An image file's thumbnail, as PNG, once [`Clips::read_files`] read it.
     pub fn file_image(&self, path: &Path) -> Option<&Arc<[u8]>> {
         let preview = self.previews.get(&Look::File(path.to_owned()))?;
         Some(&preview.png)
     }
 
-    /// The width and height of an image file, known with its thumbnail, which may only show its
-    /// middle.
     pub fn file_image_size(&self, path: &Path) -> Option<[u32; 2]> {
         self.previews.get(&Look::File(path.to_owned()))?.size
     }
 
-    /// An image file as the details show it, read away from the UI thread. `None` if it can't
-    /// be, or if it is kept in the cloud: reading it would download it.
+    /// Reading a file kept in the cloud would download it.
     pub fn large_image(&self, path: PathBuf, cx: &App) -> Task<Option<LargeImage>> {
         cx.background_executor().spawn(async move {
             platform::is_on_disk(&path)
@@ -887,14 +797,11 @@ impl Clips {
         })
     }
 
-    /// The icon File Explorer shows for a file, as PNG, once [`Clips::read_files`] read it.
     pub fn file_icon(&self, path: &Path) -> Option<&Arc<[u8]>> {
         let preview = self.previews.get(&Look::Icon(path.to_owned()))?;
         Some(&preview.png)
     }
 
-    /// Reads the thumbnails of the image files among `paths`, and the others' icons, not read
-    /// yet.
     pub fn read_files(&mut self, paths: impl IntoIterator<Item = PathBuf>, cx: &mut Context<Self>) {
         let looks = paths.into_iter().map(|path| {
             if storage::is_image_file(&path) {
@@ -906,7 +813,6 @@ impl Clips {
         self.draw_previews(looks, cx);
     }
 
-    /// Draws the previews not drawn yet, one after another, away from the UI thread.
     fn draw_previews(&mut self, looks: impl IntoIterator<Item = Look>, cx: &mut Context<Self>) {
         let looks: Vec<_> = looks
             .into_iter()
@@ -947,15 +853,12 @@ impl Clips {
         }
     }
 
-    /// `clip` with its preview, once it was drawn.
     pub fn with_preview(&self, clip: &Clip) -> Clip {
         let mut clip = clip.clone();
         [clip.preview, clip.file_icon] = drawn(&self.previews, &clip);
         clip
     }
 
-    /// Looks for the icons of the sites the shown links go to and the shown clips were copied
-    /// from, one site after another, away from the UI thread.
     fn fetch_favicons(&mut self, cx: &mut Context<Self>) {
         let links = self
             .shown
@@ -1005,7 +908,7 @@ impl Clips {
                 let updated = this.update(cx, |this, cx| {
                     let saved = this.store.set_favicon(&host, png.as_deref(), now());
                     if saved.is_ok() {
-                        // Deleted with its last clip, it is looked for again with the next one.
+                        // Its last clip was deleted meanwhile: look again with the next one.
                         this.favicons_tried.remove(&host);
                     }
                     this.log(saved);
@@ -1032,7 +935,6 @@ impl Clips {
         .detach();
     }
 
-    /// Saves the icon of an app copied from, once since launch: it seldom changes.
     fn save_app_icon(&mut self, app: &SourceApp) {
         if !self.app_icons_saved.insert(app.name.clone()) {
             return;
@@ -1052,7 +954,6 @@ impl Clips {
     }
 }
 
-/// The files of a `Files` clip that were not moved nor deleted since.
 fn files_there(clip: &Clip) -> Vec<PathBuf> {
     Kind::paths(&clip.content)
         .filter(|path| path.exists())
@@ -1062,17 +963,13 @@ fn files_there(clip: &Clip) -> Vec<PathBuf> {
 
 struct Preview {
     png: Arc<[u8]>,
-    /// An image file's width and height.
     size: Option<[u32; 2]>,
 }
 
-/// What a clip's preview is drawn from.
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Look {
-    /// The first image among the files copied.
     File(PathBuf),
     Svg(String),
-    /// The only file copied, not an image: its icon.
     Icon(PathBuf),
 }
 
@@ -1115,7 +1012,6 @@ impl Look {
     }
 }
 
-/// A clip's preview and its file's icon, those drawn.
 fn drawn(previews: &HashMap<Look, Preview>, clip: &Clip) -> [Option<Arc<[u8]>>; 2] {
     let look = Look::of(clip);
     let preview = look.as_ref().and_then(|look| previews.get(look));
@@ -1137,7 +1033,6 @@ fn put_image(png: Vec<u8>, cx: &App) {
     }
 }
 
-/// Unix time, in milliseconds.
 fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

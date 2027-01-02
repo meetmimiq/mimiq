@@ -1,5 +1,3 @@
-//! The year in review: what was copied and pasted over a year, told in local time.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -19,32 +17,24 @@ pub struct Wrapped {
     pub copies: usize,
     pub pastes: usize,
     pub first_day: Option<Date>,
-    /// How many copies on a day with some, on average.
     pub per_day: usize,
     pub busiest_day: Option<(Date, usize)>,
-    /// How many copies in each hour of the day.
     pub hours: [usize; 24],
-    /// How many copies in each month, January first.
     pub months: [usize; 12],
     pub kinds: Vec<(Kind, usize)>,
-    /// The apps copied from the most.
     pub apps: Vec<WrappedApp>,
-    /// The clip used the most, and how many times.
     pub most_used: Option<(Clip, usize)>,
-    /// As `0xRRGGBBAA`.
     pub colors: Vec<u32>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct WrappedApp {
     pub name: String,
-    /// As PNG.
     pub icon: Option<Arc<[u8]>>,
     pub copies: usize,
 }
 
 impl Wrapped {
-    /// The year looked back on: in January, still the one before.
     pub fn current_year() -> i16 {
         let today = Zoned::now();
         today.year() - i16::from(today.month() == 1)
@@ -91,14 +81,12 @@ impl Wrapped {
         }
     }
 
-    /// The hour with the most copies.
     pub fn rush_hour(&self) -> Option<usize> {
         (0..24)
             .filter(|hour| self.hours[*hour] > 0)
             .max_by_key(|hour| self.hours[*hour])
     }
 
-    /// The month with the most copies, from 0 for January.
     pub fn busiest_month(&self) -> Option<usize> {
         (0..12)
             .filter(|month| self.months[*month] > 0)
@@ -107,7 +95,6 @@ impl Wrapped {
 }
 
 impl Clips {
-    /// The year in review, empty if its activity can't be read.
     pub fn wrapped(&mut self, cx: &mut Context<Self>) -> Wrapped {
         let year = Wrapped::current_year();
         let zone = TimeZone::system();
@@ -126,7 +113,6 @@ impl Clips {
         let most_used = activity
             .most_used
             .and_then(|(id, uses)| Some((self.store.get(id).ok().flatten()?, uses)));
-        // Maybe not among the clips shown, whose previews are drawn already.
         let look = most_used.as_ref().and_then(|(clip, _)| Look::of(clip));
         self.draw_previews(look, cx);
         let mut wrapped = Wrapped::new(year, activity, &zone);

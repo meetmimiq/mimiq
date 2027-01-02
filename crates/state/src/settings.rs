@@ -1,5 +1,3 @@
-//! The user's settings: saved in the database, and applied by whoever observes them.
-
 use futures::StreamExt;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Global};
 use platform::{Shortcut, ShortcutEvent, ShortcutKeys};
@@ -23,27 +21,20 @@ const NO_SHORTCUT: &str = "none";
 const FOREVER: &str = "forever";
 const NEVER: &str = "never";
 
-/// How the panel lays its clips out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ClipsView {
-    /// One under the other.
     #[default]
     List,
-    /// Cards side by side, their content shown larger.
     Grid,
 }
 
-/// How the companion is drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Style {
-    /// A block that turns its head to look around.
     #[default]
     Solid,
-    /// A plain rounded square, only its eyes moving.
     Flat,
 }
 
-/// The companion's shape, while it is closed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Form {
     #[default]
@@ -70,10 +61,8 @@ impl Form {
     }
 }
 
-/// What the companion wears.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Wear {
-    /// What the day calls for, if anything.
     #[default]
     Automatic,
     Nothing,
@@ -104,12 +93,10 @@ impl Wear {
     }
 }
 
-/// When the companion shows while it is closed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Presence {
     #[default]
     Always,
-    /// It comes out to react to a copy, then goes back in.
     OnCopy,
     Never,
 }
@@ -134,13 +121,9 @@ impl Presence {
     }
 }
 
-/// Where the companion was last left.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
-    /// The display's UUID.
     pub display: String,
-    /// From the left and the top of where it can be on that display, at 0, to the right and the
-    /// bottom, at 1: it is still on it, and as near its sides, when its size changes.
     pub at: [f32; 2],
 }
 
@@ -178,11 +161,9 @@ pub struct Settings {
     place: Option<Place>,
     shortcut: Option<Shortcut>,
     recording_shortcut: bool,
-    /// `None` when Windows did not let the app hear the keyboard.
     shortcut_keys: Option<ShortcutKeys>,
 }
 
-/// The shortcut was pressed, in any app.
 pub struct ShortcutPressed;
 
 impl EventEmitter<ShortcutPressed> for Settings {}
@@ -279,23 +260,18 @@ impl Settings {
         .detach();
     }
 
-    /// From 0 (muted) to 1.
     pub fn volume(&self) -> f32 {
         self.volume
     }
 
-    /// Seconds without activity before the companion dozes off: never when `None`.
     pub fn sleep_after(&self) -> Option<u32> {
         self.sleep_after
     }
 
-    /// How many days the history keeps a clip after its last copy, favorites aside: forever
-    /// when `None`.
     pub fn keep_history_days(&self) -> Option<u32> {
         self.keep_history_days
     }
 
-    /// Read from Windows, which keeps it.
     pub fn launch_at_startup(&self) -> bool {
         self.launch_at_startup
     }
@@ -320,17 +296,14 @@ impl Settings {
         self.presence
     }
 
-    /// `None` until it is moved.
     pub fn place(&self) -> Option<&Place> {
         self.place.as_ref()
     }
 
-    /// What opens the panel from any app, if anything does.
     pub fn shortcut(&self) -> Option<Shortcut> {
         self.shortcut
     }
 
-    /// The next shortcut pressed in the app's own window becomes the one to use.
     pub fn is_recording_shortcut(&self) -> bool {
         self.recording_shortcut
     }
@@ -353,7 +326,6 @@ impl Settings {
         self.save(SHORTCUT, &value, cx);
     }
 
-    /// Heard at once. It changes many times as it is dragged: `save_volume` once it is chosen.
     pub fn set_volume(&mut self, volume: f32, cx: &mut Context<Self>) {
         self.volume = volume.clamp(0., 1.);
         cx.notify();

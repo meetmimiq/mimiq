@@ -1,7 +1,3 @@
-//! What a link's page shows when it is shared, as its head declares it: its title, from
-//! `og:title`, else `twitter:title`, else `<title>`, and its image, from `og:image`, else
-//! `twitter:image`.
-
 use ureq::{Agent, ResponseExt};
 use url::Url;
 
@@ -10,7 +6,6 @@ use storage::{Kind, LargeImage};
 use crate::favicon::{TIMEOUT, Unreachable, attribute, head};
 
 const IMAGE_LIMIT: u64 = 8 << 20;
-/// The tags naming the image, best first.
 const IMAGES: [&str; 5] = [
     "og:image",
     "og:image:secure_url",
@@ -18,17 +13,14 @@ const IMAGES: [&str; 5] = [
     "twitter:image",
     "twitter:image:src",
 ];
-/// The tags naming the title, best first, before the page's own.
 const TITLES: [&str; 2] = ["og:title", "twitter:title"];
 
-/// What a link's page shows when it is shared.
 #[derive(Clone, Default, Debug)]
 pub struct LinkPage {
     pub title: Option<String>,
     pub image: Option<LargeImage>,
 }
 
-/// The link's page title and image, or neither when it has none.
 pub fn fetch(link: &str) -> Result<LinkPage, Unreachable> {
     let Ok(page_url) = Url::parse(&Kind::address(link)) else {
         return Ok(LinkPage::default());
@@ -70,7 +62,6 @@ pub fn fetch(link: &str) -> Result<LinkPage, Unreachable> {
     })
 }
 
-/// The page's title: the one it shares, else its own.
 fn title(page: &str, metas: &[(&str, String)]) -> Option<String> {
     ranked(metas, &TITLES)
         .into_iter()
@@ -79,7 +70,6 @@ fn title(page: &str, metas: &[(&str, String)]) -> Option<String> {
         .find(|title| !title.is_empty())
 }
 
-/// The text of the page's `<title>` tag.
 fn own_title(page: &str) -> Option<String> {
     let lower = page.to_ascii_lowercase();
     let tag = lower.find("<title")?;
@@ -88,7 +78,6 @@ fn own_title(page: &str) -> Option<String> {
     Some(decode(&page[start..end]))
 }
 
-/// The `<meta>` tags' names and contents, as declared.
 fn metas(page: &str) -> Vec<(&str, String)> {
     let lower = page.to_ascii_lowercase();
     let mut found = Vec::new();
@@ -107,7 +96,6 @@ fn metas(page: &str) -> Vec<(&str, String)> {
     found
 }
 
-/// The contents of the tags named `names`, best first, without the empty ones.
 fn ranked(metas: &[(&str, String)], names: &[&str]) -> Vec<String> {
     let mut found: Vec<_> = metas
         .iter()
@@ -125,7 +113,6 @@ fn ranked(metas: &[(&str, String)], names: &[&str]) -> Vec<String> {
     found.into_iter().map(|(_, content)| content).collect()
 }
 
-/// HTML text with its character references written out: `&amp;`, `&#39;`, `&#x2014;`…
 pub(crate) fn decode(text: &str) -> String {
     let mut decoded = String::with_capacity(text.len());
     let mut rest = text;
@@ -151,7 +138,6 @@ pub(crate) fn decode(text: &str) -> String {
     decoded
 }
 
-/// The character a reference names, between its `&` and its `;`.
 fn character(name: &str) -> Option<char> {
     if let Some(number) = name.strip_prefix('#') {
         let code = match number.strip_prefix(['x', 'X']) {

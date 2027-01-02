@@ -1,6 +1,3 @@
-//! Reads the text in the images and the image files copied, with the system's own recognition:
-//! it never leaves the computer.
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -9,10 +6,8 @@ use storage::{ClipId, Error, UnreadFiles};
 
 use crate::Clips;
 
-/// Between two images, for a history full of them not to keep the processor busy.
+/// A history full of images must not keep the processor busy.
 const PAUSE: Duration = Duration::from_millis(250);
-/// Among the files copied together, only these first images are read: a folder's photos can be
-/// hundreds.
 const FILES_READ: usize = 20;
 
 enum Unread {
@@ -21,8 +16,6 @@ enum Unread {
 }
 
 impl Clips {
-    /// Reads the images not read yet, then the image files, the latest first, away from the UI
-    /// thread.
     pub(crate) fn read_image_texts(&mut self, cx: &mut Context<Self>) {
         if self.reading_images {
             return;
@@ -68,7 +61,6 @@ impl Clips {
         .detach();
     }
 
-    /// The next images to read. Without any, the reading is over.
     fn next_unread(&mut self) -> Option<Unread> {
         let unread = match self.store.unread_image() {
             Ok(Some((id, png))) => Ok(Some(Unread::Image(id, png))),
@@ -86,7 +78,6 @@ impl Clips {
         unread
     }
 
-    /// Shows the clips again when there is a text to find in them. Whether it was saved.
     fn text_saved(
         &mut self,
         saved: Result<(), Error>,
@@ -109,7 +100,6 @@ fn read_image(png: &[u8], longest: u32) -> Option<String> {
     Some(text.trim().to_owned())
 }
 
-/// The texts of the image files that could be read, each with the file's place.
 async fn read_files(
     images: &[(usize, PathBuf)],
     longest: u32,
@@ -150,7 +140,7 @@ mod tests {
 
     #[test]
     fn reads_the_text_drawn_in_an_image() {
-        // Not every Windows has the recognition, nor any other system.
+        // Not every Windows has the recognition.
         let Some(longest) = platform::longest_readable_side() else {
             return;
         };

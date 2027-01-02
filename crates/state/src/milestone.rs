@@ -1,6 +1,3 @@
-//! What is worth celebrating: round numbers of copies, the anniversary of the first one, and
-//! the new year.
-
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan, Zoned};
@@ -13,16 +10,12 @@ const COPIES: [usize; 10] = [
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Milestone {
-    /// This many copies were made.
     Copies(usize),
-    /// The first copy was made this many years ago to the day.
     Years(i16),
-    /// The year just turned to this one: whoever watches the calendar says so, not the clips.
     NewYear(i16),
 }
 
 impl Clips {
-    /// How many years ago to the day the first copy was made, if it was.
     fn anniversary(&self) -> Option<i16> {
         let first = self.store.first_copy_at().unwrap_or_else(|error| {
             eprintln!("mimiq: the first copy could not be found ({error})");
@@ -35,7 +28,6 @@ impl Clips {
         )
     }
 
-    /// What the copy just made passed: the day's first one brings up the anniversary.
     pub(crate) fn milestone(&self) -> Option<Milestone> {
         let copies = |from| {
             self.store.copies_since(from).unwrap_or_else(|error| {
@@ -55,7 +47,6 @@ impl Clips {
     }
 }
 
-/// From February 29, the anniversary is on the 28 in the other years.
 fn years_on(first: Date, today: Date) -> Option<i16> {
     let years = today.year() - first.year();
     let anniversary = first.checked_add(years.years()).ok()?;

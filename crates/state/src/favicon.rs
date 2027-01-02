@@ -1,6 +1,3 @@
-//! A site's icon, looked for on the site itself: the icons its home page declares, else
-//! `/favicon.ico`.
-
 use std::cmp::Reverse;
 use std::io::Read;
 use std::time::Duration;
@@ -9,15 +6,12 @@ use ureq::{Agent, ResponseExt};
 use url::Url;
 
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(8);
-/// The most read of a home page, looking for the end of its head, where icons are declared.
 const HEAD_LIMIT: usize = 2 << 20;
 const CHUNK: usize = 64 << 10;
 const ICON_LIMIT: u64 = 1 << 20;
 
-/// The site could not be reached: try again later.
 pub struct Unreachable;
 
-/// The site's icon as a PNG, or `None` when it has none.
 pub fn fetch(host: &str, secure: bool) -> Result<Option<Vec<u8>>, Unreachable> {
     let agent: Agent = Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
@@ -57,7 +51,6 @@ pub fn fetch(host: &str, secure: bool) -> Result<Option<Vec<u8>>, Unreachable> {
     Ok(None)
 }
 
-/// A page read up to the end of its head, or as far as it goes before an error or the limit.
 pub(crate) fn head(mut body: impl Read) -> String {
     let mut page = Vec::new();
     let mut chunk = vec![0; CHUNK];
@@ -78,8 +71,6 @@ pub(crate) fn head(mut body: impl Read) -> String {
     String::from_utf8_lossy(&page).into_owned()
 }
 
-/// The icons a page's `<link>` tags declare, best first: those for a dark color scheme, as the
-/// app is dark, then the largest `icon`, then the `apple-touch-icon`.
 fn icons(page: &str) -> Vec<String> {
     let lower = page.to_ascii_lowercase();
     let mut found = Vec::new();
@@ -125,7 +116,7 @@ fn icons(page: &str) -> Vec<String> {
     found.into_iter().map(|(.., href)| href).collect()
 }
 
-/// An attribute's value in a tag, found in its lowercase copy: both have the same offsets.
+/// The lowercase copy has the same offsets.
 pub(crate) fn attribute<'a>(tag: &'a str, lower: &str, name: &str) -> Option<&'a str> {
     let mut from = 0;
     while let Some(at) = lower[from..].find(name).map(|found| from + found) {

@@ -1,9 +1,3 @@
-//! A clip's text as it looked where it was copied: its bold, its colors, its headings, its lists.
-//!
-//! The text stays the clip's own: the HTML its app wrote with it only says how each part of it
-//! looks. Both are followed side by side, but for their spaces. Where they differ, as when an app
-//! writes the bullets of its lists in the text, one catches up with the other.
-
 use std::ops::Range;
 
 use gpui::SharedString;
@@ -12,22 +6,15 @@ use storage::Color;
 use crate::favicon::attribute;
 use crate::link_page::decode;
 
-/// How far one looks for where it meets the other again.
 const CATCH_UP: usize = 80;
-/// They meet again where this many characters are the same, or all of those left.
 const SURE: usize = 4;
-/// Two texts that differ this often are not the same one.
 const CATCH_UPS: usize = 200;
-/// Past this many titles and items, they are drawn as the rest of the text.
 const MOST_BLOCKS: usize = 300;
-/// Tags with nothing in them to close.
 const VOID: [&str; 13] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
     "wbr",
 ];
-/// Tags whose content is no text.
 const UNSEEN: [&str; 3] = ["script", "style", "title"];
-/// The colors Word goes by their name.
 const NAMED: [(&str, &str); 10] = [
     ("aqua", "#00ffff"),
     ("blue", "#0000ff"),
@@ -46,25 +33,18 @@ pub struct RichText {
     pub blocks: Vec<Block>,
 }
 
-/// Lines drawn together.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Block {
     pub kind: BlockKind,
     pub text: SharedString,
-    /// The parts of the text that look like something, in their order.
     pub looks: Vec<(Range<usize>, Look)>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum BlockKind {
     Text,
-    /// A title, from 1, the largest, to 6.
     Heading(u8),
-    /// A list's item, in this many lists.
-    Item {
-        depth: u8,
-        marker: SharedString,
-    },
+    Item { depth: u8, marker: SharedString },
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -73,17 +53,12 @@ pub struct Look {
     pub italic: bool,
     pub underlined: bool,
     pub struck: bool,
-    /// Monospaced.
     pub code: bool,
-    /// As it reads on a dark background. `None` for the greys, a page's own text.
     pub color: Option<Color>,
 }
 
 impl RichText {
-    /// How `text` looks in Windows' `html`, header included. `None` when it looks like nothing
-    /// more than text.
     pub fn read(html: &[u8], text: &str) -> Option<Self> {
-        // As much of the page as the text may match.
         let most = 2 * text.chars().count() + CATCH_UP;
         let glyphs = glyphs(&String::from_utf8_lossy(html), most);
         let followed = follow(text, &glyphs);
@@ -98,15 +73,12 @@ impl RichText {
     }
 }
 
-/// A character of the page, spaces left out.
 #[derive(Clone, Copy)]
 struct Glyph {
     char: char,
     look: Look,
     heading: u8,
-    /// In this many lists.
     depth: u8,
-    /// The first of a list's item.
     marker: Option<Marker>,
 }
 
@@ -114,11 +86,9 @@ struct Glyph {
 enum Marker {
     Bullet,
     Number(u32),
-    /// A menu's, whose items look like any text.
     Unseen,
 }
 
-/// A tag open where the page is read.
 #[derive(Clone)]
 struct Element {
     name: String,
@@ -126,7 +96,6 @@ struct Element {
     heading: u8,
     depth: u8,
     hidden: bool,
-    /// The marker of a list's next item.
     list: Option<Marker>,
 }
 
@@ -141,7 +110,6 @@ fn glyphs(html: &str, most: usize) -> Vec<Glyph> {
         list: None,
     }];
     let mut marker = None;
-    // What is around the copy only gives it its look.
     let mut copied = !html.contains("<!--StartFragment");
     let mut rest = html.find('<').map_or("", |header| &html[header..]);
     while !rest.is_empty() && glyphs.len() < most {
@@ -216,7 +184,6 @@ fn glyphs(html: &str, most: usize) -> Vec<Glyph> {
     glyphs
 }
 
-/// Closes the last tag open of this name, with those left open in it.
 fn close(open: &mut Vec<Element>, name: &str) {
     if let Some(at) = open.iter().rposition(|element| element.name == name)
         && at > 0
@@ -225,8 +192,6 @@ fn close(open: &mut Vec<Element>, name: &str) {
     }
 }
 
-/// The marker of the item that starts, in the last list open, if it has one. Copied without its
-/// list, it has a bullet.
 fn next_marker(open: &mut [Element]) -> Option<Marker> {
     match open.iter_mut().rev().find_map(|open| open.list.as_mut()) {
         Some(Marker::Number(next)) => {
@@ -239,7 +204,7 @@ fn next_marker(open: &mut [Element]) -> Option<Marker> {
     }
 }
 
-/// Where a tag ends, past its `>`: not the one in an attribute.
+/// Not the `>` in an attribute.
 fn tag_end(html: &str) -> usize {
     let mut quote = None;
     for (at, c) in html.char_indices() {
@@ -315,7 +280,6 @@ impl Element {
                         .iter()
                         .any(|font| value.contains(font));
             }
-            // Only its own: the tags around it still draw theirs.
             "text-decoration" | "text-decoration-line" if value.starts_with("none") => {
                 look.underlined = parent.look.underlined;
                 look.struck = parent.look.struck;
@@ -334,7 +298,6 @@ impl Element {
         }
     }
 
-    /// Takes the color CSS writes so, unless it is not known.
     fn color(&mut self, value: &str) {
         let named = NAMED
             .iter()
@@ -353,7 +316,6 @@ impl Element {
     }
 }
 
-/// Left out where the clip's text and the page are compared.
 fn is_blank(c: char) -> bool {
     c.is_whitespace()
         || matches!(
@@ -362,7 +324,6 @@ fn is_blank(c: char) -> bool {
         )
 }
 
-/// The text's characters found in the page, with where they are in the text.
 fn follow<'a>(text: &str, glyphs: &'a [Glyph]) -> Vec<(usize, &'a Glyph)> {
     let chars: Vec<_> = text.char_indices().filter(|(_, c)| !is_blank(*c)).collect();
     let (mut chars, mut glyphs) = (&chars[..], glyphs);
@@ -383,7 +344,6 @@ fn follow<'a>(text: &str, glyphs: &'a [Glyph]) -> Vec<(usize, &'a Glyph)> {
     followed
 }
 
-/// How many characters of each to skip for them to be the same again, as few as it takes.
 fn catch_up(chars: &[(usize, char)], glyphs: &[Glyph]) -> Option<(usize, usize)> {
     let meet = |skipped: usize, unseen: usize| {
         let (Some(chars), Some(glyphs)) = (chars.get(skipped..), glyphs.get(unseen..)) else {
@@ -404,13 +364,10 @@ fn catch_up(chars: &[(usize, char)], glyphs: &[Glyph]) -> Option<(usize, usize)>
     })
 }
 
-/// Whatever their case: a page may show in capitals what it writes in small letters.
 fn is_same(a: char, b: char) -> bool {
     a == b || a.to_lowercase().eq(b.to_lowercase())
 }
 
-/// The text cut into its titles, its lists' items and the rest, or in one block unless they are
-/// `told_apart`.
 fn blocks(text: &str, mut followed: &[(usize, &Glyph)], told_apart: bool) -> Vec<Block> {
     let mut blocks: Vec<Lines> = Vec::new();
     let mut at = 0;
@@ -418,8 +375,7 @@ fn blocks(text: &str, mut followed: &[(usize, &Glyph)], told_apart: bool) -> Vec
         let end = at + line.len();
         let (inside, after) = followed.split_at(followed.partition_point(|(at, _)| *at < end));
         followed = after;
-        // Of a line that starts with something else, as a bullet written in the text, only the
-        // looks are taken.
+        // The text may hold the bullet itself: only the looks are taken.
         let start = at + line.find(|c| !is_blank(c)).unwrap_or(line.len());
         let first = inside
             .first()
@@ -445,7 +401,6 @@ fn blocks(text: &str, mut followed: &[(usize, &Glyph)], told_apart: bool) -> Vec
             Some(last)
                 if kind == BlockKind::Text
                     && (last.kind == BlockKind::Text
-                        // An item's other lines.
                         || matches!(last.kind, BlockKind::Item { .. })
                             && first.is_some_and(|glyph| glyph.depth > 0)) =>
             {
@@ -470,14 +425,12 @@ fn blocks(text: &str, mut followed: &[(usize, &Glyph)], told_apart: bool) -> Vec
         .collect()
 }
 
-/// A block, not cut out of the text yet.
 struct Lines<'a> {
     kind: BlockKind,
     range: Range<usize>,
     followed: Vec<(usize, &'a Glyph)>,
 }
 
-/// How a block's parts look, those next to each other alike as one, the spaces between included.
 fn looks(text: &str, lines: &Lines) -> Vec<(Range<usize>, Look)> {
     let mut looks: Vec<(Range<usize>, Look)> = Vec::new();
     for (at, glyph) in &lines.followed {
@@ -503,7 +456,6 @@ fn looks(text: &str, lines: &Lines) -> Vec<(Range<usize>, Look)> {
 mod tests {
     use super::*;
 
-    /// Each block as its kind and its text, what looks like something between brackets.
     fn read(html: &str, text: &str) -> Vec<String> {
         let html = format!(
             "Version:0.9\r\nStartHTML:0000000105\r\n<html><body>\r\n<!--StartFragment-->{html}\
@@ -566,7 +518,6 @@ mod tests {
                 "\nFin"
             ]
         );
-        // Copied without its list, and a menu's, whose items have no marker.
         assert_eq!(read("<li>a</li><li>b</li>", "a\nb"), ["1• a", "1• b"]);
         let menu = "<ul style=\"list-style: none\"><li>a</li><li><b>b</b></li></ul>";
         assert_eq!(read(menu, "a\nb"), ["a\n[b:b]"]);
@@ -574,7 +525,6 @@ mod tests {
 
     #[test]
     fn it_catches_up_where_the_text_and_the_page_differ() {
-        // Bullets in the text, words the page hides, and capitals it shows.
         let html = "<ul><li>un <b>gras</b></li><li>deux</li></ul>\
                     <span style='display:none'>caché</span>\
                     <img alt='x'><span aria-hidden=true>zz</span><i>Fin du texte</i>";
@@ -588,7 +538,6 @@ mod tests {
 
     #[test]
     fn styles_come_before_tags_and_greys_are_no_color() {
-        // As Google Docs, GitHub and Word write them.
         let docs = "<b style=\"font-weight:normal;\"><span style=\"font-weight:700;\
                     font-family:&quot;Arial&quot;;color:#000000\">a</span> \
                     <span style=\"color:rgb(204, 0, 0)\">b</span></b>";
@@ -611,7 +560,6 @@ mod tests {
             b"Version:0.9\r\n<body>Before<b><!--StartFragment-->a<!--EndFragment--></b>After";
         let rich = RichText::read(html, "a").unwrap();
         assert_eq!(rich.blocks[0].looks.len(), 1);
-        // Neither a cut page nor a stray sign stops it.
         assert_eq!(read("1 < 2 <b>a</b> <", "1 < 2 a <"), ["1 < 2 [b:a] <"]);
         assert_eq!(read("<b>a</b><span style=\"", "a"), ["[b:a]"]);
         assert!(RichText::read(b"", "a").is_none());

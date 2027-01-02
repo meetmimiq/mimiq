@@ -18,7 +18,6 @@ enum Entry {
     Separator,
 }
 
-/// Shows the tray icon and answers it, for as long as the app runs.
 pub async fn run(companion: WindowHandle<Companion>, cx: &mut AsyncApp) {
     let entries = Rc::new(RefCell::new(cx.update(|cx| menu(cx))));
     let items = cx.update(|cx| labelled(&entries.borrow(), cx));
@@ -26,7 +25,7 @@ pub async fn run(companion: WindowHandle<Companion>, cx: &mut AsyncApp) {
         eprintln!("mimiq: could not add the tray icon");
         return;
     };
-    // Removed as the app quits, or a dead icon stays until the cursor passes over it.
+    // Removed on quit, or a dead icon stays until the cursor passes over it.
     let tray = Rc::new(RefCell::new(Some(tray)));
     cx.update(|cx| {
         cx.on_app_quit({
@@ -74,7 +73,6 @@ pub async fn run(companion: WindowHandle<Companion>, cx: &mut AsyncApp) {
     }
 }
 
-/// A newer version comes first, even when it was put off: it can still be installed from there.
 fn menu(cx: &App) -> Vec<Entry> {
     let update: &[Entry] = match Updates::global(cx).read(cx).stage() {
         Stage::Ready => &[Entry::Update, Entry::Separator],

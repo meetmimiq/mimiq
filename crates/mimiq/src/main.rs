@@ -1,4 +1,4 @@
-// Else Windows opens a terminal next to the app. In debug, it is where the errors show.
+// Else Windows opens a terminal next to the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod tray;
@@ -29,8 +29,7 @@ fn main() {
     gpui_platform::application()
         .with_assets(ui::Assets)
         .run(move |cx: &mut App| {
-            // Only now that the slowest part of the launch is done: the companion is hardly gone
-            // before it is back.
+            // Only now: the launch is slow, and the old companion stays until then.
             if replaces {
                 platform::quit_running();
                 calls = platform::run_alone();
@@ -47,7 +46,6 @@ fn main() {
         });
 }
 
-/// What the installer or the uninstaller asks, if it is what launched the app.
 fn job() -> Option<Job> {
     let mut arguments = std::env::args_os().skip(1);
     let option = arguments.next()?;
@@ -64,7 +62,6 @@ fn job() -> Option<Job> {
     }
 }
 
-/// The installer's window, or the uninstaller's.
 fn set_up(job: Job) {
     gpui_platform::application()
         .with_assets(ui::Assets)
@@ -75,7 +72,6 @@ fn set_up(job: Job) {
         });
 }
 
-/// Plays the sounds at the volume the settings set.
 fn apply_volume(cx: &mut App) {
     let settings = Settings::global(cx);
     sound::set_volume(settings.read(cx).volume());

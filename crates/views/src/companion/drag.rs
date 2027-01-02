@@ -206,11 +206,7 @@ impl Companion {
         let moved = self
             .overlay
             .move_by(point(px(shift[0]), px(shift[1])), scale);
-        self.follow_window(moved);
-        self.moved_for_room = [0., 0.];
-        for spring in &mut self.rig.shift {
-            spring.to_with(0., motion::SHRINK);
-        }
+        self.settle_window(moved);
     }
 
     /// Puts the window back where the companion lives, from wherever the shift has got to.
@@ -223,8 +219,13 @@ impl Companion {
         if moved == point(px(0.), px(0.)) {
             return;
         }
+        // Whole device pixels there and back: only float noise can be left of the room.
+        self.settle_window(moved);
+    }
+
+    /// The window moved by `moved` to where the companion lives, with no room made any more.
+    fn settle_window(&mut self, moved: Point<Pixels>) {
         self.follow_window(moved);
-        // Whole device pixels there and back: only float noise can be left.
         self.moved_for_room = [0., 0.];
         for spring in &mut self.rig.shift {
             spring.to_with(0., motion::SHRINK);

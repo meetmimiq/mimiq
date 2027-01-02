@@ -7,8 +7,7 @@ use std::time::Instant;
 use gpui::{
     App, AppContext, Bounds, Context, Div, Font, FontWeight, IntoElement, LetterSpacing,
     ParentElement, Render, SharedString, Size, SpringConfig, Styled, TextAlign, TextRenderingMode,
-    TextRun, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowControlArea,
-    WindowKind, WindowOptions, canvas, div, font, point, prelude::*, px, size,
+    TextRun, Window, WindowControlArea, canvas, div, font, point, prelude::*, px, size,
 };
 use sound::{Sound, play, play_note};
 use state::{Form, Style, Wear};
@@ -17,6 +16,7 @@ use ui::{ActiveTheme, Spring, Theme, switch};
 use crate::companion::motion;
 use crate::companion::offer::filled_pill;
 use crate::companion::stage::Stage;
+use crate::window_options;
 
 const WINDOW: Size<f32> = Size {
     width: 470.,
@@ -152,20 +152,7 @@ impl Step {
 pub fn open(job: Job, cx: &mut App) {
     cx.on_window_closed(|cx, _| cx.quit()).detach();
     let bounds = Bounds::centered(None, size(px(WINDOW.width), px(WINDOW.height)), cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some(job.title().into()),
-            appears_transparent: true,
-            ..Default::default()
-        }),
-        focus: true,
-        show: true,
-        kind: WindowKind::Normal,
-        is_resizable: false,
-        window_background: WindowBackgroundAppearance::Opaque,
-        ..Default::default()
-    };
+    let options = window_options(job.title(), bounds);
     let window = cx.open_window(options, move |window, cx| {
         platform::set_window_icon(window);
         cx.new(|cx| Setup::new(job, cx.theme()))

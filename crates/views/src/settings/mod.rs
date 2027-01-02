@@ -14,9 +14,8 @@ use std::time::{Duration, Instant};
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, DispatchPhase, Div, Entity, FontWeight, Global,
     IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
-    Point, Render, SharedString, Styled, Task, TitlebarOptions, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowControlArea, WindowHandle, WindowKind, WindowOptions, canvas, div,
-    prelude::*, px,
+    Point, Render, SharedString, Styled, Task, Window, WindowControlArea, WindowHandle, canvas,
+    div, prelude::*, px,
 };
 use platform::{Overlay, Shortcut};
 use sound::{Sound, play, play_note, play_run};
@@ -25,6 +24,7 @@ use ui::{ActiveTheme, Spring, button, segmented};
 
 use crate::companion::motion;
 use crate::companion::stage::{self, Stage};
+use crate::window_options;
 use about::{Progress, SOURCE, Said};
 use outfits::Outfits;
 use poster::{Poster, Setting, history_period};
@@ -113,21 +113,7 @@ pub fn open(cx: &mut App) {
         return;
     }
     let bounds = Bounds::centered(None, cx.theme().metrics.settings_window, cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        // The window draws its own title bar, the system's would clash with it.
-        titlebar: Some(TitlebarOptions {
-            title: Some(WINDOW_TITLE.into()),
-            appears_transparent: true,
-            ..Default::default()
-        }),
-        focus: true,
-        show: true,
-        kind: WindowKind::Normal,
-        is_resizable: false,
-        window_background: WindowBackgroundAppearance::Opaque,
-        ..Default::default()
-    };
+    let options = window_options(WINDOW_TITLE, bounds);
     let window = cx.open_window(options, move |window, cx| {
         platform::set_window_icon(window);
         cx.new(|cx| SettingsWindow::new(window, cx))

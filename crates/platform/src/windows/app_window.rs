@@ -77,7 +77,6 @@ impl AppWindow {
         Self::foreground() == Some(self)
     }
 
-    /// The app the window belongs to.
     pub fn source_app(self) -> Option<SourceApp> {
         let (path, app_id) = process(self.0)?;
         let mut names = APP_NAMES.lock().ok()?;

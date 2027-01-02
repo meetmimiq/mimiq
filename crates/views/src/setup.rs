@@ -55,7 +55,6 @@ const CLOSE_GLYPH_SIZE: f32 = 10.;
 /// What the window is for.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Job {
-    /// Runs this installer.
     Install(PathBuf),
     /// Runs this uninstaller, for the app in this folder.
     Uninstall {

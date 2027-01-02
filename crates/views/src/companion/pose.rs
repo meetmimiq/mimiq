@@ -183,7 +183,6 @@ impl Pose {
             .covers([away[0] / self.scale[0], away[1] / self.scale[1]])
     }
 
-    /// The body's outline.
     pub fn body(&self) -> Option<Path> {
         self.path(self.solid.seen().silhouette(0.))
     }

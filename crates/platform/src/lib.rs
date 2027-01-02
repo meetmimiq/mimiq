@@ -70,7 +70,6 @@ pub struct Formatting {
     pub rtf: Option<Vec<u8>>,
 }
 
-/// The app a copy came from.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SourceApp {
     /// Its display name ("Notepad", "Microsoft Edge"), else its executable's name.
@@ -88,7 +87,6 @@ impl SourceApp {
     }
 }
 
-/// An entry of the tray icon's menu.
 #[derive(Clone, Debug)]
 pub enum TrayItem {
     Action(String),

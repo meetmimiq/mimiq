@@ -18,7 +18,6 @@ pub struct Wrapped {
     pub year: i16,
     pub copies: usize,
     pub pastes: usize,
-    /// The first day something was copied.
     pub first_day: Option<Date>,
     /// How many copies on a day with some, on average.
     pub per_day: usize,

@@ -31,7 +31,6 @@ const RACE: f32 = 5.;
 const SLEEPY: f32 = 0.6;
 const GONE: f32 = 0.01;
 
-/// One of the lights.
 pub struct Lamp {
     /// Relative to the body's bottom-right corner.
     pub at: [f32; 2],

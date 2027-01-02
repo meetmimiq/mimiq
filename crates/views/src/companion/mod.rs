@@ -1446,7 +1446,6 @@ impl Companion {
         }
     }
 
-    /// Shows a clip's details over the list.
     fn open_details(&mut self, id: ClipId, cx: &mut Context<Self>) {
         let clips = self.clips.read(cx);
         let Some(i) = clips.shown().iter().position(|clip| clip.id == id) else {

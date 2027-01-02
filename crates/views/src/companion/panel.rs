@@ -241,7 +241,6 @@ pub fn list_scroll(panel_height: f32, content: f32) -> Scroll {
     }
 }
 
-/// A view scrolled in the panel.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Scrolled {
     List,
@@ -1419,7 +1418,6 @@ fn badge() -> Div {
     div().h(px(BADGE)).flex().items_center().justify_center()
 }
 
-/// A round button in the footer.
 fn footer_button(id: &'static str) -> Stateful<Div> {
     div()
         .id(id)
@@ -1580,7 +1578,6 @@ fn card_remove_button(
         )
 }
 
-/// Scrolls `scrolled` with the wheel or the touchpad.
 pub fn scroll_wheel(
     this: &mut Companion,
     scrolled: Scrolled,

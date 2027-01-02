@@ -127,7 +127,6 @@ impl TextInput {
         &self.text
     }
 
-    /// Replaces the whole text, with the caret at its end.
     pub fn set_placeholder(
         &mut self,
         placeholder: impl Into<SharedString>,
@@ -140,6 +139,7 @@ impl TextInput {
         }
     }
 
+    /// Replaces the whole text, with the caret at its end.
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         if text == self.text.as_ref() {
             return;

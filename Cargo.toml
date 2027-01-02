@@ -26,8 +26,8 @@ rusqlite = { version = "0.40", features = ["bundled", "functions"] }
 # our fix on top until Sonora has it (branch `fix/keep-next-frame-callbacks`).
 gpui = { git = "https://github.com/meetmimiq/gpui", rev = "6c8b68f3371f29b6713af1b6a4230f88a76b6f9c" }
 gpui_platform = { git = "https://github.com/meetmimiq/gpui", rev = "6c8b68f3371f29b6713af1b6a4230f88a76b6f9c" }
-# GPUI already builds it: only the decoders the clipboard and favicons need.
 jiff = "0.2"
+# GPUI already builds it: only the decoders the clipboard and favicons need.
 image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg", "gif", "ico", "webp"] }
 minisign-verify = "0.3"
 raw-window-handle = "0.6"

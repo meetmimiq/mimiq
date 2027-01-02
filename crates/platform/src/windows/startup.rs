@@ -25,7 +25,6 @@ pub fn starts_at_sign_in(app: &Path) -> bool {
     read_string(RUN, NAME).is_some_and(|started| started == command(app))
 }
 
-/// A text of the user's registry.
 pub(super) fn read_string(key: PCWSTR, name: PCWSTR) -> Option<String> {
     let mut buffer = [0u16; 1024];
     let mut size = size_of_val(&buffer) as u32;

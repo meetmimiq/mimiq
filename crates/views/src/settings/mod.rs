@@ -98,7 +98,6 @@ const HUM: f32 = 0.6;
 const ECHO_EVERY: f32 = 170.;
 const ECHO_FADE: f32 = 0.72;
 
-/// The settings window, while it is open.
 #[derive(Clone, Copy)]
 struct OpenSettings(WindowHandle<SettingsWindow>);
 

@@ -12,7 +12,6 @@ pub(crate) const TIMEOUT: Duration = Duration::from_secs(8);
 /// The most read of a home page, looking for the end of its head, where icons are declared.
 const HEAD_LIMIT: usize = 2 << 20;
 const CHUNK: usize = 64 << 10;
-/// The largest icon read.
 const ICON_LIMIT: u64 = 1 << 20;
 
 /// The site could not be reached: try again later.

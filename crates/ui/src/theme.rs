@@ -49,7 +49,6 @@ pub struct Colors {
     /// An option left, and what is past the volume.
     pub control_text: Hsla,
     pub control_track: Hsla,
-    /// A switch that is on.
     pub switch_on: Hsla,
     /// The option chosen, and the volume.
     pub knob: Hsla,
@@ -65,7 +64,6 @@ pub struct Colors {
 pub struct Metrics {
     /// Side of the compact companion.
     pub companion: Pixels,
-    /// The open clips panel.
     pub panel: Size<Pixels>,
     pub panel_radius: Pixels,
     pub panel_header: Pixels,

@@ -148,7 +148,6 @@ pub enum Setting {
     Memory,
 }
 
-/// An option as it is shown.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Shown {
     pub label: &'static str,

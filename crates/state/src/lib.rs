@@ -1060,7 +1060,6 @@ fn files_there(clip: &Clip) -> Vec<PathBuf> {
         .collect()
 }
 
-/// A clip's preview, as drawn.
 struct Preview {
     png: Arc<[u8]>,
     /// An image file's width and height.
@@ -1072,7 +1071,6 @@ struct Preview {
 enum Look {
     /// The first image among the files copied.
     File(PathBuf),
-    /// SVG code.
     Svg(String),
     /// The only file copied, not an image: its icon.
     Icon(PathBuf),

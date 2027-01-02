@@ -9,7 +9,6 @@ use storage::{Kind, LargeImage};
 
 use crate::favicon::{TIMEOUT, Unreachable, attribute, head};
 
-/// The largest image read.
 const IMAGE_LIMIT: u64 = 8 << 20;
 /// The tags naming the image, best first.
 const IMAGES: [&str; 5] = [

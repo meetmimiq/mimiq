@@ -261,7 +261,6 @@ pub struct Clip {
     pub source_page: Option<String>,
     /// Unix time, in milliseconds.
     pub copied_at: i64,
-    /// In the Favorites collection.
     pub favorite: bool,
     pub image: Option<ClipImage>,
     /// The text in its image, or in the image files copied: empty when there is none, `None`

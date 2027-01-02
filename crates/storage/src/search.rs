@@ -1,9 +1,5 @@
-//! Searching the clips: a clip matches when it holds every word typed, in any order, whatever
-//! their case and accents.
-
 use std::ops::Range;
 
-/// Lowercase and without accents: "Été" reads as "ete", "Œuvre" as "oeuvre".
 pub(crate) fn fold(text: &str) -> String {
     if text.is_ascii() {
         return text.to_ascii_lowercase();
@@ -26,7 +22,6 @@ fn fold_into(folded: &mut String, c: char) {
     }
 }
 
-/// The words typed in the search, to show where a clip holds them.
 pub struct Words(Vec<String>);
 
 impl Words {
@@ -34,23 +29,19 @@ impl Words {
         Self(fold(query).split_whitespace().map(str::to_owned).collect())
     }
 
-    /// How many of them `text` holds.
     pub fn count(&self, text: &str) -> usize {
         let text = fold(text);
         self.0.iter().filter(|word| text.contains(*word)).count()
     }
 
-    /// Those that none of the `texts` holds.
     pub fn missing(self, texts: &[&str]) -> Self {
         let texts: Vec<String> = texts.iter().map(|text| fold(text)).collect();
         let held = |word: &String| texts.iter().any(|text| text.contains(word));
         Self(self.0.into_iter().filter(|word| !held(word)).collect())
     }
 
-    /// Where they are in `text`, in order, without overlaps.
     pub fn find(&self, text: &str) -> Vec<Range<usize>> {
         let mut folded = String::with_capacity(text.len());
-        // Where the character behind each folded byte starts in `text`.
         let mut starts = Vec::with_capacity(text.len());
         for (at, c) in text.char_indices() {
             fold_into(&mut folded, c);
@@ -79,7 +70,6 @@ impl Words {
     }
 }
 
-/// Whether each of the `words`, already folded, is in one of the `texts`.
 pub(crate) fn matches(words: &str, texts: &[Option<&str>]) -> bool {
     if words.trim().is_empty() {
         return true;
@@ -90,7 +80,6 @@ pub(crate) fn matches(words: &str, texts: &[Option<&str>]) -> bool {
         .all(|word| texts.iter().any(|text| text.contains(word)))
 }
 
-/// A lowercase Latin letter's, without its accent.
 fn unaccented(c: char) -> Option<&'static str> {
     Some(match c {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => "a",
@@ -134,7 +123,6 @@ mod tests {
         assert!(found("oeuvre", "Une Œuvre"));
         assert!(found("garcon", "Garçon"));
         assert!(found("strasse", "Straße"));
-        // The accent typed apart from the letter, as some file names have it.
         assert!(found("ete", "e\u{301}te\u{301}"));
         assert!(!found("été", "etc"));
     }
@@ -157,9 +145,7 @@ mod tests {
         assert_eq!(held("ete", "Bel Été, été"), ["Été", "été"]);
         assert_eq!(held("oeuvre", "Une Œuvre d'art"), ["Œuvre"]);
         assert_eq!(held("strasse", "Straße 5"), ["Straße"]);
-        // A letter written with two is found whole.
         assert_eq!(held("o", "Œuf"), ["Œ"]);
-        // Its accent apart, the last letter is found with it.
         assert_eq!(held("ete", "l'e\u{301}te\u{301} !"), ["e\u{301}te\u{301}"]);
         assert_eq!(held("moon", "Hello World"), [""; 0]);
         assert_eq!(held("  ", "Hello World"), [""; 0]);

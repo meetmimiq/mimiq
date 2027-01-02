@@ -1,27 +1,19 @@
-//! What was copied and pasted, and when, for the year in review. It outlives the clips, so it
-//! never holds what was in them: only the time, the kind and the source app.
+//! Outlives the clips: it must never hold what was in them.
 
 use rusqlite::{OptionalExtension, params};
 
 use crate::{Clip, ClipId, Kind, Store};
 
-/// Fewer uses than this, and no clip stands out.
 const REUSED_FROM: i64 = 3;
 const COLORS: usize = 5;
 
-/// What happened over a period.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Activity {
-    /// When each copy was made (Unix milliseconds), oldest first.
     pub copied_at: Vec<i64>,
     pub pastes: usize,
-    /// How many copies of each kind, the most first.
     pub kinds: Vec<(Kind, usize)>,
-    /// How many copies from each app, the most first.
     pub apps: Vec<(String, usize)>,
-    /// The clip copied and pasted the most among those still kept, and how many times.
     pub most_used: Option<(ClipId, usize)>,
-    /// The colors copied the most among those still kept, as `0xRRGGBBAA`.
     pub colors: Vec<u32>,
 }
 
@@ -56,7 +48,6 @@ impl Store {
         )
     }
 
-    /// When the first copy was made (Unix milliseconds).
     pub fn first_copy_at(&self) -> rusqlite::Result<Option<i64>> {
         self.connection
             .query_row(
@@ -67,7 +58,6 @@ impl Store {
             .optional()
     }
 
-    /// What happened from `from` until `to`, in Unix milliseconds.
     pub fn activity(&self, from: i64, to: i64) -> rusqlite::Result<Activity> {
         let count = |action: &str| {
             self.connection.query_row(
@@ -126,7 +116,6 @@ impl Store {
              GROUP BY clips.id ORDER BY COUNT(*) DESC, MAX(activity.at) DESC",
         )?;
         for content in statement.query_map([from, to], |row| row.get::<_, String>(0))? {
-            // The same color may have been copied in two notations.
             if let Some(color) = Kind::color(&content?)
                 && !colors.contains(&color)
             {

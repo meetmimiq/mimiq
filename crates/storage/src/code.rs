@@ -1,25 +1,15 @@
-//! Whether a text is code: a command, a snippet, markup or data, rather than prose.
-//!
-//! Each line is read on its own. A clear sign (`let x = 1;`, `}`, `npm install`) makes it
-//! code; a hint (an indent, `return x`, `x = 1`) only counts next to clear signs. Prose is the
-//! default: a word in parentheses or a French « ; » is not enough.
-
-/// Lines read at most: a long text tells what it is early on.
 const LINES_READ: usize = 200;
 
-/// Typed in a terminal: one of these first, then anything, is a command.
 const COMMANDS: [&str; 31] = [
     "apt", "apt-get", "brew", "bun", "bunx", "cargo", "choco", "curl", "deno", "docker", "dotnet",
     "gh", "git", "kubectl", "node", "npm", "npx", "pip", "pip3", "pipx", "pnpm", "python",
     "python3", "rustup", "scoop", "ssh", "sudo", "uv", "wget", "winget", "yarn",
 ];
 
-/// Also words: a command only with a path, a flag or an operator after them.
 const PLAIN_COMMANDS: [&str; 13] = [
     "cat", "cd", "chmod", "code", "cp", "echo", "export", "go", "ls", "mkdir", "mv", "rm", "touch",
 ];
 
-/// What a line of code starts with, and seldom a line of prose, at least in lowercase.
 const KEYWORDS: [&str; 39] = [
     "async",
     "await",
@@ -62,12 +52,10 @@ const KEYWORDS: [&str; 39] = [
     "with",
 ];
 
-/// Never prose, whatever follows them.
 const STRONG_KEYWORDS: [&str; 9] = [
     "def", "elif", "fn", "func", "function", "impl", "#include", "#define", "#!/",
 ];
 
-/// Operators prose has no use for.
 const OPERATORS: [&str; 15] = [
     "=>", "::", "===", "!==", "==", "!=", "&&", "||", "+=", "-=", ":=", "${", "#[", "</", "/>",
 ];
@@ -102,9 +90,7 @@ pub(crate) fn is_code(text: &str) -> bool {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Line {
-    /// Code, whatever surrounds it.
     Sign,
-    /// Code if the lines around are.
     Hint,
     Prose,
 }
@@ -114,7 +100,6 @@ fn read(line: &str) -> Line {
     let line = line.trim();
     let first = line.split_whitespace().next().unwrap_or_default();
     let keyword = KEYWORDS.contains(&first);
-    // `if (`, or code characters further on: not `with love (and hugs)`.
     let keyword_sign = keyword
         && (line[first.len()..].trim_start().starts_with('(')
             || line.contains(['{', '}', '[', ']', '=', ';', '<', '>', '"', '\'']));
@@ -142,7 +127,6 @@ fn read(line: &str) -> Line {
     }
 }
 
-/// `npm install`, `cd ~/projects`, `$ ls -la`.
 fn is_command(line: &str) -> bool {
     let line = line.strip_prefix("$ ").unwrap_or(line);
     let mut words = line.split_whitespace();
@@ -157,14 +141,12 @@ fn is_command(line: &str) -> bool {
             }))
 }
 
-/// A statement ended by a semicolon right after code: `let x = 1;`, not `demain ; 14h`.
 fn is_statement(line: &str) -> bool {
     line.strip_suffix(';').is_some_and(|rest| {
         !rest.ends_with(char::is_whitespace) && rest.contains(['(', ')', '=', '[', ']', '"', '\''])
     })
 }
 
-/// A block opened or closed: `if (x) {`, `}`, `});`, `.btn { color: red; }`.
 fn is_block(line: &str) -> bool {
     if line.ends_with('{') {
         return true;
@@ -175,7 +157,6 @@ fn is_block(line: &str) -> bool {
     {
         return line.contains(['}', ']']);
     }
-    // One line holding a whole block: its content ends with `;`, has a `:`, or is empty.
     line.strip_suffix('}')
         .and_then(|rest| rest.rsplit_once('{'))
         .is_some_and(|(_, inside)| {
@@ -184,7 +165,6 @@ fn is_block(line: &str) -> bool {
         })
 }
 
-/// A call: `foo()`, `console.log(x)`, `max(a, b)`, but not `friend(s)`.
 fn is_call(line: &str) -> bool {
     let line = line.strip_suffix(';').unwrap_or(line);
     let Some(open) = line.find('(') else {
@@ -211,8 +191,6 @@ fn is_call(line: &str) -> bool {
         || arguments.contains(['"', '\'', ',', '(', '[', '{', '=', ':'])
 }
 
-/// A tag, or a line of them: `<div class="a">`, `</p>`, `<!DOCTYPE html>`, not
-/// `<sam@mail.com>`.
 fn is_markup(line: &str) -> bool {
     let Some(rest) = line.strip_prefix('<').filter(|_| line.ends_with('>')) else {
         return false;
@@ -225,7 +203,6 @@ fn is_markup(line: &str) -> bool {
         && rest[name_end..].starts_with([' ', '>', '/'])
 }
 
-/// A CSS declaration: `color: red;`, its property in lowercase.
 fn is_declaration(line: &str) -> bool {
     line.strip_suffix(';')
         .and_then(|rest| rest.split_once(':'))
@@ -236,7 +213,6 @@ fn is_declaration(line: &str) -> bool {
         })
 }
 
-/// `SELECT * FROM users`, in capitals, or in lowercase with an operator.
 fn is_sql(line: &str) -> bool {
     let first = line.split_whitespace().next().unwrap_or_default();
     if SQL.contains(&first) {
@@ -248,13 +224,11 @@ fn is_sql(line: &str) -> bool {
     SQL.iter().any(|verb| verb.eq_ignore_ascii_case(first)) && line.contains(['*', '=', ';'])
 }
 
-/// `from os import path`.
 fn is_python_import(line: &str) -> bool {
     let words: Vec<_> = line.split_whitespace().take(4).collect();
     matches!(words.as_slice(), ["from", _, "import", _])
 }
 
-/// `x = 1`, `total += item.price`.
 fn is_assignment(line: &str) -> bool {
     let Some((target, value)) = line.split_once('=') else {
         return false;
@@ -276,7 +250,6 @@ fn is_comment(line: &str) -> bool {
         .any(|start| line.starts_with(start))
 }
 
-/// JSON, or a JavaScript object: `{"a": 1}`.
 fn is_object(text: &str) -> bool {
     text.starts_with('{') && text.ends_with('}') && text.contains("\":")
 }

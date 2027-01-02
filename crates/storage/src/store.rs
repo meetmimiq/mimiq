@@ -7,8 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::{Kind, Picture, are_image_files, is_image_file, search};
 
-/// Run in order, once each: `user_version` counts those that ran. Append only, never edit or
-/// reorder one.
+/// Append only, never edit or reorder one: `user_version` counts those that ran.
 const MIGRATIONS: [&str; 22] = [
     "
     CREATE TABLE clips (
@@ -27,7 +26,6 @@ const MIGRATIONS: [&str; 22] = [
         value TEXT NOT NULL
     );
 ",
-    // An image clip's content is its key: copying the same pixels again finds it.
     "
     CREATE TABLE images (
         clip_id INTEGER PRIMARY KEY REFERENCES clips (id) ON DELETE CASCADE,
@@ -37,7 +35,6 @@ const MIGRATIONS: [&str; 22] = [
         height INTEGER NOT NULL
     );
 ",
-    // One icon per site, shared by its links. No PNG: the site has none.
     "
     CREATE TABLE favicons (
         host TEXT PRIMARY KEY,
@@ -45,7 +42,6 @@ const MIGRATIONS: [&str; 22] = [
         checked_at INTEGER NOT NULL
     );
 ",
-    // The favorites become the first collection.
     "
     CREATE TABLE collections (
         id INTEGER PRIMARY KEY,
@@ -64,18 +60,15 @@ const MIGRATIONS: [&str; 22] = [
         SELECT 1, id, copied_at FROM clips WHERE favorite = 1;
     ALTER TABLE clips DROP COLUMN favorite;
 ",
-    // A clip taken out of the history stays in its collections.
     "
     ALTER TABLE clips ADD COLUMN in_history INTEGER NOT NULL DEFAULT 1;
 ",
-    // A collection is in the order it is arranged in, highest rank on top: the last added
-    // first until then.
     "
     ALTER TABLE collection_clips ADD COLUMN rank INTEGER NOT NULL DEFAULT 0;
     UPDATE collection_clips SET rank = added_at;
 ",
-    // Files and the text of their paths are two clips. SQLite drops a constraint by rebuilding
-    // the table, its foreign keys off: on, dropping the old one would empty the tables below.
+    // Dropping a constraint takes rebuilding the table, foreign keys off: on, dropping the old one
+    // would empty the tables below.
     "
     PRAGMA foreign_keys = OFF;
     BEGIN;
@@ -95,14 +88,12 @@ const MIGRATIONS: [&str; 22] = [
     COMMIT;
     PRAGMA foreign_keys = ON;
 ",
-    // One icon per app, shared by the clips copied from it.
     "
     CREATE TABLE app_icons (
         app TEXT PRIMARY KEY,
         png BLOB NOT NULL
     );
 ",
-    // The image a link's page shows when it is shared. No image: the page has none.
     "
     CREATE TABLE link_images (
         link TEXT PRIMARY KEY,
@@ -110,19 +101,13 @@ const MIGRATIONS: [&str; 22] = [
         checked_at INTEGER NOT NULL
     );
 ",
-    // Texts told apart anew: colors in rgb(), hsl() or oklch(), and code no longer guessed
-    // from a single semicolon or parenthesis.
     "
     UPDATE clips SET kind = kind_of(content) WHERE kind IN ('text', 'code', 'color');
 ",
-    // A link's page title too: the pages already looked at are looked at again for it.
     "
     ALTER TABLE link_images ADD COLUMN title TEXT;
     UPDATE link_images SET checked_at = 0;
 ",
-    // Each copy and paste, for the year in review, kept without its content once its clip is
-    // deleted. It starts from the last copy of every clip kept: files dropped in a collection
-    // never were one.
     "
     CREATE TABLE activity (
         id INTEGER PRIMARY KEY,
@@ -138,36 +123,26 @@ const MIGRATIONS: [&str; 22] = [
         SELECT copied_at, 'copy', kind, source_app, id FROM clips
         WHERE in_history = 1 OR source_app IS NOT NULL;
 ",
-    // The text read in an image, empty when it has none. NULL: not read yet.
     "
     ALTER TABLE images ADD COLUMN text TEXT;
 ",
-    // The web page a clip was copied from, when the browser said.
     "
     ALTER TABLE clips ADD COLUMN source_page TEXT;
 ",
-    // The collections are in the order their tabs were arranged in, the oldest first until
-    // then.
     "
     ALTER TABLE collections ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
     UPDATE collections SET position = id;
 ",
-    // How each thumbnail was made, while the thumbnails were made again larger.
     "
     ALTER TABLE images ADD COLUMN thumbnail_version INTEGER NOT NULL DEFAULT 0;
 ",
-    // They all were: it is no longer needed.
     "
     ALTER TABLE images DROP COLUMN thumbnail_version;
 ",
-    // The text read in the image files copied, and the copy it was read for: copied again,
-    // they may have changed. NULL: not read yet.
     "
     ALTER TABLE clips ADD COLUMN files_text TEXT;
     ALTER TABLE clips ADD COLUMN files_read_at INTEGER;
 ",
-    // The text read in each image file, by its place among the clip's files. Copied together,
-    // their texts were saved as one: they are read again to be told apart.
     "
     CREATE TABLE file_texts (
         clip_id INTEGER NOT NULL REFERENCES clips (id) ON DELETE CASCADE,
@@ -182,7 +157,6 @@ const MIGRATIONS: [&str; 22] = [
         WHERE files_read_at IS NOT NULL AND instr(content, char(10)) > 0;
     ALTER TABLE clips DROP COLUMN files_text;
 ",
-    // How a copied text looks, as its app wrote it, for pasting it the same.
     "
     CREATE TABLE formatting (
         clip_id INTEGER PRIMARY KEY REFERENCES clips (id) ON DELETE CASCADE,
@@ -190,13 +164,11 @@ const MIGRATIONS: [&str; 22] = [
         rtf BLOB
     );
 ",
-    // Links told apart anew: `main.rs` or an API key no longer is one.
     "
     UPDATE clips SET kind = kind_of(content) WHERE kind = 'link';
 ",
 ];
 
-/// Clips with their image's thumbnail, if they hold one, and their source app's icon.
 macro_rules! select_clips {
     ($($rest:expr),*) => {
         concat!(
@@ -218,8 +190,7 @@ macro_rules! select_clips {
     };
 }
 
-/// The clips that match the search: ?1 its words, ?2 the app, ?3 the site and ?4 the kind it is
-/// narrowed to.
+/// ?1 words, ?2 app, ?3 site, ?4 kind.
 macro_rules! matches_search {
     () => {
         "(?2 IS NULL OR source_app = ?2)
@@ -241,9 +212,7 @@ macro_rules! matches_search {
 
 const DATA_FOLDER: &str = "Mimiq";
 const DATABASE: &str = "db.sqlite";
-/// The database is compacted once this much of its file is empty.
 const EMPTY_SHARE: f64 = 0.25;
-/// The sites whose icon a clip shows: those the links go to and those copied from.
 const SHOWN_SITES: &str = "
     SELECT host_of(content) FROM clips WHERE kind = 'link' AND host_of(content) IS NOT NULL
     UNION
@@ -257,10 +226,8 @@ pub struct ClipId(pub(crate) i64);
 pub struct CollectionId(i64);
 
 impl CollectionId {
-    /// Made with the database: Ctrl+D puts a clip there.
     pub const FAVORITES: Self = Self(1);
 
-    /// Unique among the collections, for telling them apart in the UI.
     pub fn number(self) -> usize {
         self.0 as usize
     }
@@ -278,41 +245,27 @@ pub struct Clip {
     pub kind: Kind,
     pub content: String,
     pub source_app: Option<String>,
-    /// The web page it was copied from, when the browser said.
     pub source_page: Option<String>,
-    /// Unix time, in milliseconds.
     pub copied_at: i64,
     pub favorite: bool,
     pub image: Option<ClipImage>,
-    /// The text in its image, or in the image files copied: empty when there is none, `None`
-    /// until it is read.
     pub read_text: Option<String>,
-    /// A link's site icon, as PNG, once it was fetched.
     pub favicon: Option<Arc<[u8]>>,
-    /// What its content looks like, small and as PNG, once it was drawn: the first image among
-    /// the files copied, or SVG code. Never saved.
     pub preview: Option<Arc<[u8]>>,
-    /// The icon File Explorer shows for its only file, as PNG, when it has no preview. Never
-    /// saved.
     pub file_icon: Option<Arc<[u8]>>,
-    /// The source app's icon, as PNG.
     pub app_icon: Option<Arc<[u8]>>,
-    /// The icon of the site of its source page, as PNG, once it was fetched.
     pub page_icon: Option<Arc<[u8]>>,
 }
 
 impl Clip {
-    /// The site of the web page it was copied from: `github.com`.
     pub fn source_site(&self) -> Option<String> {
         self.source_page.as_deref().and_then(crate::site)
     }
 }
 
-/// Where clips were copied from, to show only those.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Source {
     App(String),
-    /// A site, as [`crate::site`] names it, whatever the browser.
     Site(String),
 }
 
@@ -326,7 +279,6 @@ impl Source {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ClipImage {
-    /// A small PNG, for the list.
     pub thumbnail: Arc<[u8]>,
     pub width: u32,
     pub height: u32,
@@ -360,30 +312,23 @@ impl Clip {
     }
 }
 
-/// What a link's page shows when it is shared, as saved.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SavedLinkPage {
     pub title: Option<String>,
     pub image: Option<Vec<u8>>,
-    /// When it was last looked at, in Unix milliseconds.
     pub checked_at: i64,
 }
 
-/// A clip's image files whose text is still to be read.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct UnreadFiles {
     pub id: ClipId,
-    /// The copy they are read for: copied again meanwhile, they are read again.
     pub copied_at: i64,
-    /// Each with its place among the clip's files.
     pub images: Vec<(usize, PathBuf)>,
 }
 
-/// What recording a copy did.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Recorded {
     pub clip: Clip,
-    /// The same content as the latest clip: nothing new.
     pub duplicate: bool,
 }
 
@@ -392,7 +337,6 @@ pub struct Store {
 }
 
 impl Store {
-    /// Where the database lives: `%APPDATA%\Mimiq` on Windows.
     pub fn default_path() -> Option<PathBuf> {
         dirs::data_dir().map(|dir| dir.join(DATA_FOLDER).join(DATABASE))
     }
@@ -413,8 +357,7 @@ impl Store {
         Ok(store)
     }
 
-    /// Gives the space deleted clips leave back to the disk, when there is much of it, and
-    /// empties the write-ahead log, where what they held may remain.
+    /// The write-ahead log may still hold what was deleted.
     fn compact(&self) -> rusqlite::Result<()> {
         let pragma = |name| {
             self.connection
@@ -436,9 +379,9 @@ impl Store {
         connection.pragma_update(None, "journal_mode", "WAL")?;
         // What is deleted, maybe a password, is overwritten instead of left in the file.
         connection.pragma_update(None, "secure_delete", "ON")?;
-        // Off by default in SQLite: an image goes with its clip.
+        // Off by default in SQLite.
         connection.pragma_update(None, "foreign_keys", "ON")?;
-        // For the migrations that tell texts apart again.
+        // Used by the migrations.
         connection.create_scalar_function(
             "kind_of",
             1,
@@ -497,8 +440,6 @@ impl Store {
         Ok(Self { connection })
     }
 
-    /// Records a copy: a new clip on top, or the clip that already holds this content moved
-    /// back on top. How it looks is the last copy's, for [`Store::set_formatting`] to save.
     pub fn record(
         &self,
         content: &str,
@@ -512,7 +453,6 @@ impl Store {
         })
     }
 
-    /// Saves how a clip's text looks, in HTML and in RTF, unless it was deleted meanwhile.
     pub fn set_formatting(
         &self,
         id: ClipId,
@@ -527,7 +467,6 @@ impl Store {
         Ok(())
     }
 
-    /// How a clip's text looks, in HTML and in RTF, as it was copied.
     pub fn formatting(&self, id: ClipId) -> rusqlite::Result<[Option<Vec<u8>>; 2]> {
         let formatting = self
             .connection
@@ -540,7 +479,6 @@ impl Store {
         Ok(formatting.unwrap_or_default())
     }
 
-    /// Records a copied image, like [`Store::record`] does text.
     pub fn record_image(
         &self,
         picture: &Picture,
@@ -564,7 +502,6 @@ impl Store {
         })
     }
 
-    /// Records copied files by where they are, like [`Store::record`] does text.
     pub fn record_files(
         &self,
         paths: &[PathBuf],
@@ -576,8 +513,6 @@ impl Store {
         })
     }
 
-    /// Puts files dropped from another app in a collection, not in the history: they are
-    /// not a copy. Whether they were not there yet.
     pub fn keep_files(
         &self,
         collection: CollectionId,
@@ -597,7 +532,6 @@ impl Store {
         Ok(added)
     }
 
-    /// The full image of an image clip, as PNG.
     pub fn image(&self, id: ClipId) -> rusqlite::Result<Option<Vec<u8>>> {
         self.connection
             .query_row("SELECT png FROM images WHERE clip_id = ?1", [id.0], |row| {
@@ -606,7 +540,6 @@ impl Store {
             .optional()
     }
 
-    /// The latest image whose text was not read yet, as PNG.
     pub fn unread_image(&self) -> rusqlite::Result<Option<(ClipId, Vec<u8>)>> {
         self.connection
             .query_row(
@@ -618,7 +551,6 @@ impl Store {
             .optional()
     }
 
-    /// Saves the text read in an image, empty when it has none.
     pub fn set_image_text(&self, id: ClipId, text: &str) -> rusqlite::Result<()> {
         self.connection.execute(
             "UPDATE images SET text = ?2 WHERE clip_id = ?1",
@@ -627,7 +559,6 @@ impl Store {
         Ok(())
     }
 
-    /// The latest image files whose text was not read since they were copied.
     pub fn unread_files(&self) -> rusqlite::Result<Option<UnreadFiles>> {
         let mut statement = self.connection.prepare_cached(
             "SELECT id, copied_at, content FROM clips
@@ -651,8 +582,6 @@ impl Store {
         Ok(None)
     }
 
-    /// Saves the texts read in image files, each with the file's place, empty when it has none.
-    /// What was read before in a file that could not be this time is kept.
     pub fn set_file_texts(
         &self,
         files: &UnreadFiles,
@@ -681,8 +610,6 @@ impl Store {
         transaction.commit()
     }
 
-    /// The texts read in a clip's image files, each with the file's place among them: only of
-    /// those that have some.
     pub fn file_texts(&self, id: ClipId) -> rusqlite::Result<Vec<(usize, String)>> {
         let mut statement = self.connection.prepare_cached(
             "SELECT place, text FROM file_texts WHERE clip_id = ?1 ORDER BY place",
@@ -727,7 +654,6 @@ impl Store {
         })
     }
 
-    /// The history's clips, newest first: only these `rows` of them.
     pub fn recent(&self, rows: Range<usize>) -> rusqlite::Result<Vec<Clip>> {
         let mut statement = self.connection.prepare_cached(select_clips!(
             "WHERE in_history = 1 ORDER BY copied_at DESC, id DESC LIMIT ?1 OFFSET ?2"
@@ -736,11 +662,6 @@ impl Store {
         clips.map(|clip| self.with_favicon(clip?)).collect()
     }
 
-    /// The history's clips copied from `source` and of this `kind`, when there are, whose text,
-    /// source app or source site hold every word of `query`, whatever their case and accents,
-    /// newest first: only these `rows` of them. Images match on the word "image" and on the text
-    /// read in them, image files on their path and that text. Image files are of both kinds,
-    /// images and files.
     pub fn search(
         &self,
         query: &str,
@@ -778,7 +699,6 @@ impl Store {
             .map(|count| count as usize)
     }
 
-    /// The collections, in the order their tabs are arranged in, the favorites first.
     pub fn collections(&self) -> rusqlite::Result<Vec<Collection>> {
         let mut statement = self
             .connection
@@ -792,7 +712,6 @@ impl Store {
         collections.collect()
     }
 
-    /// Makes a collection, last of them, or finds the one already named so, whatever its case.
     pub fn create_collection(&self, name: &str, at: i64) -> rusqlite::Result<CollectionId> {
         self.connection
             .query_row(
@@ -806,8 +725,6 @@ impl Store {
             .map(CollectionId)
     }
 
-    /// Moves a collection to `to`, counted among the collections after the favorites, which
-    /// stay first.
     pub fn move_collection(&self, collection: CollectionId, to: usize) -> rusqlite::Result<()> {
         if collection == CollectionId::FAVORITES {
             return Ok(());
@@ -833,8 +750,6 @@ impl Store {
         transaction.commit()
     }
 
-    /// The clips of a collection, in their order, that match `query`, `source` and `kind` as
-    /// [`Store::search`] matches them.
     pub fn collection_clips(
         &self,
         collection: CollectionId,
@@ -875,7 +790,6 @@ impl Store {
             .map(|count| count as usize)
     }
 
-    /// Puts a clip in a collection, on top of it. Whether it was not there yet.
     pub fn add_to_collection(
         &self,
         collection: CollectionId,
@@ -892,7 +806,6 @@ impl Store {
         Ok(added > 0)
     }
 
-    /// Moves a clip of a collection to `to`, counted from the top of its order.
     pub fn move_in_collection(
         &self,
         collection: CollectionId,
@@ -921,7 +834,6 @@ impl Store {
         transaction.commit()
     }
 
-    /// Takes a clip out of a collection: left nowhere, it is deleted.
     pub fn remove_from_collection(
         &self,
         collection: CollectionId,
@@ -934,15 +846,12 @@ impl Store {
         self.delete_unkept()
     }
 
-    /// Takes a clip out of the history, not out of its collections: left nowhere, it is
-    /// deleted. Copied again, it is back.
     pub fn remove_from_history(&self, clip: ClipId) -> rusqlite::Result<()> {
         self.connection
             .execute("UPDATE clips SET in_history = 0 WHERE id = ?1", [clip.0])?;
         self.delete_unkept()
     }
 
-    /// Takes every clip out of the history: only those in a collection are left, there.
     pub fn clear_history(&self) -> rusqlite::Result<()> {
         let transaction = self.connection.unchecked_transaction()?;
         transaction.execute("UPDATE clips SET in_history = 0 WHERE in_history = 1", [])?;
@@ -950,8 +859,6 @@ impl Store {
         transaction.commit()
     }
 
-    /// Renames a collection. Whether the name was free: two collections never share one,
-    /// whatever its case.
     pub fn rename_collection(
         &self,
         collection: CollectionId,
@@ -971,8 +878,6 @@ impl Store {
         Ok(!taken)
     }
 
-    /// Deletes a collection, and its clips that are in no other one nor in the history. The
-    /// favorites are always kept.
     pub fn delete_collection(&self, collection: CollectionId) -> rusqlite::Result<()> {
         if collection == CollectionId::FAVORITES {
             return Ok(());
@@ -982,7 +887,6 @@ impl Store {
         self.delete_unkept()
     }
 
-    /// Deletes the clips out of the history and of every collection.
     fn delete_unkept(&self) -> rusqlite::Result<()> {
         let deleted = self.connection.execute(
             "DELETE FROM clips
@@ -995,7 +899,6 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes the link previews and the sites' icons no clip left shows.
     fn forget_unused_sites(&self) -> rusqlite::Result<()> {
         self.connection.execute_batch(&format!(
             "DELETE FROM link_images
@@ -1012,7 +915,6 @@ impl Store {
             .transpose()
     }
 
-    /// When a site's icon was last looked for (Unix milliseconds), found or not.
     pub fn favicon_checked_at(&self, host: &str) -> rusqlite::Result<Option<i64>> {
         self.connection
             .query_row(
@@ -1023,7 +925,6 @@ impl Store {
             .optional()
     }
 
-    /// A site's icon, as PNG, if it was found.
     pub fn favicon(&self, host: &str) -> rusqlite::Result<Option<Vec<u8>>> {
         let mut statement = self
             .connection
@@ -1034,7 +935,6 @@ impl Store {
             .flatten())
     }
 
-    /// Saves the web page a clip was just copied from.
     pub fn set_source_page(&self, id: ClipId, page: &str) -> rusqlite::Result<()> {
         self.connection.execute(
             "UPDATE clips SET source_page = ?2 WHERE id = ?1",
@@ -1043,8 +943,7 @@ impl Store {
         Ok(())
     }
 
-    /// Saves a site's icon, or that it has none, unless its last clip was deleted while it was
-    /// looked for.
+    /// Its last clip may have been deleted meanwhile.
     pub fn set_favicon(&self, host: &str, png: Option<&[u8]>, at: i64) -> rusqlite::Result<()> {
         self.connection.execute(
             &format!(
@@ -1059,7 +958,6 @@ impl Store {
         Ok(())
     }
 
-    /// What was found on a link's page: `None` if it never was looked at.
     pub fn link_page(&self, link: &str) -> rusqlite::Result<Option<SavedLinkPage>> {
         self.connection
             .query_row(
@@ -1076,8 +974,7 @@ impl Store {
             .optional()
     }
 
-    /// Saves a link's page title and image, or that it has none, unless its clip was deleted
-    /// while it was looked at.
+    /// Its clip may have been deleted meanwhile.
     pub fn set_link_page(
         &self,
         link: &str,
@@ -1098,7 +995,6 @@ impl Store {
         Ok(())
     }
 
-    /// An app's icon, if it was saved.
     pub fn app_icon(&self, app: &str) -> rusqlite::Result<Option<Vec<u8>>> {
         self.connection
             .query_row("SELECT png FROM app_icons WHERE app = ?1", [app], |row| {
@@ -1107,7 +1003,6 @@ impl Store {
             .optional()
     }
 
-    /// Saves an app's icon, for the clips copied from it.
     pub fn set_app_icon(&self, app: &str, png: &[u8]) -> rusqlite::Result<()> {
         self.connection.execute(
             "INSERT INTO app_icons (app, png) VALUES (?1, ?2)
@@ -1130,7 +1025,6 @@ impl Store {
         Ok(clip)
     }
 
-    /// Moves a clip back on top, as when it is pasted.
     pub fn touch(&self, id: ClipId, at: i64) -> rusqlite::Result<()> {
         self.connection.execute(
             "UPDATE clips SET copied_at = ?2 WHERE id = ?1",
@@ -1148,7 +1042,6 @@ impl Store {
         Ok(())
     }
 
-    /// How many clips `forget_before` would delete.
     pub fn count_before(&self, before: i64) -> rusqlite::Result<usize> {
         self.connection
             .query_row(
@@ -1160,8 +1053,6 @@ impl Store {
             .map(|count| count as usize)
     }
 
-    /// Deletes the clips last copied before `before` (Unix milliseconds). The clips in a
-    /// collection are always kept.
     pub fn forget_before(&self, before: i64) -> rusqlite::Result<()> {
         let deleted = self.connection.execute(
             "DELETE FROM clips
@@ -1192,7 +1083,6 @@ impl Store {
     }
 }
 
-/// A files clip's content: their paths, one per line.
 fn files_content(paths: &[PathBuf]) -> String {
     paths
         .iter()
@@ -1201,7 +1091,6 @@ fn files_content(paths: &[PathBuf]) -> String {
         .join("\n")
 }
 
-/// The app and the site clips are narrowed to, as the queries take them.
 fn narrowed_to(source: Option<&Source>) -> [Option<&str>; 2] {
     match source {
         Some(Source::App(app)) => [Some(app), None],
@@ -1268,7 +1157,6 @@ mod tests {
         };
         assert_eq!(found("cafe"), [new]);
         assert_eq!(found("image"), [new, old]);
-        // Copied again, it is not read again.
         store.record_image(&picture("new"), None, 3).unwrap();
         assert_eq!(store.unread_image().unwrap(), None);
         assert_eq!(found("creme"), [new]);
@@ -1308,7 +1196,6 @@ mod tests {
         assert_eq!(found("cafe notes"), [mixed]);
         assert_eq!(found("img_1"), [photo]);
 
-        // Copied again, they are read again. Gone since, what was read in them is kept.
         copy(&["C:\\notes.txt", "C:\\scan.png"], 4);
         let next = store.unread_files().unwrap();
         assert_eq!(next, unread(mixed, 4, 1, "C:\\scan.png"));
@@ -1337,9 +1224,7 @@ mod tests {
         let (texts, all) = read(&[(2, "Facture"), (0, "Menu")]);
         assert_eq!(texts, [a, c.clone()]);
         assert_eq!(all.as_deref(), Some("Menu\nFacture"));
-        // Read again, one has no text any more and the other is gone.
         assert_eq!(read(&[(0, "")]), (vec![c], Some("Facture".to_owned())));
-        // With the clip, its texts go too.
         store.remove_from_history(id).unwrap();
         store
             .set_file_texts(&files, &[(0, "Menu".to_owned())])
@@ -1356,7 +1241,6 @@ mod tests {
         store
             .set_formatting(id, Some(b"<b>Hello</b>"), None)
             .unwrap();
-        // Pasted, it is not a copy.
         store.touch(id, 2).unwrap();
         assert_eq!(
             store.formatting(id).unwrap(),
@@ -1375,7 +1259,6 @@ mod tests {
     #[test]
     fn texts_read_in_files_copied_together_are_read_again() {
         let connection = Connection::open_in_memory().unwrap();
-        // One of them calls it, without any clip yet.
         connection
             .create_scalar_function("kind_of", 1, FunctionFlags::SQLITE_UTF8, |_| Ok("text"))
             .unwrap();
@@ -1489,7 +1372,6 @@ mod tests {
         assert_eq!(contents(app("Chrome"), "github"), ["Hello"]);
         let latest = store.recent(0..1).unwrap().remove(0);
         assert_eq!((latest.source_site(), latest.source_page), (None, None));
-        // Copied again from elsewhere, it is no longer from the site.
         store.record("let x = 1;", Some("Notepad"), 5).unwrap();
         assert_eq!(contents(site(), ""), ["cargo add gpui"]);
         let clip = store.recent(3..4).unwrap().remove(0);
@@ -1575,7 +1457,6 @@ mod tests {
     fn reads_the_clips_a_page_after_the_other() {
         let store = Store::in_memory().unwrap();
         for i in 0..5 {
-            // All at once: the latest recorded is still first.
             let clip = store.record(&format!("clip {i}"), None, 1).unwrap().clip;
             store.set_favorite(clip.id, true, i).unwrap();
         }
@@ -1636,7 +1517,6 @@ mod tests {
             store.search("photos", None, None, 0..10).unwrap()[0].id,
             files.id
         );
-        // A file and the text of its path are two clips, whichever is copied first.
         let file = store.record_files(&paths[..1], None, 4).unwrap();
         assert!(!file.duplicate);
         assert_ne!(file.clip.id, text.id);
@@ -1664,7 +1544,6 @@ mod tests {
         let copied = store.record_files(&paths, None, 4).unwrap().clip;
         assert_eq!(copied.id, kept[0].id);
         assert_eq!(store.recent(0..10).unwrap()[0].id, copied.id);
-        // Copied first, dropped after: the same clip, still in the history.
         assert!(
             store
                 .keep_files(CollectionId::FAVORITES, &paths, 5)

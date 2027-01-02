@@ -3,15 +3,13 @@ use std::path::Path;
 use crate::code;
 use crate::color::Color;
 
-/// How most sites' names end, without the endings seen more often on files (`.rs`, `.sh`, `.app`)
-/// or in code (`.id`, `.name`, `.info`).
+/// Without the endings seen more often on files (`.rs`, `.sh`) or in code (`.id`, `.name`).
 const COMMON_TLDS: [&str; 50] = [
     "ai", "au", "be", "br", "ca", "ch", "cn", "co", "com", "cz", "de", "dev", "dk", "edu", "es",
     "eu", "fi", "fm", "fr", "gg", "gle", "gov", "gr", "hu", "ie", "io", "it", "jp", "kr", "lu",
     "ly", "mx", "net", "nl", "no", "nz", "org", "ro", "ru", "se", "sg", "tech", "tr", "tv", "tw",
     "ua", "uk", "us", "xyz", "za",
 ];
-/// How the words of a link made for one person begin: `verif` for `verify` and `verification`.
 const PRIVATE_WORDS: [&str; 10] = [
     "activat",
     "confirm",
@@ -24,12 +22,9 @@ const PRIVATE_WORDS: [&str; 10] = [
     "unsubscribe",
     "verif",
 ];
-/// The parameters holding a secret, whose names say nothing elsewhere in a link.
 const PRIVATE_PARAMETERS: [&str; 3] = ["code", "key", "otp"];
-/// How many random characters make a secret: more than a video's or a song's id.
 const SECRET_LENGTH: usize = 24;
 
-/// What a clip holds: an image, files, or text whose kind is guessed when it is copied.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Text,
@@ -37,12 +32,10 @@ pub enum Kind {
     Color,
     Code,
     Image,
-    /// Where the files copied are, one path per line: the files themselves are not kept.
     Files,
 }
 
 impl Kind {
-    /// The kind of a text clip.
     pub fn of(text: &str) -> Self {
         let text = text.trim();
         if Color::parse(text).is_some() {
@@ -78,13 +71,10 @@ impl Kind {
         }
     }
 
-    /// The paths of a `Files` clip.
     pub fn paths(text: &str) -> impl Iterator<Item = &Path> {
         text.lines().map(Path::new)
     }
 
-    /// The address of a `Link` clip, with a scheme: `https://github.com/zed` for
-    /// `github.com/zed`.
     pub fn address(text: &str) -> String {
         let text = text.trim();
         if text.contains("://") {
@@ -94,26 +84,22 @@ impl Kind {
         }
     }
 
-    /// Whether a link's page can be opened to preview it. One that looks private never is: it may
-    /// work only once.
+    /// A private link is never opened: it may work only once.
     pub fn has_preview(text: &str) -> bool {
         let text = text.trim();
         is_link(text) && !looks_private(text)
     }
 
-    /// The site of a `Link` clip, in lowercase: `github.com` for `https://GitHub.com/zed`.
     pub fn host(text: &str) -> Option<String> {
         let text = text.trim();
         is_link(text).then(|| host(text).to_lowercase())
     }
 
-    /// The color of a `Color` clip, as `0xRRGGBBAA`: hex, `rgb()`, `hsl()`, `oklch()`…
     pub fn color(text: &str) -> Option<u32> {
         Color::parse(text).map(Color::rgba)
     }
 }
 
-/// The site of a web page, as its address names it, without `www.`: `github.com`.
 pub fn site(page: &str) -> Option<String> {
     let authority = host(page.trim()).split(['?', '#']).next()?;
     let host = authority
@@ -126,9 +112,7 @@ pub fn site(page: &str) -> Option<String> {
     (!host.is_empty()).then(|| host.to_owned())
 }
 
-/// A web address: `https://docs.rs`, or without its scheme when nothing else is written that way,
-/// `github.com/zed-industries/zed`. Its site is asked for its icon, so `main.rs` or an API key
-/// must not be taken for one.
+/// Its site is asked for its icon: `main.rs` or an API key must not be taken for a link.
 fn is_link(text: &str) -> bool {
     if text.chars().any(char::is_whitespace) {
         return false;
@@ -162,8 +146,6 @@ fn without_scheme(link: &str) -> &str {
         .unwrap_or(link)
 }
 
-/// Whether what follows a link's site reads as made for one person: a password to reset, an
-/// invitation, a secret.
 fn looks_private(link: &str) -> bool {
     let Some((_, rest)) = without_scheme(link).split_once('/') else {
         return false;
@@ -185,8 +167,6 @@ fn looks_private(link: &str) -> bool {
     private_word || private_parameter || has_secret(rest)
 }
 
-/// Whether a part of a link is mostly random. Its words are told apart, for a title ending with
-/// a short id not to be taken for a secret.
 fn has_secret(text: &str) -> bool {
     let is_random = |word: &&str| {
         word.contains(|c: char| c.is_ascii_digit())

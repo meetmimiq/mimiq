@@ -1,5 +1,3 @@
-//! Clips, the images copied, the icons of the sites linked, and their SQLite database (no GPUI).
-
 mod activity;
 mod code;
 mod color;

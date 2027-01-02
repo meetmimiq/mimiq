@@ -265,12 +265,15 @@ impl Closing {
 }
 
 pub struct Hover {
+    /// The row under the mouse, whose clip can change without the mouse moving.
+    pub row: Option<usize>,
     current: (Option<ClipId>, Spring),
     previous: (Option<ClipId>, Spring),
 }
 
 impl Hover {
-    pub fn enter(&mut self, clip: ClipId) {
+    pub fn enter(&mut self, row: usize, clip: ClipId) {
+        self.row = Some(row);
         if self.current.0 != Some(clip) {
             std::mem::swap(&mut self.current, &mut self.previous);
             self.previous.1.to_with(0., motion::QUICK);
@@ -280,13 +283,15 @@ impl Hover {
         self.current.1.to_with(1., motion::HOVER);
     }
 
-    pub fn leave(&mut self, clip: ClipId) {
+    pub fn leave(&mut self, row: usize, clip: ClipId) {
+        self.row.take_if(|hovered| *hovered == row);
         if self.current.0 == Some(clip) {
             self.current.1.to_with(0., motion::QUICK);
         }
     }
 
     pub fn clear(&mut self) {
+        self.row = None;
         for (clip, shown) in [&mut self.current, &mut self.previous] {
             *clip = None;
             shown.jump(0.);
@@ -463,6 +468,7 @@ impl Rig {
                 open: spring(0., motion::QUICK),
             },
             hover: Hover {
+                row: None,
                 current: (None, spring(0., motion::QUICK)),
                 previous: (None, spring(0., motion::QUICK)),
             },

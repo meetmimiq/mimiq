@@ -170,7 +170,27 @@ impl Layout {
             .map_or(top, |section| section.top)
     }
 
-    pub fn next_line(&self, i: usize, down: bool) -> Option<usize> {
+    pub fn first_from(&self, y: f32) -> usize {
+        self.rows
+            .partition_point(|top| *top < y)
+            .min(self.rows.len().saturating_sub(1))
+    }
+
+    pub fn arrow(&self, from: Option<usize>, key: &str) -> Option<usize> {
+        let last = self.rows.len().checked_sub(1)?;
+        let Some(from) = from else {
+            return (key != "up").then_some(0);
+        };
+        match key {
+            "up" => self.next_line(from, false),
+            // No wrapping round: the last row loaded is not the oldest clip.
+            "down" => Some(self.next_line(from, true).unwrap_or(from)),
+            "right" => Some((from + 1).min(last)),
+            _ => Some(from.saturating_sub(1)),
+        }
+    }
+
+    fn next_line(&self, i: usize, down: bool) -> Option<usize> {
         let top = *self.rows.get(i)?;
         let column = self.columns[i];
         let line = if down {
@@ -301,6 +321,16 @@ mod tests {
     }
 
     #[test]
+    fn the_first_clip_in_view_is_the_one_the_other_view_starts_at() {
+        let layout = Layout::plain(7, ClipsView::Grid);
+        assert_eq!(layout.first_from(0.), 0);
+        assert_eq!(layout.first_from(1.), 3);
+        assert_eq!(layout.first_from(CARD_PITCH), 3);
+        assert_eq!(layout.first_from(100. * CARD_PITCH), 6);
+        assert_eq!(Layout::default().first_from(0.), 0);
+    }
+
+    #[test]
     fn up_and_down_keep_to_the_column() {
         let layout = Layout::plain(7, ClipsView::Grid);
         assert_eq!(layout.next_line(1, true), Some(4));
@@ -311,6 +341,22 @@ mod tests {
         let list = Layout::plain(3, ClipsView::List);
         assert_eq!(list.next_line(1, true), Some(2));
         assert_eq!(list.next_line(1, false), Some(0));
+    }
+
+    #[test]
+    fn arrows_leave_from_the_clip_lit_or_enter_the_list_on_the_first() {
+        let layout = Layout::plain(7, ClipsView::Grid);
+        assert_eq!(layout.arrow(None, "down"), Some(0));
+        assert_eq!(layout.arrow(None, "right"), Some(0));
+        assert_eq!(layout.arrow(None, "up"), None);
+        assert_eq!(layout.arrow(Some(4), "down"), Some(6));
+        assert_eq!(layout.arrow(Some(4), "up"), Some(1));
+        assert_eq!(layout.arrow(Some(4), "right"), Some(5));
+        assert_eq!(layout.arrow(Some(4), "left"), Some(3));
+        assert_eq!(layout.arrow(Some(6), "down"), Some(6));
+        assert_eq!(layout.arrow(Some(6), "right"), Some(6));
+        assert_eq!(layout.arrow(Some(1), "up"), None);
+        assert_eq!(Layout::default().arrow(Some(2), "down"), None);
     }
 
     #[test]

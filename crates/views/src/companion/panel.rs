@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, AppContext, Bounds, ClickEvent, Context, Div, DragMoveEvent, ElementId, Entity,
-    ExternalPaths, Focusable, FontWeight, Hsla, Image, ImageFormat, Img, InteractiveElement,
-    IntoElement, MouseButton, MouseDownEvent, ObjectFit, ParentElement, PathBuilder, Pixels, Point,
-    Render, ScrollEvent, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    StyledImage, Window, canvas, deferred, div, img, linear_color_stop, linear_gradient, point,
-    prelude::FluentBuilder, px, rgba,
+    ExternalPaths, FocusHandle, Focusable, FontWeight, Hsla, Image, ImageFormat, Img,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ObjectFit, ParentElement,
+    PathBuilder, Pixels, Point, Render, ScrollEvent, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, StyledImage, Window, canvas, deferred, div, img,
+    linear_color_stop, linear_gradient, point, prelude::FluentBuilder, px, rgba,
 };
 use sound::{Sound, play};
 use state::{Clip, ClipId, ClipsView, Collection, CollectionId, Kind, Source, Tab, Wrapped};
@@ -280,6 +280,7 @@ pub struct Content<'a> {
     pub clips: &'a [Clip],
     pub layout: &'a Layout,
     pub selected: Option<usize>,
+    pub mouse_moved: bool,
     pub sorted: Option<usize>,
     pub lifted_tab: Option<usize>,
     pub arranging_tabs: bool,
@@ -290,6 +291,7 @@ pub struct Content<'a> {
     pub source_icon: Option<Arc<[u8]>>,
     pub kind: Option<Kind>,
     pub search: &'a Entity<TextInput>,
+    pub list_focus: &'a FocusHandle,
     pub now: i64,
 }
 
@@ -305,6 +307,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         clips,
         layout,
         selected,
+        mouse_moved,
         sorted,
         lifted_tab,
         arranging_tabs,
@@ -315,6 +318,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
         source_icon,
         kind,
         search,
+        list_focus,
         now,
     } = content;
     let theme = *cx.theme();
@@ -326,7 +330,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
     let grid = layout.view == ClipsView::Grid;
     let column_pitch = column_pitch(width);
     let card_width = column_pitch - CARD_GAP;
-    let item_height = layout.item_height();
     let size = [width - 2. * BORDER, height - 2. * BORDER];
 
     let unfolding = details.map(|details| {
@@ -345,12 +348,10 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
     let rows = clips
         .iter()
         .enumerate()
-        .filter_map(|(i, clip)| {
+        .filter(|(i, _)| in_view(rig, layout, *i))
+        .map(|(i, clip)| {
             let reveal = &rig.rows[i.min(ANIMATED_ROWS - 1)];
             let [left, top] = spot(rig, layout, i, column_pitch);
-            (top < list_height && top + item_height > 0.).then_some((i, clip, reveal, left, top))
-        })
-        .map(|(i, clip, reveal, left, top)| {
             let id = clip.id;
             let [aside, away] = parting.push(layout.spot(i, column_pitch));
             let (left, top) = (left + aside, top + away);
@@ -368,25 +369,35 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
             };
             let item = if grid {
                 card(item, true, &theme, filter)
-                    .child(card_remove_button(i, id, shown, &theme, cx))
+                    .when(mouse_moved, |card| {
+                        card.child(card_remove_button(i, id, shown, &theme, cx))
+                    })
                     .left(px(left))
                     .w(px(card_width))
             } else {
                 row(item, true, &theme, filter)
-                    .child(remove_button(i, id, shown, &theme, cx))
+                    .when(mouse_moved, |row| {
+                        row.child(remove_button(i, id, shown, &theme, cx))
+                    })
                     .left_0()
                     .right_0()
             };
             item.group(CLIP_ROW)
                 .id(("clip", i))
-                .on_hover(cx.listener(move |this, hovered: &bool, _, _| {
-                    if *hovered {
-                        this.hover_row(i);
-                        this.rig.hover.enter(id);
-                    } else {
-                        this.rig.hover.leave(id);
-                    }
-                }))
+                .when(mouse_moved, |row| {
+                    row.hover(|row| row.bg(colors.row_hover))
+                        .on_hover(cx.listener(move |this, hovered: &bool, _, _| {
+                            if *hovered {
+                                this.rig.hover.enter(i, id);
+                            } else {
+                                this.rig.hover.leave(i, id);
+                            }
+                        }))
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, _| this.selected = i),
+                )
                 .on_drag(DraggedClip(id), move |_, grab, _, cx| {
                     play(Sound::Peel);
                     let clip = companion.read_with(cx, |this, cx| this.clip_shown(id, cx));
@@ -400,7 +411,6 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
                 .absolute()
                 .top(px(top))
                 .when(selected == Some(i), |row| row.bg(colors.row_selected))
-                .hover(|row| row.bg(colors.row_hover))
                 .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                     let modifiers = event.modifiers();
                     if modifiers.control || modifiers.platform {
@@ -706,6 +716,7 @@ pub fn render(rig: &Rig, content: Content, cx: &Context<Companion>) -> impl Into
     let slide_blur = TAB_BLUR * (slide.abs() / TAB_SLIDE).min(1.);
     let list = div()
         .id("clips")
+        .track_focus(list_focus)
         .absolute()
         .top(px(parting.up))
         .left(px(LIST_INSET))
@@ -843,6 +854,13 @@ pub(super) fn spot(rig: &Rig, layout: &Layout, i: usize, column_pitch: f32) -> [
         left + x,
         top + reveal.offset.value() + y - rig.scroll.value(),
     ]
+}
+
+pub fn in_view(rig: &Rig, layout: &Layout, i: usize) -> bool {
+    let [_, top] = spot(rig, layout, i, 0.);
+    i < layout.rows.len()
+        && top < list_height(rig.geometry.panel[1])
+        && top + layout.item_height() > 0.
 }
 
 pub(super) fn name(clip: &Clip) -> String {
@@ -1266,9 +1284,9 @@ fn provenance(
             .cursor_pointer()
             .hover(|source| source.text_color(colors.text).underline())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.filter_by_source(source.clone(), cx);
+                this.filter_by_source(source.clone(), window, cx);
             }))
             .into_any_element()
     });

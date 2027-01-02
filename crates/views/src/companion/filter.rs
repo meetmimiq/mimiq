@@ -1,4 +1,4 @@
-use gpui::Context;
+use gpui::{Context, Window};
 use sound::{Sound, play};
 use state::{Kind, Source};
 use ui::IconName;
@@ -6,9 +6,15 @@ use ui::IconName;
 use super::Companion;
 
 impl Companion {
-    pub(super) fn filter_by_source(&mut self, source: Source, cx: &mut Context<Self>) {
+    pub(super) fn filter_by_source(
+        &mut self,
+        source: Source,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_details();
         self.set_source(Some(source), cx);
+        self.focus_search(window, cx);
     }
 
     pub(super) fn clear_source(&mut self, cx: &mut Context<Self>) {

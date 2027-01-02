@@ -11,9 +11,9 @@ pub use fallback::{
     clipboard_formatting, clipboard_is_private, clipboard_page, clipboard_sequence,
     clipboard_source, delete_replaced, drag_out, file_icon, install_update, installed_app,
     is_installed, is_on_disk, launch_installed, launch_update, launches_at_startup,
-    longest_readable_side, open, primary_button_down, quit_running, read_text, reveal, run_alone,
-    send_paste, set_launch_at_startup, set_up, set_window_icon, starts_at_sign_in, uninstall,
-    write_files_to_clipboard, write_text_to_clipboard,
+    longest_readable_side, mouse_on_screen, open, primary_button_down, quit_running, read_text,
+    reveal, run_alone, send_paste, set_launch_at_startup, set_up, set_window_icon,
+    starts_at_sign_in, uninstall, write_files_to_clipboard, write_text_to_clipboard,
 };
 
 #[cfg(windows)]
@@ -22,9 +22,9 @@ pub use crate::windows::{
     clipboard_formatting, clipboard_is_private, clipboard_page, clipboard_sequence,
     clipboard_source, delete_replaced, drag_out, file_icon, install_update, installed_app,
     is_installed, is_on_disk, launch_installed, launch_update, launches_at_startup,
-    longest_readable_side, open, primary_button_down, quit_running, read_text, reveal, run_alone,
-    send_paste, set_launch_at_startup, set_up, set_window_icon, starts_at_sign_in, uninstall,
-    write_files_to_clipboard, write_text_to_clipboard,
+    longest_readable_side, mouse_on_screen, open, primary_button_down, quit_running, read_text,
+    reveal, run_alone, send_paste, set_launch_at_startup, set_up, set_window_icon,
+    starts_at_sign_in, uninstall, write_files_to_clipboard, write_text_to_clipboard,
 };
 #[cfg(windows)]
 use crate::windows::{app_icon, key_name};

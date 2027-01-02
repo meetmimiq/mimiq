@@ -243,7 +243,7 @@ pub struct Companion {
     rows_shown: Vec<ClipId>,
     excerpts: Excerpts,
     overlay: Overlay,
-    focus: FocusHandle,
+    list_focus: FocusHandle,
     mode: Mode,
     rig: Rig,
     timeline: Timeline,
@@ -258,7 +258,6 @@ pub struct Companion {
     petting: Petting,
     moved_for_room: [f32; 2],
     selected: usize,
-    selection_shown: bool,
     scroll_drag: Option<(Scrolled, f32, f32)>,
     scrollbar_used_at: f64,
     text_scrollbar_used_at: f64,
@@ -288,6 +287,7 @@ pub struct Companion {
     previous: Option<AppWindow>,
     cursor: Option<Point<Pixels>>,
     cursor_moved_at: f64,
+    mouse_at_rest: Option<[i32; 2]>,
     breath: f32,
     active_at: f64,
     asleep_since: Option<f64>,
@@ -349,8 +349,9 @@ impl Companion {
             }
             let view = settings.read(cx).clips_view();
             if view != this.view {
+                let first = this.layout(cx).first_from(this.rig.scroll.target());
                 this.view = view;
-                this.relayout(cx);
+                this.relayout(first, cx);
             }
         })
         .detach();
@@ -364,7 +365,8 @@ impl Companion {
         .detach();
         cx.subscribe(&updates, |this, _, _: &UpdateAsked, cx| this.update(cx))
             .detach();
-        let search = cx.new(|cx| TextInput::new("", cx));
+        let list_focus = cx.focus_handle();
+        let search = cx.new(|cx| TextInput::new("", cx).typed_from(list_focus.clone()));
         cx.subscribe(&search, |this, _, _: &TextInputEvent, cx| {
             this.on_search(cx)
         })
@@ -390,7 +392,7 @@ impl Companion {
             rows_shown: Vec::new(),
             excerpts: Excerpts::default(),
             overlay: Overlay::attach(window),
-            focus: cx.focus_handle(),
+            list_focus,
             mode: Mode::Idle,
             rig: Rig::compact(geometry, ANIMATED_ROWS),
             timeline: Timeline::default(),
@@ -405,7 +407,6 @@ impl Companion {
             petting: Petting::default(),
             moved_for_room: [0., 0.],
             selected: 0,
-            selection_shown: false,
             scroll_drag: None,
             scrollbar_used_at: f64::NEG_INFINITY,
             text_scrollbar_used_at: f64::NEG_INFINITY,
@@ -435,6 +436,7 @@ impl Companion {
             previous: None,
             cursor: None,
             cursor_moved_at: f64::NEG_INFINITY,
+            mouse_at_rest: None,
             breath: 0.,
             active_at: 0.,
             asleep_since: None,
@@ -548,16 +550,16 @@ impl Companion {
         self.make_room(self.rig.geometry.panel, window.scale_factor());
         play(Sound::Open);
         self.hover = false;
+        self.mouse_at_rest = platform::mouse_on_screen();
         self.selected = 0;
-        self.selection_shown = false;
         self.rig.scroll.jump(0.);
         self.rig.held_header = None;
         self.overlay.set_activatable(true);
+        self.focus_search(window, cx);
         if self.carrying_files {
             self.opened_for_files = Some(false);
         } else {
             self.overlay.activate();
-            window.focus(&self.search.focus_handle(cx), cx);
         }
 
         let rig = &mut self.rig;
@@ -873,7 +875,7 @@ impl Companion {
         Settings::global(cx).update(cx, |settings, cx| settings.set_clips_view(view, cx));
     }
 
-    fn relayout(&mut self, cx: &mut Context<Self>) {
+    fn relayout(&mut self, first: usize, cx: &mut Context<Self>) {
         self.sorting = None;
         for spring in self.rig.sort.iter_mut().flatten() {
             spring.jump(0.);
@@ -882,9 +884,8 @@ impl Companion {
         self.rig.leaving.clip = None;
         self.rig.tab_fade.jump(0.);
         self.rig.tab_fade.to(1.);
-        self.scroll_to_selected(cx);
-        let target = self.rig.scroll.target();
-        self.rig.scroll.jump(target);
+        let top = self.layout(cx).reach(first);
+        self.rig.scroll.jump(top.clamp(0., self.max_scroll(cx)));
         cx.notify();
     }
 
@@ -1067,6 +1068,9 @@ impl Companion {
         self.crumple();
         self.rig.leaving.show(clip, before.spot(at, column_pitch));
         let rows = self.clips.read(cx).shown().len();
+        if at < self.selected {
+            self.selected -= 1;
+        }
         self.selected = self.selected.min(rows.saturating_sub(1));
         self.rig
             .scroll
@@ -1217,12 +1221,6 @@ impl Companion {
                 let Some(clip) = clips.shown().iter().find(|clip| clip.id == id) else {
                     return Vec::new();
                 };
-                let searching = !clips.query().is_empty();
-                let details = if searching {
-                    Key::DETAILS_SEARCHING
-                } else {
-                    Key::DETAILS
-                };
                 let stacked = self.rig.pile.has(id);
                 let stack = if stacked {
                     "Remove from order"
@@ -1233,7 +1231,8 @@ impl Companion {
                     Item::new(IconName::ArrowDownToSquare, "Paste", Action::Paste(id))
                         .key(Key::PASTE),
                     Item::new(IconName::Copy, "Copy", Action::Copy(id)).key(Key::COPY),
-                    Item::new(IconName::CircleInfo, "Details", Action::Details(id)).key(details),
+                    Item::new(IconName::CircleInfo, "Details", Action::Details(id))
+                        .key(Key::DETAILS),
                     Item::new(IconName::ListOl, stack, Action::Stack(id, !stacked)).key(Key::STACK),
                 ];
                 let tab = clips.tab();
@@ -1259,7 +1258,7 @@ impl Companion {
                     format!("Remove from {from}"),
                     Action::Remove(id),
                 );
-                items.push(remove.key((!searching).then_some(Key::REMOVE)));
+                items.push(remove.key(Key::REMOVE));
                 items
             }
             Target::Kinds => filter::KINDS
@@ -1696,9 +1695,15 @@ impl Companion {
         }
     }
 
-    pub(super) fn hover_row(&mut self, row: usize) {
-        self.selected = row;
-        self.selection_shown = false;
+    fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.search.focus_handle(cx), cx);
+    }
+
+    fn focus_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.rows_shown.is_empty() {
+            window.focus(&self.list_focus, cx);
+            self.scroll_to_selected(cx);
+        }
     }
 
     fn scroll_to_selected(&mut self, cx: &App) {
@@ -2201,6 +2206,8 @@ impl Companion {
             self.cursor = cursor;
             self.cursor_moved_at = now;
         }
+        self.mouse_at_rest
+            .take_if(|at| platform::mouse_on_screen() != Some(*at));
         self.watch_full_screen(now);
         self.follow_update(window, cx);
         if self.away() {
@@ -2342,13 +2349,18 @@ impl Companion {
         if self.mode != Mode::Open {
             return;
         }
+        let modifiers = event.keystroke.modifiers;
+        // AltGr is Ctrl+Alt on Windows, and it types.
+        let command = (modifiers.control && !modifiers.alt) || modifiers.platform;
+        // Windows types a space with Ctrl too.
+        if command && event.keystroke.key == "space" {
+            cx.stop_propagation();
+            return;
+        }
         if self.wrapped_open() {
             self.wrapped_key(event, cx);
             return;
         }
-        let modifiers = event.keystroke.modifiers;
-        // AltGr is Ctrl+Alt on Windows, and it types.
-        let command = (modifiers.control && !modifiers.alt) || modifiers.platform;
         if let Some(menu) = &self.menu {
             let name = event.keystroke.key.as_str();
             let pressed = |item: &&Item| item.key.is_some_and(|key| key.is(name, command));
@@ -2388,48 +2400,57 @@ impl Companion {
         let searching = !self.clips.read(cx).query().is_empty();
         let from_one_app = self.clips.read(cx).source().is_some();
         let of_one_kind = self.clips.read(cx).kind().is_some();
-        let last = self.rows_shown.len().saturating_sub(1);
+        let in_list = self.list_focus.is_focused(window);
         match event.keystroke.key.as_str() {
-            // No wrapping round: the last row loaded is not the oldest clip.
-            "down" | "up" => {
-                let down = event.keystroke.key == "down";
-                if let Some(next) = self.layout(cx).next_line(self.selected, down) {
-                    self.selected = next;
+            key @ ("down" | "up" | "right" | "left")
+                if matches!(key, "down" | "up")
+                    || (self.view == ClipsView::Grid && (in_list || !searching)) =>
+            {
+                // A key puts out the clip lit by the mouse, until it moves again.
+                let lit = self.rig.hover.row.take();
+                let from = lit.or_else(|| in_list.then_some(self.selected));
+                match self.layout(cx).arrow(from, key) {
+                    Some(to) => {
+                        self.selected = to;
+                        self.focus_list(window, cx);
+                    }
+                    None if !event.is_held => self.focus_search(window, cx),
+                    None => {}
                 }
-                self.selection_shown = true;
-                self.scroll_to_selected(cx);
             }
-            "right" | "left" if self.view == ClipsView::Grid && !searching => {
-                self.selected = if event.keystroke.key == "right" {
-                    (self.selected + 1).min(last)
-                } else {
-                    self.selected.saturating_sub(1)
-                };
-                self.selection_shown = true;
-                self.scroll_to_selected(cx);
+            key if in_list && edits_search(key, command, searching) => {
+                self.focus_search(window, cx);
+                let keystroke = event.keystroke.clone();
+                window.defer(cx, |window, cx| {
+                    window.dispatch_keystroke(keystroke, cx);
+                });
             }
-            "enter" => self.paste(self.selected, cx),
-            "space" if !searching || command => {
+            "enter" => self.paste(if in_list { self.selected } else { 0 }, cx),
+            "space" if in_list => {
                 if let Some(&id) = self.rows_shown.get(self.selected)
                     && !event.is_held
                 {
-                    self.selection_shown = true;
                     self.scroll_to_selected(cx);
                     self.open_details(id, cx);
                 }
             }
-            "escape" if searching => self.search.update(cx, |search, cx| search.set_text("", cx)),
+            "escape" if searching => {
+                self.search.update(cx, |search, cx| search.set_text("", cx));
+                self.focus_search(window, cx);
+            }
             "escape" | "backspace" if of_one_kind => self.filter_by_kind(None, cx),
             "escape" | "backspace" if from_one_app => self.clear_source(cx),
             "escape" => self.close_and_return(),
-            "c" if command => {
+            "c" if command && in_list => {
                 if let Some(&id) = self.rows_shown.get(self.selected) {
                     self.copy_clip(id, cx);
                 }
             }
-            "d" if command => self.toggle_favorite(cx),
-            "delete" if !searching => {
-                if let Some(&id) = self.rows_shown.get(self.selected) {
+            "d" if command && in_list => self.toggle_favorite(cx),
+            "delete" if in_list => {
+                if let Some(&id) = self.rows_shown.get(self.selected)
+                    && !event.is_held
+                {
                     self.remove_clip(id, cx);
                 }
             }
@@ -2446,6 +2467,15 @@ impl Companion {
             .update(cx, |clips, cx| clips.set_query(query, cx));
         self.selected = 0;
         self.rig.scroll.jump(0.);
+    }
+}
+
+fn edits_search(key: &str, command: bool, searching: bool) -> bool {
+    match key {
+        "backspace" | "left" | "right" | "home" | "end" => searching,
+        "a" | "x" => command && searching,
+        "v" => command,
+        _ => false,
     }
 }
 
@@ -2596,6 +2626,12 @@ impl Render for Companion {
         }
         let now = unix_millis();
         self.rows_shown = clips.shown().iter().map(|clip| clip.id).collect();
+        // GPUI doesn't end the hover of a row that is no longer drawn.
+        if let Some(row) = self.rig.hover.row
+            && !panel::in_view(&self.rig, &layout(clips, now, self.view), row)
+        {
+            self.rig.hover.row = None;
+        }
         let pose = self.pose();
         let shape = pose.shape();
         let look = [self.rig.look[0].value(), self.rig.look[1].value()];
@@ -2686,7 +2722,8 @@ impl Render for Companion {
                         wrapped: self.wrapped.as_ref(),
                         clips: clips.shown(),
                         layout: &layout(clips, now, self.view),
-                        selected: self.selection_shown.then_some(self.selected),
+                        selected: self.list_focus.is_focused(window).then_some(self.selected),
+                        mouse_moved: self.mouse_at_rest.is_none(),
                         sorted: self.sorting.map(|sorting| sorting.from),
                         lifted_tab: self
                             .tab_sorting
@@ -2700,6 +2737,7 @@ impl Render for Companion {
                         source_icon: clips.source_icon(),
                         kind: clips.kind(),
                         search: &self.search,
+                        list_focus: &self.list_focus,
                         now,
                     },
                     cx,
@@ -2736,8 +2774,13 @@ impl Render for Companion {
         });
 
         div()
-            .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            .on_any_mouse_down(cx.listener(|this, _, window, cx| {
+                // What was pressed hasn't taken the focus.
+                if !window.default_prevented() && !this.details_open() {
+                    this.focus_search(window, cx);
+                }
+            }))
             .size_full()
             .relative()
             .font_family(theme.font_family)
@@ -2749,5 +2792,18 @@ impl Render for Companion {
             .children(pile)
             .children(offer)
             .children(bubble)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_that_edit_the_search_leave_the_list() {
+        assert!(edits_search("backspace", false, true));
+        assert!(!edits_search("backspace", false, false));
+        assert!(edits_search("v", true, false) && !edits_search("v", false, true));
+        assert!(!edits_search("c", true, true) && !edits_search("delete", false, true));
     }
 }

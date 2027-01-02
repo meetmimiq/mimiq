@@ -1620,8 +1620,8 @@ fn info(
                     source
                         .cursor_pointer()
                         .hover(|source| source.underline())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.filter_by_source(Source::App(filter.clone()), cx)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.filter_by_source(Source::App(filter.clone()), window, cx)
                         }))
                 })
                 .children(clip.app_icon.as_ref().map(|png| {
@@ -1645,8 +1645,8 @@ fn info(
             .when(!details.closing, |page| {
                 page.cursor_pointer()
                     .hover(|page| page.underline())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.filter_by_source(Source::Site(filter.clone()), cx)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.filter_by_source(Source::Site(filter.clone()), window, cx)
                     }))
             })
             .children(clip.page_icon.as_ref().map(|png| {

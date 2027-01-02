@@ -28,7 +28,7 @@ pub use install::{
     set_up, uninstall,
 };
 pub use instance::{quit_running, run_alone};
-pub use mouse::primary_button_down;
+pub use mouse::{mouse_on_screen, primary_button_down};
 pub use ocr::{longest_readable_side, read_text};
 pub use overlay::Overlay;
 pub use paste::send_paste;

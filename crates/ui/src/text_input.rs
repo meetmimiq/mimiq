@@ -81,6 +81,7 @@ pub enum TextInputEvent {
 
 pub struct TextInput {
     focus: FocusHandle,
+    typed_from: Option<FocusHandle>,
     text: SharedString,
     placeholder: SharedString,
     selected: Range<usize>,
@@ -105,6 +106,7 @@ impl TextInput {
     pub fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         Self {
             focus: cx.focus_handle(),
+            typed_from: None,
             text: SharedString::default(),
             placeholder: placeholder.into(),
             selected: 0..0,
@@ -115,6 +117,14 @@ impl TextInput {
             scroll: px(0.),
             selecting: false,
             moved_at: Instant::now(),
+        }
+    }
+
+    /// What is typed while `focus` is focused goes in the text, which takes the focus back.
+    pub fn typed_from(self, focus: FocusHandle) -> Self {
+        Self {
+            typed_from: Some(focus),
+            ..self
         }
     }
 
@@ -215,6 +225,10 @@ impl TextInput {
     }
 
     fn left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
+        if self.text.is_empty() {
+            cx.propagate();
+            return;
+        }
         let to = if self.selected.is_empty() {
             self.previous_boundary(self.caret())
         } else {
@@ -224,6 +238,10 @@ impl TextInput {
     }
 
     fn right(&mut self, _: &Right, window: &mut Window, cx: &mut Context<Self>) {
+        if self.text.is_empty() {
+            cx.propagate();
+            return;
+        }
         let to = if self.selected.is_empty() {
             self.next_boundary(self.caret())
         } else {
@@ -493,6 +511,7 @@ impl EntityInputHandler for TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        window.focus(&self.focus, cx);
         let range = self.edit_range(range_utf16.as_ref());
         let new_text = &Self::printable(new_text);
         self.splice(&range, new_text);
@@ -512,6 +531,7 @@ impl EntityInputHandler for TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        window.focus(&self.focus, cx);
         let range = self.edit_range(range_utf16.as_ref());
         let new_text = &Self::printable(new_text);
         self.splice(&range, new_text);
@@ -749,12 +769,16 @@ impl Element for TextElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let focus = self.input.read(cx).focus.clone();
-        window.handle_input(
-            &focus,
-            ElementInputHandler::new(bounds, self.input.clone()),
-            cx,
-        );
+        let input = self.input.read(cx);
+        let focus = input.focus.clone();
+        let typed_from = input.typed_from.clone();
+        for focus in typed_from.iter().chain([&focus]) {
+            window.handle_input(
+                focus,
+                ElementInputHandler::new(bounds, self.input.clone()),
+                cx,
+            );
+        }
         let line = std::mem::take(&mut prepainted.line);
         let origin = point(bounds.left() - prepainted.scroll, bounds.top());
         window.with_content_mask(Some(ContentMask { bounds }), |window| {

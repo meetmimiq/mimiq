@@ -69,7 +69,6 @@ impl Key {
     pub const PASTE: Self = Self::new("enter", false, "Enter");
     pub const COPY: Self = Self::new("c", true, "Ctrl+C");
     pub const DETAILS: Self = Self::new("space", false, "Space");
-    pub const DETAILS_SEARCHING: Self = Self::new("space", true, "Ctrl+Space");
     pub const STACK: Self = Self {
         icon: Some(IconName::MouseLeft),
         ..Self::new("click", true, "Ctrl+")
@@ -110,9 +109,9 @@ impl Item {
         }
     }
 
-    pub fn key(self, key: impl Into<Option<Key>>) -> Self {
+    pub fn key(self, key: Key) -> Self {
         Self {
-            key: key.into(),
+            key: Some(key),
             ..self
         }
     }
@@ -265,8 +264,7 @@ mod tests {
     #[test]
     fn only_keys_shown_with_ctrl_need_it() {
         assert!(Key::COPY.is("c", true) && !Key::COPY.is("c", false));
-        assert!(Key::DETAILS.is("space", false) && Key::DETAILS.is("space", true));
-        assert!(!Key::DETAILS_SEARCHING.is("space", false));
+        assert!(Key::PASTE.is("enter", false) && Key::PASTE.is("enter", true));
         assert!(!Key::REMOVE.is("enter", false));
     }
 

@@ -126,6 +126,10 @@ pub fn send_paste() -> bool {
     false
 }
 
+pub fn mouse_on_screen() -> Option<[i32; 2]> {
+    None
+}
+
 pub fn primary_button_down() -> bool {
     false
 }

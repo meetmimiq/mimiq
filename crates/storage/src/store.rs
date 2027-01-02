@@ -198,7 +198,7 @@ const MIGRATIONS: [&str; 22] = [
 
 /// Clips with their image's thumbnail, if they hold one, and their source app's icon.
 macro_rules! select_clips {
-    ($($rest:literal)?) => {
+    ($($rest:expr),*) => {
         concat!(
             "SELECT clips.*, images.thumbnail, images.width, images.height,
                  COALESCE(images.text, (
@@ -213,8 +213,29 @@ macro_rules! select_clips {
              FROM clips
              LEFT JOIN images ON images.clip_id = clips.id
              LEFT JOIN app_icons ON app_icons.app = clips.source_app ",
-            $($rest)?
+            $($rest),*
         )
+    };
+}
+
+/// The clips that match the search: ?1 its words, ?2 the app, ?3 the site and ?4 the kind it is
+/// narrowed to.
+macro_rules! matches_search {
+    () => {
+        "(?2 IS NULL OR source_app = ?2)
+         AND (?3 IS NULL OR site_of(source_page) = ?3)
+         AND (?4 IS NULL OR clips.kind = ?4
+             OR (?4 = 'image' AND clips.kind = 'files' AND are_image_files(content)))
+         AND has_words(
+             ?1,
+             CASE kind
+                 WHEN 'image' THEN 'image ' || COALESCE(read_text, '')
+                 WHEN 'files' THEN content || char(10) || COALESCE(read_text, '')
+                 ELSE content
+             END,
+             source_app,
+             site_of(source_page)
+         )"
     };
 }
 
@@ -728,32 +749,19 @@ impl Store {
         rows: Range<usize>,
     ) -> rusqlite::Result<Vec<Clip>> {
         let mut statement = self.connection.prepare_cached(select_clips!(
-            "WHERE in_history = 1
-                AND (?2 IS NULL OR source_app = ?2)
-                AND (?5 IS NULL OR site_of(source_page) = ?5)
-                AND (?6 IS NULL OR clips.kind = ?6
-                    OR (?6 = 'image' AND clips.kind = 'files' AND are_image_files(content)))
-                AND has_words(
-                    ?1,
-                    CASE kind
-                        WHEN 'image' THEN 'image ' || COALESCE(read_text, '')
-                        WHEN 'files' THEN content || char(10) || COALESCE(read_text, '')
-                        ELSE content
-                    END,
-                    source_app,
-                    site_of(source_page)
-                )
-             ORDER BY copied_at DESC, id DESC LIMIT ?3 OFFSET ?4"
+            "WHERE in_history = 1 AND ",
+            matches_search!(),
+            " ORDER BY copied_at DESC, id DESC LIMIT ?5 OFFSET ?6"
         ))?;
         let [app, site] = narrowed_to(source);
         let clips = statement.query_map(
             params![
                 search::fold(query),
                 app,
-                rows.len() as i64,
-                rows.start as i64,
                 site,
-                kind.map(Kind::as_str)
+                kind.map(Kind::as_str),
+                rows.len() as i64,
+                rows.start as i64
             ],
             Clip::read,
         )?;
@@ -837,33 +845,20 @@ impl Store {
     ) -> rusqlite::Result<Vec<Clip>> {
         let mut statement = self.connection.prepare_cached(select_clips!(
             "JOIN collection_clips AS member ON member.clip_id = clips.id
-             WHERE member.collection_id = ?1
-                AND (?3 IS NULL OR source_app = ?3)
-                AND (?6 IS NULL OR site_of(source_page) = ?6)
-                AND (?7 IS NULL OR clips.kind = ?7
-                    OR (?7 = 'image' AND clips.kind = 'files' AND are_image_files(content)))
-                AND has_words(
-                    ?2,
-                    CASE kind
-                        WHEN 'image' THEN 'image ' || COALESCE(read_text, '')
-                        WHEN 'files' THEN content || char(10) || COALESCE(read_text, '')
-                        ELSE content
-                    END,
-                    source_app,
-                    site_of(source_page)
-                )
-             ORDER BY member.rank DESC, clips.id DESC LIMIT ?4 OFFSET ?5"
+             WHERE member.collection_id = ?7 AND ",
+            matches_search!(),
+            " ORDER BY member.rank DESC, clips.id DESC LIMIT ?5 OFFSET ?6"
         ))?;
         let [app, site] = narrowed_to(source);
         let clips = statement.query_map(
             params![
-                collection.0,
                 search::fold(query),
                 app,
+                site,
+                kind.map(Kind::as_str),
                 rows.len() as i64,
                 rows.start as i64,
-                site,
-                kind.map(Kind::as_str)
+                collection.0
             ],
             Clip::read,
         )?;

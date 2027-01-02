@@ -187,17 +187,25 @@ impl Details {
     pub fn new(
         clip: Clip,
         png: Option<Vec<u8>>,
+        page: Option<LinkPage>,
         from: [f32; 2],
         excerpt: Option<Rc<Excerpt>>,
     ) -> Self {
+        let (title, link_image) = match page {
+            Some(page) => (page.title, Some(LinkPreview::of(page.image, None))),
+            None => (
+                None,
+                (clip.kind == Kind::Link && Kind::has_preview(&clip.content))
+                    .then(|| LinkPreview::Loading(Instant::now())),
+            ),
+        };
         Self {
             image: png.map(|png| {
                 let size = png.len();
                 (Arc::new(Image::from_bytes(ImageFormat::Png, png)), size)
             }),
-            link_image: (clip.kind == Kind::Link && Kind::has_preview(&clip.content))
-                .then(|| LinkPreview::Loading(Instant::now())),
-            title: None,
+            link_image,
+            title,
             rich_text: None,
             files: if clip.kind == Kind::Files {
                 Kind::paths(&clip.content)
@@ -277,11 +285,21 @@ pub enum LinkPreview {
         image: Arc<Image>,
         /// Its width over its height.
         ratio: f32,
-        /// Since when it was looked for: the loading text glows on as it fades out.
-        looked_since: Instant,
-        found_at: Instant,
+        /// Since when it was looked for, and when it was found: the loading text glows on as it
+        /// fades out. `None` if it was saved: it shows at once.
+        looked_for: Option<[Instant; 2]>,
     },
     Missing,
+}
+
+impl LinkPreview {
+    fn of(image: Option<LargeImage>, looked_for: Option<[Instant; 2]>) -> Self {
+        image.map_or(Self::Missing, |image| Self::Found {
+            ratio: image.width as f32 / image.height.max(1) as f32,
+            image: large_image(image),
+            looked_for,
+        })
+    }
 }
 
 impl Details {
@@ -479,21 +497,13 @@ impl Details {
         }
     }
 
+    /// Takes what was found on the link's page, if it is still waited for.
     pub fn set_link_page(&mut self, page: LinkPage) {
-        self.title = page.title;
-        let looked_since = match self.link_image {
-            Some(LinkPreview::Loading(since)) => since,
-            _ => Instant::now(),
+        let Some(LinkPreview::Loading(since)) = self.link_image else {
+            return;
         };
-        self.link_image = Some(match page.image {
-            Some(image) => LinkPreview::Found {
-                looked_since,
-                ratio: image.width as f32 / image.height.max(1) as f32,
-                image: large_image(image),
-                found_at: Instant::now(),
-            },
-            None => LinkPreview::Missing,
-        });
+        self.title = page.title;
+        self.link_image = Some(LinkPreview::of(page.image, Some([since, Instant::now()])));
     }
 }
 
@@ -1683,11 +1693,11 @@ fn link_image(details: &Details, width: f32, cx: &Context<Companion>) -> Option<
         LinkPreview::Found {
             image,
             ratio,
-            looked_since,
-            found_at,
+            looked_for,
         } => {
-            let shown =
-                ease_in_out(found_at.elapsed().as_secs_f32() / LINK_IMAGE_FADE.as_secs_f32());
+            let shown = looked_for.map_or(1., |[_, found_at]| {
+                ease_in_out(found_at.elapsed().as_secs_f32() / LINK_IMAGE_FADE.as_secs_f32())
+            });
             let blur = LINK_IMAGE_BLUR * (1. - shown);
             Some(
                 frame
@@ -1705,9 +1715,12 @@ fn link_image(details: &Details, width: f32, cx: &Context<Companion>) -> Option<
                                     .rounded_t(px(IMAGE_RADIUS)),
                             ),
                     )
-                    .when(shown < 1., |frame| {
-                        frame.child(loading(looked_since, 1. - shown))
-                    })
+                    .children(
+                        looked_for
+                            .as_ref()
+                            .filter(|_| shown < 1.)
+                            .map(|[since, _]| loading(since, 1. - shown)),
+                    )
                     .into_any_element(),
             )
         }

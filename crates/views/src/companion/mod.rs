@@ -1450,10 +1450,17 @@ impl Companion {
         let png = (clip.kind == Kind::Image)
             .then(|| clips.image(id))
             .flatten();
-        if clip.kind == Kind::Link && Kind::has_preview(&clip.content) {
+        let previewed = clip.kind == Kind::Link && Kind::has_preview(&clip.content);
+        let page = previewed
+            .then(|| {
+                self.clips
+                    .update(cx, |clips, cx| clips.saved_link_page(&clip.content, cx))
+            })
+            .flatten();
+        if previewed && page.is_none() {
             let found = self
                 .clips
-                .update(cx, |clips, cx| clips.link_page(&clip.content, cx));
+                .update(cx, |clips, cx| clips.find_link_page(&clip.content, cx));
             cx.spawn(async move |this, cx| {
                 let page = found.await;
                 let _ = this.update(cx, |this, _| {
@@ -1466,7 +1473,7 @@ impl Companion {
             })
             .detach();
         }
-        let mut details = Details::new(clip, png, from, excerpt);
+        let mut details = Details::new(clip, png, page, from, excerpt);
         let clips = self.clips.read(cx);
         details.take_file_texts(clips);
         details.take_rich_text(clips);

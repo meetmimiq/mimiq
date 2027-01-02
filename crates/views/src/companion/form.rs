@@ -10,19 +10,36 @@ use super::rig::DESIGN;
 /// Two balls and all there is between them, side by side: `[left, right, y, z, radius]`, from the
 /// middle of the body. They have mirrors at the back.
 pub type Row = [f32; 5];
-/// Around a top row and a bottom one.
-pub type Skin = [Row; 2];
+/// Around a top row, a middle one and a bottom one.
+pub type Skin = [Row; 3];
 
 // In the 200-unit design.
-const BLOCK: Skin = [[-48., 48., -48., 26., 52.], [-48., 48., 48., 26., 52.]];
-const JELLY: Skin = [[-17., 17., -23., 6., 75.], [-60., 60., 64., 36., 36.]];
-const ONIGIRI: Skin = [[0., 0., -42., 26., 48.], [-54., 54., 52., 26., 48.]];
+const BLOCK: Skin = straight([-48., 48., -48., 26., 52.], [-48., 48., 48., 26., 52.]);
+const JELLY: Skin = straight([-17., 17., -23., 6., 75.], [-60., 60., 64., 36., 36.]);
+const ONIGIRI: Skin = straight([0., 0., -42., 26., 48.], [-54., 54., 52., 26., 48.]);
+const GEM: Skin = [
+    [0., 0., -62., 24., 36.],
+    [-59., 59., 4., 24., 38.],
+    [0., 0., 64., 24., 36.],
+];
+
+/// Going straight from a top row to a bottom one: the middle one is halfway.
+pub const fn straight(top: Row, bottom: Row) -> Skin {
+    let mut middle = top;
+    let mut i = 0;
+    while i < middle.len() {
+        middle[i] = (top[i] + bottom[i]) / 2.;
+        i += 1;
+    }
+    [top, middle, bottom]
+}
 
 fn skin(form: Form) -> Skin {
     match form {
         Form::Block => BLOCK,
         Form::Jelly => JELLY,
         Form::Onigiri => ONIGIRI,
+        Form::Gem => GEM,
     }
 }
 
@@ -32,13 +49,14 @@ fn eyes(form: Form) -> [f32; 2] {
         Form::Block => [1., 0.],
         Form::Jelly => [0.97, -6.],
         Form::Onigiri => [0.91, 2.],
+        Form::Gem => [0.92, -36.],
     }
 }
 
 /// The body going from a shape to another.
 pub struct Morph {
     form: Form,
-    skin: [[Spring; 5]; 2],
+    skin: [[Spring; 5]; 3],
     eyes: [Spring; 2],
 }
 
@@ -70,7 +88,7 @@ impl Morph {
 
     /// What sets it apart from a block, a compact body being `side` wide.
     pub fn added(&self, side: f32) -> Skin {
-        [0, 1].map(|row| {
+        [0, 1, 2].map(|row| {
             std::array::from_fn(|i| (self.skin[row][i].value() - BLOCK[row][i]) * side / DESIGN)
         })
     }
@@ -183,6 +201,17 @@ mod tests {
             assert!(block.covers(at) && !onigiri.covers(at));
         }
         assert!(onigiri.covers([0., -16.]) && onigiri.covers([18., 14.]));
+    }
+
+    #[test]
+    fn clicks_go_through_all_around_a_gem() {
+        let gem = solid(&Morph::new(Form::Gem), [0., 0.]);
+        for at in [[16., -16.], [-16., -16.], [16., 16.], [-16., 16.]] {
+            assert!(!gem.covers(at), "{at:?}");
+        }
+        for at in [[0., -22.], [0., 22.], [22., 1.], [-22., 1.], [0., 0.]] {
+            assert!(gem.covers(at), "{at:?}");
+        }
     }
 
     #[test]

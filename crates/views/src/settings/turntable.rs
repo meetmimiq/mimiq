@@ -21,18 +21,18 @@ const STEP: f32 = TAU / COUNT as f32;
 
 // The ground, seen from about the height of Mimiq's middle: how wide the turntable is, what is at its
 // front keeping its size, how fast things get smaller further away, and how high they are seen from.
-const RADIUS: f32 = 345.;
-const RECEDES: f32 = 0.55;
+const RADIUS: f32 = 299.;
+const RECEDES: f32 = 0.825;
 const EYE_LEVEL: f32 = 100.;
 
 // Its marks: how many for each shape, and how far from its middle they start, in its radii. Each
 // ends so far, is so wide and shows this much: most of them, every fifth, and the one of a shape.
-const MARKS: usize = 30;
+const MARKS: usize = 20;
 const LONGER_EVERY: usize = 5;
-const MARKS_FROM: f32 = 1.14;
-const MARK: [f32; 3] = [1.21, 1.5, 0.65];
-const LONGER_MARK: [f32; 3] = [1.26, 1.8, 0.9];
-const SHAPE_MARK: [f32; 3] = [1.35, 2.8, 1.];
+const MARKS_FROM: f32 = 1.093;
+const MARK: [f32; 3] = [1.14, 1.5, 0.65];
+const LONGER_MARK: [f32; 3] = [1.173, 1.8, 0.9];
+const SHAPE_MARK: [f32; 3] = [1.233, 2.8, 1.];
 const MARKS_LIGHTER: f32 = 0.25;
 /// A shape's is whiter, and white once at the front, from this near.
 const SHAPE_WHITER: f32 = 0.3;
@@ -434,7 +434,7 @@ mod tests {
     /// At rest, the block at its front.
     fn turntable() -> (Turntable, Stage) {
         let mut table = Turntable {
-            others: [stage(Form::Jelly), stage(Form::Onigiri)],
+            others: [Form::Jelly, Form::Onigiri, Form::Gem].map(stage),
             turn: Spring::new(0., motion::TRAVEL),
             front: 0,
             open: Spring::new(1., motion::TRAVEL),
@@ -477,13 +477,14 @@ mod tests {
     fn the_hand_turns_it_and_it_stops_on_a_shape() {
         for (by, frames, form) in [
             (-DRAG, 20, Form::Jelly),
-            (DRAG, 20, Form::Onigiri),
+            (DRAG, 20, Form::Gem),
             (-DRAG * 2., 40, Form::Onigiri),
-            (-DRAG * 3., 60, Form::Block),
+            (-DRAG * 3., 60, Form::Gem),
+            (-DRAG * 4., 80, Form::Block),
             (-DRAG * 0.4, 20, Form::Block),
             // Thrown.
             (-DRAG * 0.4, 4, Form::Jelly),
-            (DRAG * 0.4, 4, Form::Onigiri),
+            (DRAG * 0.4, 4, Form::Gem),
         ] {
             let (mut table, mut front) = turntable();
             let rests = if frames < 10 { 0. } else { 0.2 };
@@ -535,7 +536,7 @@ mod tests {
 
     #[test]
     fn it_turns_the_short_way() {
-        for (form, front) in [(Form::Jelly, 1), (Form::Onigiri, -1), (Form::Block, 0)] {
+        for (form, front) in [(Form::Jelly, 1), (Form::Gem, -1), (Form::Block, 0)] {
             let (mut table, _) = turntable();
             table.turn_to(form);
             assert_eq!((table.front, table.form()), (front, form));

@@ -12,10 +12,11 @@ type Choice<T> = (T, &'static str, &'static str);
 
 const STYLES: [Choice<Style>; 2] = [(Style::Flat, "2D", "2D"), (Style::Solid, "3D", "3D")];
 /// In the order of `Form::ALL`.
-const SHAPES: [Choice<Form>; 3] = [
+const SHAPES: [Choice<Form>; 4] = [
     (Form::Block, "Block", "Block"),
     (Form::Jelly, "Jelly", "Jelly"),
     (Form::Onigiri, "Onigiri", "Onigiri"),
+    (Form::Gem, "Gem", "Gem"),
 ];
 pub const OUTFITS: [Choice<Wear>; 5] = [
     (Wear::Automatic, "Automatic", "Auto"),

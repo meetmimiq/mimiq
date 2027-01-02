@@ -4,7 +4,7 @@
 
 use std::f32::consts::TAU;
 
-use super::form::Skin;
+use super::form::{self, Skin};
 use super::lerp;
 
 /// From its middle to its front, and how far it is seen from, in sides of the compact body.
@@ -13,8 +13,9 @@ const SEEN_FROM: f32 = 4.5;
 const OUTLINE_POINTS: usize = 96;
 /// How much what goes past the edge still faces us, in corner radii: only turning hides it.
 const EDGE_FACES: f32 = 0.15;
-/// How finely the ball under a point is looked for, between two rows that are not alike: how many
-/// times the way between them is halved, and how far around its middle balls are compared.
+/// How finely the ball under a point is looked for, between rows that are not alike: how many times
+/// the way from the top one to the bottom one is halved, and how far around its middle balls are
+/// compared.
 const HALVINGS: usize = 10;
 const COMPARED: f32 = 1e-3;
 /// Off the skin, how much worse a ball is for each pixel to it.
@@ -56,7 +57,7 @@ impl Solid {
         let [x, y, z] = [width / 2., height / 2., depth].map(|half| (half - radius).max(0.));
         let z = z * volume;
         Self {
-            skin: [[-x, x, -y, z, radius], [-x, x, y, z, radius]],
+            skin: form::straight([-x, x, -y, z, radius], [-x, x, y, z, radius]),
             front: z,
             volume,
             yaw,
@@ -105,10 +106,10 @@ impl Solid {
 
     /// In each direction, the ball that goes the furthest.
     pub fn seen(&self) -> Seen {
-        let balls: [_; 8] = std::array::from_fn(|i| {
-            let [left, right, y, z, radius] = self.skin[i & 1];
-            let x = if i & 2 == 0 { left } else { right };
-            let at = self.turn([x, y, if i & 4 == 0 { z } else { -z }]);
+        let balls: [_; 12] = std::array::from_fn(|i| {
+            let [left, right, y, z, radius] = self.skin[i / 4];
+            let x = if i & 1 == 0 { left } else { right };
+            let at = self.turn([x, y, if i & 2 == 0 { z } else { -z }]);
             let [x, y] = self.project(at);
             [x, y, radius * self.scale(at[2])]
         });
@@ -169,21 +170,22 @@ impl Solid {
 
 /// Of the balls a skin goes round, `[x, y, z, radius]`, the one that is the furthest forward under
 /// a point of its front, or the closest to it.
-fn ball_under([top, bottom]: &Skin, at: At) -> [f32; 4] {
-    let ball = |share: f32| {
-        let [left, right, y, z, radius] = std::array::from_fn(|i| lerp(top[i], bottom[i], share));
-        [at[0].max(left).min(right), y, z, radius]
-    };
-    let alike = |i: usize| top[i] == bottom[i];
+fn ball_under([top, middle, bottom]: &Skin, at: At) -> [f32; 4] {
+    let in_row = |[left, right, y, z, radius]: [f32; 5]| [at[0].max(left).min(right), y, z, radius];
+    let alike = |i: usize| top[i] == middle[i] && middle[i] == bottom[i];
     if [0, 1, 3, 4].into_iter().all(alike) {
-        let tall = bottom[2] - top[2];
-        let share = if tall > 0. {
-            (at[1] - top[2]) / tall
-        } else {
-            0.
-        };
-        return ball(share.clamp(0., 1.));
+        let [left, right, _, z, radius] = *top;
+        return in_row([left, right, at[1].min(bottom[2]).max(top[2]), z, radius]);
     }
+    // From the top row, at 0, to the bottom one, at 1, by the middle one.
+    let ball = |share: f32| {
+        let (from, to, share) = if share < 0.5 {
+            (top, middle, share * 2.)
+        } else {
+            (middle, bottom, share * 2. - 1.)
+        };
+        in_row(std::array::from_fn(|i| lerp(from[i], to[i], share)))
+    };
     let (mut from, mut to) = (0., 1.);
     for _ in 0..HALVINGS {
         let half = (from + to) / 2.;

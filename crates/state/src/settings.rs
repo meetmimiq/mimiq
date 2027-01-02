@@ -50,10 +50,11 @@ pub enum Form {
     Block,
     Jelly,
     Onigiri,
+    Gem,
 }
 
 impl Form {
-    pub const ALL: [Self; 3] = [Self::Block, Self::Jelly, Self::Onigiri];
+    pub const ALL: [Self; 4] = [Self::Block, Self::Jelly, Self::Onigiri, Self::Gem];
 
     fn read(saved: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|form| form.saved() == saved)
@@ -64,6 +65,7 @@ impl Form {
             Self::Block => "block",
             Self::Jelly => "jelly",
             Self::Onigiri => "onigiri",
+            Self::Gem => "gem",
         }
     }
 }

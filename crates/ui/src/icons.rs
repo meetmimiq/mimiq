@@ -1,4 +1,5 @@
-//! Icons from Gravity UI (MIT, assets/icons/gravity-ui/LICENSE), embedded in the binary.
+//! Icons from Gravity UI (MIT, assets/icons/gravity-ui/LICENSE), and ours, drawn as they are, for
+//! what it has none for. Embedded in the binary.
 
 use std::borrow::Cow;
 
@@ -26,6 +27,7 @@ pub enum IconName {
     ListOl,
     ListUl,
     Magnifier,
+    MouseLeft,
     Palette,
     Pencil,
     Picture,
@@ -40,41 +42,42 @@ macro_rules! icons {
     ($($name:ident => $file:literal),* $(,)?) => {
         const ICONS: &[(IconName, &str, &[u8])] = &[$((
             IconName::$name,
-            concat!("icons/gravity-ui/", $file),
-            include_bytes!(concat!("../../../assets/icons/gravity-ui/", $file)),
+            concat!("icons/", $file),
+            include_bytes!(concat!("../../../assets/icons/", $file)),
         )),*];
     };
 }
 
 icons! {
-    ArrowDownToSquare => "arrow-down-to-square.svg",
-    ArrowLeft => "arrow-left.svg",
-    ArrowUpRight => "arrow-up-right.svg",
-    ArrowUpRightFromSquare => "arrow-up-right-from-square.svg",
-    Check => "check.svg",
-    ChevronLeft => "chevron-left.svg",
-    CircleInfo => "circle-info.svg",
-    Copy => "copy.svg",
-    CurlyBrackets => "curly-brackets.svg",
-    File => "file.svg",
-    Files => "files.svg",
-    Folder => "folder.svg",
-    FontCase => "font-case.svg",
-    Funnel => "funnel.svg",
-    Gear => "gear.svg",
-    LayoutCellsLarge => "layout-cells-large.svg",
-    Link => "link.svg",
-    ListOl => "list-ol.svg",
-    ListUl => "list-ul.svg",
-    Magnifier => "magnifier.svg",
-    Palette => "palette.svg",
-    Pencil => "pencil.svg",
-    Picture => "picture.svg",
-    Plus => "plus.svg",
-    Star => "star.svg",
-    StarFill => "star-fill.svg",
-    TrashBin => "trash-bin.svg",
-    Xmark => "xmark.svg",
+    ArrowDownToSquare => "gravity-ui/arrow-down-to-square.svg",
+    ArrowLeft => "gravity-ui/arrow-left.svg",
+    ArrowUpRight => "gravity-ui/arrow-up-right.svg",
+    ArrowUpRightFromSquare => "gravity-ui/arrow-up-right-from-square.svg",
+    Check => "gravity-ui/check.svg",
+    ChevronLeft => "gravity-ui/chevron-left.svg",
+    CircleInfo => "gravity-ui/circle-info.svg",
+    Copy => "gravity-ui/copy.svg",
+    CurlyBrackets => "gravity-ui/curly-brackets.svg",
+    File => "gravity-ui/file.svg",
+    Files => "gravity-ui/files.svg",
+    Folder => "gravity-ui/folder.svg",
+    FontCase => "gravity-ui/font-case.svg",
+    Funnel => "gravity-ui/funnel.svg",
+    Gear => "gravity-ui/gear.svg",
+    LayoutCellsLarge => "gravity-ui/layout-cells-large.svg",
+    Link => "gravity-ui/link.svg",
+    ListOl => "gravity-ui/list-ol.svg",
+    ListUl => "gravity-ui/list-ul.svg",
+    Magnifier => "gravity-ui/magnifier.svg",
+    MouseLeft => "mimiq/mouse-left.svg",
+    Palette => "gravity-ui/palette.svg",
+    Pencil => "gravity-ui/pencil.svg",
+    Picture => "gravity-ui/picture.svg",
+    Plus => "gravity-ui/plus.svg",
+    Star => "gravity-ui/star.svg",
+    StarFill => "gravity-ui/star-fill.svg",
+    TrashBin => "gravity-ui/trash-bin.svg",
+    Xmark => "gravity-ui/xmark.svg",
 }
 
 impl IconName {

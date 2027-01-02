@@ -75,7 +75,7 @@ use figure::Figure;
 use form::Morph;
 use idle::Idle;
 use layout::Layout;
-use menu::{Action, Item, Menu, Target};
+use menu::{Action, Item, Key, Menu, Target};
 use mimic::{Mimic, Paint};
 use outfit::Outfit;
 use panel::{ANIMATED_ROWS, ROW_PITCH, Scrolled};
@@ -1340,39 +1340,35 @@ impl Companion {
                 let Some(clip) = clips.shown().iter().find(|clip| clip.id == id) else {
                     return Vec::new();
                 };
+                // Space and Delete are the text's while searching.
+                let searching = !clips.query().is_empty();
+                let details = if searching {
+                    Key::DETAILS_SEARCHING
+                } else {
+                    Key::DETAILS
+                };
+                let stacked = self.rig.pile.has(id);
+                let stack = if stacked {
+                    "Remove from order"
+                } else {
+                    "Add to paste order"
+                };
                 let mut items = vec![
-                    Item::new(IconName::ArrowDownToSquare, "Paste", Action::Paste(id)),
-                    Item::new(IconName::Copy, "Copy", Action::Copy(id)),
-                    Item::new(IconName::CircleInfo, "Details", Action::Details(id)),
-                    if self.rig.pile.has(id) {
-                        Item::new(
-                            IconName::ListOl,
-                            "Remove from paste order",
-                            Action::Stack(id, false),
-                        )
-                    } else {
-                        Item::new(
-                            IconName::ListOl,
-                            "Add to paste order",
-                            Action::Stack(id, true),
-                        )
-                    },
+                    Item::new(IconName::ArrowDownToSquare, "Paste", Action::Paste(id))
+                        .key(Key::PASTE),
+                    Item::new(IconName::Copy, "Copy", Action::Copy(id)).key(Key::COPY),
+                    Item::new(IconName::CircleInfo, "Details", Action::Details(id)).key(details),
+                    Item::new(IconName::ListOl, stack, Action::Stack(id, !stacked)).key(Key::STACK),
                 ];
                 let tab = clips.tab();
                 if tab != Tab::Collection(CollectionId::FAVORITES) {
-                    items.push(if clip.favorite {
-                        Item::new(
-                            IconName::StarFill,
-                            "Remove from Favorites",
-                            Action::Favorite(id, false),
-                        )
+                    let (icon, label) = if clip.favorite {
+                        (IconName::StarFill, "Remove from Favorites")
                     } else {
-                        Item::new(
-                            IconName::Star,
-                            "Add to Favorites",
-                            Action::Favorite(id, true),
-                        )
-                    });
+                        (IconName::Star, "Add to Favorites")
+                    };
+                    let action = Action::Favorite(id, !clip.favorite);
+                    items.push(Item::new(icon, label, action).key(Key::FAVORITE));
                 }
                 let from = match tab {
                     Tab::History => "History",
@@ -1382,11 +1378,12 @@ impl Companion {
                         .find(|collection| collection.id == shown)
                         .map_or("this collection", |collection| collection.name.as_str()),
                 };
-                items.push(Item::danger(
+                let remove = Item::danger(
                     IconName::TrashBin,
                     format!("Remove from {from}"),
                     Action::Remove(id),
-                ));
+                );
+                items.push(remove.key((!searching).then_some(Key::REMOVE)));
                 items
             }
             // The kind shown is checked: picked again, every kind shows again.
@@ -2523,20 +2520,29 @@ impl Companion {
             self.wrapped_key(event, cx);
             return;
         }
-        if self.menu.is_some() {
-            if event.keystroke.key == "escape" {
+        let modifiers = event.keystroke.modifiers;
+        // AltGr is Ctrl+Alt on Windows, and it types.
+        let command = (modifiers.control && !modifiers.alt) || modifiers.platform;
+        if let Some(menu) = &self.menu {
+            let name = event.keystroke.key.as_str();
+            let pressed = |item: &&Item| item.key.is_some_and(|key| key.is(name, command));
+            let action = menu.items.iter().find(pressed).map(|item| item.action);
+            if name == "escape" {
                 self.menu = None;
+                cx.stop_propagation();
+            } else if let Some(action) = action {
+                if !event.is_held {
+                    self.run(action, window, cx);
+                }
                 cx.stop_propagation();
             }
             return;
         }
-        let modifiers = event.keystroke.modifiers;
-        // AltGr is Ctrl+Alt on Windows, and it types.
-        let command = (modifiers.control && !modifiers.alt) || modifiers.platform;
         if self.details_open() {
             let shown = self.details.as_ref().map(|details| details.clip.id);
             match (event.keystroke.key.as_str(), shown) {
                 ("escape", _) => self.close_details(),
+                ("space", _) if !event.is_held => self.close_details(),
                 ("enter", Some(id)) => self.paste_clip(id, cx),
                 ("c", Some(id)) if command => self.copy_clip(id, cx),
                 _ => {}
@@ -2580,6 +2586,16 @@ impl Companion {
                 self.scroll_to_selected(cx);
             }
             "enter" => self.paste(self.selected, cx),
+            // Alone, it types in the text searched. Held down, it would open and close them.
+            "space" if !searching || command => {
+                if let Some(&id) = self.rows_shown.get(self.selected)
+                    && !event.is_held
+                {
+                    self.selection_shown = true;
+                    self.scroll_to_selected(cx);
+                    self.open_details(id, cx);
+                }
+            }
             "escape" if searching => self.search.update(cx, |search, cx| search.set_text("", cx)),
             // The pills go the other way they came in, the kind's nearest the text.
             "escape" | "backspace" if of_one_kind => self.filter_by_kind(None, cx),

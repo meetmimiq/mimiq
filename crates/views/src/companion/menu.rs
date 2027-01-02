@@ -13,6 +13,9 @@ use ui::{ActiveTheme, IconName, icon};
 use super::Companion;
 
 const WIDTH: f32 = 176.;
+/// A clip's, which has keys next to its items.
+const CLIP_WIDTH: f32 = 222.;
+const KEY_TEXT_SIZE: f32 = 11.;
 const PADDING: f32 = 4.;
 const ITEM_HEIGHT: f32 = 28.;
 const ITEM_RADIUS: f32 = 6.;
@@ -68,11 +71,50 @@ pub enum Action {
     Kind(Option<Kind>),
 }
 
+/// What does the same as an item from the keyboard, in the menu as in the list.
+#[derive(Clone, Copy, Debug)]
+pub struct Key {
+    name: &'static str,
+    with_ctrl: bool,
+    label: &'static str,
+    /// After the label.
+    icon: Option<IconName>,
+}
+
+impl Key {
+    pub const PASTE: Self = Self::new("enter", false, "Enter");
+    pub const COPY: Self = Self::new("c", true, "Ctrl+C");
+    pub const DETAILS: Self = Self::new("space", false, "Space");
+    /// While searching, when a space is typed in the text.
+    pub const DETAILS_SEARCHING: Self = Self::new("space", true, "Ctrl+Space");
+    /// On the clip itself: no key is called that.
+    pub const STACK: Self = Self {
+        icon: Some(IconName::MouseLeft),
+        ..Self::new("click", true, "Ctrl+")
+    };
+    pub const FAVORITE: Self = Self::new("d", true, "Ctrl+D");
+    pub const REMOVE: Self = Self::new("delete", false, "Del");
+
+    const fn new(name: &'static str, with_ctrl: bool, label: &'static str) -> Self {
+        Self {
+            name,
+            with_ctrl,
+            label,
+            icon: None,
+        }
+    }
+
+    pub fn is(self, name: &str, ctrl: bool) -> bool {
+        self.name == name && (ctrl || !self.with_ctrl)
+    }
+}
+
 pub struct Item {
     pub icon: IconName,
     pub label: SharedString,
     pub action: Action,
     pub danger: bool,
+    pub key: Option<Key>,
 }
 
 impl Item {
@@ -82,6 +124,14 @@ impl Item {
             label: label.into(),
             action,
             danger: false,
+            key: None,
+        }
+    }
+
+    pub fn key(self, key: impl Into<Option<Key>>) -> Self {
+        Self {
+            key: key.into(),
+            ..self
         }
     }
 
@@ -98,11 +148,12 @@ impl Item {
 pub fn render(menu: &Menu, size: [f32; 2], cx: &Context<Companion>) -> impl IntoElement {
     let colors = cx.theme().colors;
     let height = menu.items.len() as f32 * ITEM_HEIGHT + 2. * PADDING;
-    let left = match menu.target {
-        Target::Kinds => menu.at[0] - WIDTH,
-        Target::Clip(_) | Target::Collection(_) => menu.at[0],
+    let (width, left) = match menu.target {
+        Target::Kinds => (WIDTH, menu.at[0] - WIDTH),
+        Target::Clip(_) => (CLIP_WIDTH, menu.at[0]),
+        Target::Collection(_) => (WIDTH, menu.at[0]),
     };
-    let left = left.min(size[0] - WIDTH - MARGIN).max(MARGIN);
+    let left = left.min(size[0] - width - MARGIN).max(MARGIN);
     let top = menu.at[1].min(size[1] - height - MARGIN).max(MARGIN);
     let closing = menu.closed_at.is_some();
     let (opacity, scale, offset) = match menu.closed_at {
@@ -120,7 +171,7 @@ pub fn render(menu: &Menu, size: [f32; 2], cx: &Context<Companion>) -> impl Into
         }
     };
     // It grows from its edge on the side it was opened from, under the cursor or the tab.
-    let origin_x = (menu.at[0] - left).clamp(0., WIDTH) / WIDTH;
+    let origin_x = (menu.at[0] - left).clamp(0., width) / width;
     let origin_y = if menu.at[1] > top { 1. } else { 0. };
     let toward = if origin_y == 0. { -1. } else { 1. };
     let items = menu.items.iter().enumerate().map(|(i, item)| {
@@ -151,7 +202,27 @@ pub fn render(menu: &Menu, size: [f32; 2], cx: &Context<Companion>) -> impl Into
                     .on_click(cx.listener(move |this, _, window, cx| this.run(action, window, cx)))
             })
             .child(icon(item.icon, color).flex_none().size(px(ICON)))
-            .child(div().truncate().child(item.label.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(item.label.clone()),
+            )
+            .children(item.key.map(|key| {
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .font_family(cx.theme().code_font_family)
+                    .text_size(px(KEY_TEXT_SIZE))
+                    .text_color(colors.text_faint)
+                    .child(key.label)
+                    .children(
+                        key.icon
+                            .map(|name| icon(name, colors.text_faint).size(px(ICON))),
+                    )
+            }))
     });
     div()
         .id(("menu", closing as usize))
@@ -160,7 +231,7 @@ pub fn render(menu: &Menu, size: [f32; 2], cx: &Context<Companion>) -> impl Into
         .top(px(top + toward * offset))
         // Off the pixel grid, it glides to rest instead of sitting on its last pixel.
         .pixel_snap(false)
-        .w(px(WIDTH))
+        .w(px(width))
         .p(px(PADDING))
         .opacity(opacity.clamp(0., 1.))
         .layer_scale(scale)
@@ -215,6 +286,14 @@ fn ease_out(x: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_keys_shown_with_ctrl_need_it() {
+        assert!(Key::COPY.is("c", true) && !Key::COPY.is("c", false));
+        assert!(Key::DETAILS.is("space", false) && Key::DETAILS.is("space", true));
+        assert!(!Key::DETAILS_SEARCHING.is("space", false));
+        assert!(!Key::REMOVE.is("enter", false));
+    }
 
     #[test]
     fn ease_out_runs_from_0_to_1_and_leaves_fast() {

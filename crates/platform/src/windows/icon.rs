@@ -25,15 +25,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR};
 
-/// The icon's number in the executable, given by `mimiq.rc`.
+/// As in `mimiq.rc`.
 const EMBEDDED_ID: usize = 1;
 
-// Icons by size, made once: a window icon must live as long as the window.
+// Never destroyed: a window icon must live as long as the window.
 thread_local! {
     static ICONS: RefCell<HashMap<u32, HICON>> = RefCell::new(HashMap::new());
 }
 
-/// Gives the window the app's icon, for the taskbar and Alt+Tab, at each size Windows shows it.
 pub fn set_window_icon(window: &Window) {
     let Ok(handle) = HasWindowHandle::window_handle(window) else {
         return;
@@ -66,7 +65,7 @@ pub fn set_window_icon(window: &Window) {
     }
 }
 
-/// The app's own icon, embedded in the executable, `size` pixels square. The caller destroys it.
+/// The caller destroys it.
 pub(super) fn embedded(size: u32) -> Option<HICON> {
     let side = size as i32;
     let icon = unsafe {
@@ -84,21 +83,16 @@ pub(super) fn embedded(size: u32) -> Option<HICON> {
     Some(HICON(icon.0))
 }
 
-/// An app's icon, `size` pixels square, as RGBA rows: a packaged app's from its package, by
-/// its app ID, else its executable's.
 pub fn app_icon(executable: &Path, app_id: Option<&str>, size: u32) -> Option<Vec<u8>> {
     app_id
         .and_then(|app_id| packaged_icon(app_id, size))
         .or_else(|| executable_icon(executable, size))
 }
 
-/// A packaged app's icon, as the Start menu shows it.
 fn packaged_icon(app_id: &str, size: u32) -> Option<Vec<u8>> {
     shell_icon(&format!("shell:AppsFolder\\{app_id}"), size)
 }
 
-/// A file's or a folder's icon, as File Explorer shows it, `size` pixels square, as RGBA rows.
-/// Callable from any thread.
 pub fn file_icon(path: &Path, size: u32) -> Option<Vec<u8>> {
     // The shell needs COM on the calling thread.
     let started = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
@@ -129,7 +123,7 @@ fn shell_icon(parsing_name: &str, size: u32) -> Option<Vec<u8>> {
         let _ = DeleteObject(HGDIOBJ(bitmap.0));
     }
     let mut pixels = pixels?;
-    // Its colors come premultiplied by their alpha.
+    // The colors come premultiplied by their alpha.
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
         let alpha = u32::from(pixel[3]);
@@ -166,7 +160,7 @@ fn to_rgba(icon: HICON, size: u32) -> Option<Vec<u8>> {
         let _ = DeleteObject(HGDIOBJ(info.hbmMask.0));
     }
     let mut pixels = color?;
-    // An icon without alpha is cut out by its mask instead: white where it is see-through.
+    // An icon without alpha is cut out by its mask: white where it is see-through.
     if pixels.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 0) {
         for (pixel, mask) in pixels
             .as_chunks_mut::<4>()
@@ -183,7 +177,6 @@ fn to_rgba(icon: HICON, size: u32) -> Option<Vec<u8>> {
     Some(pixels)
 }
 
-/// A bitmap's pixels as 32-bit BGRA rows, from the top.
 fn bits(bitmap: HBITMAP, size: u32) -> Option<Vec<u8>> {
     if bitmap.is_invalid() {
         return None;

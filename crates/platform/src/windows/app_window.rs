@@ -20,8 +20,6 @@ use windows::core::{HSTRING, PWSTR};
 
 use crate::SourceApp;
 
-/// The taskbar and its tray overflow: they take the foreground when clicked, but a paste never
-/// goes there.
 const SHELL_CLASSES: [&str; 4] = [
     "Shell_TrayWnd",
     "Shell_SecondaryTrayWnd",
@@ -29,14 +27,11 @@ const SHELL_CLASSES: [&str; 4] = [
     "TopLevelWindowForOverflowXamlIsland",
 ];
 
-/// The desktop, which takes the foreground when its wallpaper is clicked: the second one holds it
-/// instead for some wallpapers.
+/// Some wallpapers hold the foreground with the second one.
 const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
 
-/// App names by executable path: reading them takes a few file reads.
 static APP_NAMES: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
 
-/// A top-level window of another app, such as the one a paste goes back to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct AppWindow(pub(super) HWND);
 
@@ -46,8 +41,6 @@ impl AppWindow {
         (!hwnd.is_invalid()).then_some(Self(hwnd))
     }
 
-    /// Whether this is a window of another app, where a paste can go: not one of this
-    /// process, nor the taskbar.
     pub(super) fn is_other_app(self) -> bool {
         let mut pid = 0;
         unsafe { GetWindowThreadProcessId(self.0, Some(&mut pid)) };
@@ -57,8 +50,6 @@ impl AppWindow {
         !SHELL_CLASSES.contains(&self.class().as_str())
     }
 
-    /// Whether this is the desktop: files can be pasted there, but it is always as large as the
-    /// display.
     pub(super) fn is_desktop(self) -> bool {
         DESKTOP_CLASSES.contains(&self.class().as_str())
     }
@@ -96,7 +87,6 @@ impl AppWindow {
     }
 }
 
-/// The window's process: its executable's path, and its app ID if it is packaged.
 fn process(hwnd: HWND) -> Option<(String, Option<String>)> {
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
@@ -125,11 +115,10 @@ fn app_id(process: HANDLE) -> Option<String> {
     let mut len = buf.len() as u32;
     let found =
         unsafe { GetApplicationUserModelId(process, &mut len, Some(PWSTR(buf.as_mut_ptr()))) };
-    // Its length counts the closing nul.
+    // The length counts the closing nul.
     (found == ERROR_SUCCESS && len > 1).then(|| String::from_utf16_lossy(&buf[..len as usize - 1]))
 }
 
-/// The executable's "File description" from its version resource.
 fn description(path: &str) -> Option<String> {
     let path = HSTRING::from(path);
     let size = unsafe { GetFileVersionInfoSizeW(&path, None) };
@@ -145,7 +134,6 @@ fn description(path: &str) -> Option<String> {
         (found.as_bool() && !value.is_null() && len > 0)
             .then(|| unsafe { std::slice::from_raw_parts(value.cast::<u16>(), len as usize) })
     };
-    // The first language and code page the resource holds.
     let translation = query(&HSTRING::from("\\VarFileInfo\\Translation"))?;
     let [language, code_page] = [*translation.first()?, *translation.get(1)?];
     let text = query(&HSTRING::from(format!(

@@ -1,5 +1,3 @@
-//! The shortcut that opens the panel from any app, and what each key does to it.
-
 use std::fmt;
 
 const V: u16 = 0x56;
@@ -7,18 +5,15 @@ const ESCAPE: u16 = 0x1B;
 const TAB: u16 = 0x09;
 const SPACE: u16 = 0x20;
 const F4: u16 = 0x73;
-/// Shift, Ctrl and Alt, either side or left and right, Caps Lock and the two Win.
 const MODIFIERS: [std::ops::RangeInclusive<u16>; 4] =
     [0x10..=0x12, 0x14..=0x14, 0x5B..=0x5C, 0xA0..=0xA5];
 
-/// A key pressed with modifiers held.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Shortcut {
     pub win: bool,
     pub control: bool,
     pub alt: bool,
     pub shift: bool,
-    /// Its Windows virtual key.
     pub key: u16,
 }
 
@@ -31,8 +26,6 @@ impl Shortcut {
         key: V,
     };
 
-    /// Whether it can be taken from every app: not a key that types, one of an app's own Ctrl
-    /// shortcuts, nor those Windows switches and closes windows with.
     fn is_free(self) -> bool {
         let windows_own =
             self.alt && !self.win && !self.control && [TAB, ESCAPE, SPACE, F4].contains(&self.key);
@@ -43,7 +36,6 @@ impl Shortcut {
         MODIFIERS.iter().any(|keys| keys.contains(&self.key))
     }
 
-    /// As the settings keep it: `win+86`.
     pub fn saved(self) -> String {
         self.modifiers()
             .map(|name| format!("{}+", name.to_lowercase()))
@@ -81,7 +73,6 @@ impl Shortcut {
     }
 }
 
-/// `Win + V`.
 impl fmt::Display for Shortcut {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         for name in self.modifiers() {
@@ -94,25 +85,19 @@ impl fmt::Display for Shortcut {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ShortcutEvent {
     Pressed,
-    /// The shortcut to use from now on, or `None` when Esc was pressed instead.
     Recorded(Option<Shortcut>),
 }
 
-/// What becomes of a key.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Answer {
-    /// It goes on to its window.
     Pass,
-    /// It stops there, as does all that follows until it is released.
     Take(Option<ShortcutEvent>),
-    /// The rest of a key taken: its repeats, and its release.
     Drop,
 }
 
 #[derive(Default)]
 pub(crate) struct Keys {
     pub shortcut: Option<Shortcut>,
-    /// The next shortcut pressed in the app's own window becomes the one to use.
     pub recording: bool,
     taken: Option<u16>,
 }
@@ -126,7 +111,6 @@ impl Keys {
         }
     }
 
-    /// `pressed`: the key, with the modifiers held.
     pub fn press(&mut self, pressed: Shortcut, in_own_window: impl FnOnce() -> bool) -> Answer {
         if pressed.is_modifier() {
             return Answer::Pass;
@@ -192,7 +176,6 @@ mod tests {
         let mut keys = keys(false);
         let pressed = Answer::Take(Some(ShortcutEvent::Pressed));
         assert_eq!(keys.press(Shortcut::WIN_V, || false), pressed);
-        // It repeats, then Win is released first.
         assert_eq!(keys.press(Shortcut::WIN_V, || false), Answer::Drop);
         assert_eq!(keys.press(PLAIN_V, || false), Answer::Drop);
         assert_eq!(keys.release(V), Answer::Drop);

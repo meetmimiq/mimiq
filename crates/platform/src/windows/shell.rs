@@ -12,8 +12,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, SW_SHOWNORMAL};
 use windows::core::{HSTRING, w};
 
-/// Whether a file is there with its content: one that OneDrive keeps in the cloud is downloaded
-/// as soon as it is read.
+/// Reading a file OneDrive keeps in the cloud downloads it.
 pub fn is_on_disk(path: &Path) -> bool {
     let elsewhere = FILE_ATTRIBUTE_OFFLINE
         | FILE_ATTRIBUTE_RECALL_ON_OPEN
@@ -21,9 +20,8 @@ pub fn is_on_disk(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|file| file.file_attributes() & elsewhere.0 == 0)
 }
 
-/// Opens a web address in the browser, or a file with its app: whether it opened.
 pub fn open(target: &OsStr) -> bool {
-    // The overlay never takes the foreground: what opens may take it from whoever has it.
+    // The overlay never has the foreground to give: what opens may take it from any app.
     let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     let opened = unsafe {
         ShellExecuteW(
@@ -39,11 +37,8 @@ pub fn open(target: &OsStr) -> bool {
     opened.0 as usize > 32
 }
 
-/// Files from more folders than this only show in the first ones, a window each.
 const SHOWN_FOLDERS: usize = 3;
 
-/// Shows files in an Explorer window on their folder, selected, one window per folder. Those no
-/// longer there are left out. Whether any showed.
 pub fn reveal(paths: &[&Path]) -> bool {
     let folders: Vec<(Pidl, Vec<Pidl>)> = by_folder(paths)
         .into_iter()
@@ -66,7 +61,6 @@ pub fn reveal(paths: &[&Path]) -> bool {
     shown
 }
 
-/// Files with those of the same folder, the folders in the order they first come.
 fn by_folder<'a>(paths: &[&'a Path]) -> Vec<(&'a Path, Vec<&'a Path>)> {
     let mut folders: Vec<(&Path, Vec<&Path>)> = Vec::new();
     for path in paths {
@@ -81,11 +75,9 @@ fn by_folder<'a>(paths: &[&'a Path]) -> Vec<(&'a Path, Vec<&'a Path>)> {
     folders
 }
 
-/// A path's item in the shell's namespace, freed when dropped.
 struct Pidl(*const ITEMIDLIST);
 
 impl Pidl {
-    /// `None` when nothing is there.
     fn of(path: &Path) -> Option<Self> {
         let id = unsafe { ILCreateFromPathW(&HSTRING::from(path)) }.cast_const();
         (!id.is_null()).then_some(Self(id))

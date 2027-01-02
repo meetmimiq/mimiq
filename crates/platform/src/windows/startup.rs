@@ -9,18 +9,14 @@ use windows::core::{HSTRING, PCWSTR, w};
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 const NAME: PCWSTR = w!("Mimiq");
 
-/// Whether Windows starts this executable when the user signs in.
 pub fn launches_at_startup() -> bool {
     std::env::current_exe().is_ok_and(|app| starts_at_sign_in(&app))
 }
 
-/// Starts this executable, or stops starting it, when the user signs in. Returns whether it
-/// worked.
 pub fn set_launch_at_startup(launch: bool) -> bool {
     std::env::current_exe().is_ok_and(|app| set_starts_at_sign_in(&app, launch))
 }
 
-/// Whether Windows starts `app` when the user signs in.
 pub fn starts_at_sign_in(app: &Path) -> bool {
     read_string(RUN, NAME).is_some_and(|started| started == command(app))
 }

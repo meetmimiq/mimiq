@@ -7,7 +7,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_QUIT,
 };
 
-/// Hears every key before the window it is for, until dropped.
 pub struct KeyboardHook {
     thread: u32,
 }
@@ -15,8 +14,7 @@ pub struct KeyboardHook {
 impl KeyboardHook {
     pub fn new(name: &str, on_key: HOOKPROC) -> Option<Self> {
         let (ready, started) = std::sync::mpsc::channel();
-        // A low-level hook runs on the thread that set it, between every key and its window:
-        // on a thread of its own, typing never waits for a frame to be drawn.
+        // On a thread of its own: every key typed waits for the hook.
         std::thread::Builder::new()
             .name(name.into())
             .spawn(move || {

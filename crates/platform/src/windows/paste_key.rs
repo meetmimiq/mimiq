@@ -13,12 +13,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use super::keyboard::{KeyboardHook, down, own_window_in_front};
 
 static ARMED: AtomicBool = AtomicBool::new(false);
-/// A V held back: its repeats and its release are held back too.
 static HELD: AtomicBool = AtomicBool::new(false);
 static EVENTS: OnceLock<UnboundedSender<()>> = OnceLock::new();
 
-/// Ctrl+V pressed in another app, held back while armed: the app puts what it wants on the
-/// clipboard, then pastes it with [`super::send_paste`]. One for the app's lifetime.
 pub struct PasteKey {
     _hook: KeyboardHook,
 }
@@ -31,7 +28,6 @@ impl PasteKey {
         Some((Self { _hook: hook }, receiver))
     }
 
-    /// Whether Ctrl+V is held back.
     pub fn arm(&self, armed: bool) {
         ARMED.store(armed, Ordering::Relaxed);
     }
@@ -68,7 +64,6 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-/// Ctrl held, alone: Ctrl+Shift+V and the others are left to the app.
 fn only_control() -> bool {
     down(VK_CONTROL) && ![VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(down)
 }

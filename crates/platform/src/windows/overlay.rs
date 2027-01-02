@@ -25,15 +25,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::AppWindow;
 
-/// Draws the overlay's next frame, if it waits for one.
 const DRAW: u32 = WM_APP + 1;
 
-// One overlay per process: the window procedure it installs reads these.
 static OVERLAY: AtomicIsize = AtomicIsize::new(0);
 static GPUI_PROC: AtomicIsize = AtomicIsize::new(0);
 static NO_ACTIVATE: AtomicBool = AtomicBool::new(true);
 
-// GPUI answers WM_MOUSEACTIVATE with MA_ACTIVATE, so any press would take the focus.
+// GPUI answers WM_MOUSEACTIVATE with MA_ACTIVATE: any press would take the focus.
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     msg: u32,
@@ -51,8 +49,6 @@ unsafe extern "system" fn window_proc(
     unsafe { CallWindowProcW(gpui, hwnd, msg, wparam, lparam) }
 }
 
-/// The always-on-top window of the companion: never activated while compact, and transparent
-/// to clicks outside the companion's shape.
 pub struct Overlay {
     hwnd: HWND,
 }
@@ -67,9 +63,7 @@ impl Overlay {
         Self { hwnd }
     }
 
-    /// Gives the overlay its turn after the frame another of the app's windows is drawing. Windows
-    /// only paints a window that lets clicks through when no other has anything left to paint: next
-    /// to one that takes longer to draw than the screen to refresh, that is never.
+    /// Windows paints a click-through window last: next to one slow to draw, never.
     pub fn draw_next() {
         let hwnd = HWND(OVERLAY.load(Ordering::Relaxed) as *mut c_void);
         if !hwnd.is_invalid() {
@@ -77,7 +71,6 @@ impl Overlay {
         }
     }
 
-    /// The cursor relative to the window's client area, where GPUI draws, in logical pixels.
     pub fn cursor(&self, scale: f32) -> Option<Point<Pixels>> {
         let mut cursor = POINT::default();
         unsafe {
@@ -90,8 +83,6 @@ impl Overlay {
         ))
     }
 
-    /// The work area (the display minus the taskbar) of the display nearest `at`, both relative
-    /// to the window's client area, in logical pixels.
     pub fn work_area(&self, at: Point<Pixels>, scale: f32) -> Option<Bounds<Pixels>> {
         let origin = self.client_origin()?;
         let mut info = MONITORINFO {
@@ -113,19 +104,13 @@ impl Overlay {
         ))
     }
 
-    /// The display nearest `at`, relative to the window's client area, in logical pixels.
     pub fn display(&self, at: Point<Pixels>, scale: f32) -> Option<DisplayId> {
         let monitor = monitor(self.client_origin()?, at, scale);
         // GPUI's displays go by their monitor's handle.
         (!monitor.is_invalid()).then(|| DisplayId::new(monitor.0 as u64))
     }
 
-    /// Moves the window by `delta`, rounded to whole device pixels, and returns how far it
-    /// actually moved, in logical pixels.
-    ///
-    /// Called while GPUI draws, the window's move notification fails to borrow the app and
-    /// is dropped: GPUI only uses it to refresh the cursor and bounds it caches, which this
-    /// window doesn't read.
+    /// While GPUI draws, the move notification is dropped: it only refreshes bounds unused here.
     pub fn move_by(&self, delta: Point<Pixels>, scale: f32) -> Point<Pixels> {
         let none = point(px(0.), px(0.));
         let dx = (f32::from(delta.x) * scale).round() as i32;
@@ -159,8 +144,7 @@ impl Overlay {
         Some(origin)
     }
 
-    /// Lets clicks through to the windows below. The caller polls the cursor against the
-    /// companion's shape, since a click-through window gets no mouse events.
+    /// A click-through window gets no mouse events: poll the cursor.
     pub fn set_click_through(&self, through: bool) {
         set_ex_style(self.hwnd, WS_EX_TRANSPARENT.0, through);
     }
@@ -170,18 +154,14 @@ impl Overlay {
         set_ex_style(self.hwnd, WS_EX_NOACTIVATE.0, !activatable);
     }
 
-    /// Brings the overlay to the foreground, so it gets the keyboard.
     pub fn activate(&self) -> bool {
         unsafe { SetForegroundWindow(self.hwnd).as_bool() }
     }
 
-    /// The foreground window, if it belongs to another app.
     pub fn foreground_app(&self) -> Option<AppWindow> {
         AppWindow::foreground().filter(|app| app.0 != self.hwnd && app.is_other_app())
     }
 
-    /// Whether another app fills the display the overlay is on, as a game or a video in full
-    /// screen does: Windows says so, and its window covers the whole display.
     pub fn full_screen_app_in_front(&self) -> bool {
         let Some(app) = self.foreground_app().filter(|app| !app.is_desktop()) else {
             return false;
@@ -218,14 +198,12 @@ impl Overlay {
             && window.bottom >= display.bottom
     }
 
-    /// Shows the window, without taking the focus, or hides it.
     pub fn set_visible(&self, visible: bool) {
         let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
         let _ = unsafe { ShowWindow(self.hwnd, command) };
     }
 }
 
-/// The monitor nearest `at`, in logical pixels from `origin`, itself on the screen.
 fn monitor(origin: POINT, at: Point<Pixels>, scale: f32) -> HMONITOR {
     let at = POINT {
         x: origin.x + (f32::from(at.x) * scale).round() as i32,
@@ -234,8 +212,6 @@ fn monitor(origin: POINT, at: Point<Pixels>, scale: f32) -> HMONITOR {
     unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST) }
 }
 
-/// Makes a transparent window of the app one that is never activated, with nothing around what
-/// is drawn in it, and that `WS_EX_TRANSPARENT` lets clicks through.
 pub(super) fn float(window: &Window) -> HWND {
     let handle = HasWindowHandle::window_handle(window).expect("window handle");
     let RawWindowHandle::Win32(raw) = handle.as_raw() else {

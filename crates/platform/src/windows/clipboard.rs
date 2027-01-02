@@ -24,22 +24,19 @@ const CF_HDROP: u32 = 15;
 const DROPEFFECT_COPY: u32 = 1;
 const HTML: PCWSTR = w!("HTML Format");
 const RTF: PCWSTR = w!("Rich Text Format");
-/// A larger HTML or RTF is left out, as Windows' own history does.
 const LARGEST_FORMATTING: usize = 4 << 20;
-/// HTML this large is a long table's, or a long document's: its app could freeze for seconds to
-/// write it in RTF too.
+/// Asked for a larger one in RTF too, its app could freeze for seconds.
 const LARGE_HTML: usize = 512 << 10;
-/// Other apps look at a copy as it is made, and keep the clipboard to themselves meanwhile.
+/// Other apps hold the clipboard as a copy is made.
 const OPEN_TRIES: u32 = 10;
 const OPEN_AGAIN_AFTER: Duration = Duration::from_millis(30);
 
-/// Adds a bitmap of `rgba` (rows from the top) to what the clipboard holds: some apps, such as
-/// Paint, read no PNG.
+/// Some apps, such as Paint, read no PNG.
 pub fn add_bitmap_to_clipboard(width: u32, height: u32, rgba: &[u8]) {
     let header = BITMAPINFOHEADER {
         biSize: size_of::<BITMAPINFOHEADER>() as u32,
         biWidth: width as i32,
-        // Positive: rows from the bottom, which every app reads.
+        // Positive, rows from the bottom: every app reads it.
         biHeight: height as i32,
         biPlanes: 1,
         biBitCount: 32,
@@ -91,7 +88,6 @@ pub fn add_bitmap_to_clipboard(width: u32, height: u32, rgba: &[u8]) {
     }
 }
 
-/// Puts files on the clipboard as Explorer copies them: pasted there, they are copied.
 pub fn write_files_to_clipboard<'a>(paths: impl IntoIterator<Item = &'a Path>) {
     let data = drop_files(paths);
     unsafe {
@@ -106,7 +102,6 @@ pub fn write_files_to_clipboard<'a>(paths: impl IntoIterator<Item = &'a Path>) {
     }
 }
 
-/// Puts a text on the clipboard with how it looks: each app takes what it can show of it.
 pub fn write_text_to_clipboard(text: &str, formatting: &Formatting) {
     unsafe {
         if OpenClipboard(None).is_err() {
@@ -121,8 +116,7 @@ pub fn write_text_to_clipboard(text: &str, formatting: &Formatting) {
     }
 }
 
-/// A text as Windows hands it over, in each of its formats, the ones that say the most first:
-/// some apps take the first they know.
+/// The most telling first: some apps take the first they know.
 pub(super) fn text_formats(text: &str, formatting: &Formatting) -> Vec<(u32, Vec<u8>)> {
     let named = |name| unsafe { RegisterClipboardFormatW(name) };
     let ended = |bytes: &Vec<u8>| [bytes.as_slice(), &[0]].concat();
@@ -146,7 +140,6 @@ pub(super) fn text_formats(text: &str, formatting: &Formatting) -> Vec<(u32, Vec
         .collect()
 }
 
-/// Paths as Windows hands files over, in `CF_HDROP`.
 pub(super) fn drop_files<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Vec<u8> {
     let header = DROPFILES {
         pFiles: size_of::<DROPFILES>() as u32,
@@ -167,12 +160,10 @@ pub(super) fn drop_files<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Vec<u
     data
 }
 
-/// The format saying whether files handed over are to be copied or moved.
 pub(super) fn preferred_drop_effect() -> u32 {
     unsafe { RegisterClipboardFormatW(w!("Preferred DropEffect")) }
 }
 
-/// A copy of `bytes` in memory Windows can hand over to another app.
 pub(super) fn global(bytes: &[u8]) -> Option<HGLOBAL> {
     unsafe {
         let global = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).ok()?;
@@ -187,7 +178,6 @@ pub(super) fn global(bytes: &[u8]) -> Option<HGLOBAL> {
     }
 }
 
-/// Adds `bytes` in `format` to the clipboard, open.
 unsafe fn set_clipboard_data(format: u32, bytes: &[u8]) {
     let Some(global) = global(bytes) else {
         return;
@@ -200,13 +190,11 @@ unsafe fn set_clipboard_data(format: u32, bytes: &[u8]) {
     }
 }
 
-/// Counts the clipboard's changes, across every app.
 pub fn clipboard_sequence() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
 }
 
-/// Whether the app that wrote the clipboard asked history tools to skip it: password managers
-/// do, for instance.
+/// Password managers ask history tools to skip what they write.
 pub fn clipboard_is_private() -> bool {
     [
         w!("ExcludeClipboardContentFromMonitorProcessing"),
@@ -219,9 +207,7 @@ pub fn clipboard_is_private() -> bool {
     })
 }
 
-/// The web page what the clipboard holds was copied from, as the browser wrote it: Chrome, Edge
-/// and Firefox say so in the HTML they add. Never for a copy a private window kept out of the
-/// clipboard's history.
+/// Never for a copy made in a private window.
 pub fn clipboard_page() -> Option<String> {
     let html = unsafe { RegisterClipboardFormatW(HTML) };
     if html == 0 || unsafe { IsClipboardFormatAvailable(html) }.is_err() {
@@ -233,11 +219,7 @@ pub fn clipboard_page() -> Option<String> {
     source_url(&header.flatten()?)
 }
 
-/// How the text on the clipboard looks, and the clipboard's sequence once it is read: an app that
-/// only writes a format when it is asked for changes it. `None` if the clipboard no longer holds
-/// `text`, or if it can't be read. No formatting for a copy kept out of the clipboard's history.
-///
-/// Call it away from the UI thread: it waits for the app the text was copied from.
+/// Waits for the app copied from: never on the UI thread. Reading may change the sequence.
 pub fn clipboard_formatting(text: &str) -> Option<(Formatting, u32)> {
     let opened = (0..OPEN_TRIES).any(|i| {
         if i > 0 {
@@ -263,7 +245,6 @@ pub fn clipboard_formatting(text: &str) -> Option<(Formatting, u32)> {
     read
 }
 
-/// How the text on the open clipboard looks.
 unsafe fn read_formatting() -> Formatting {
     let bytes = |name| unsafe {
         let format = RegisterClipboardFormatW(name);
@@ -279,7 +260,7 @@ unsafe fn read_formatting() -> Formatting {
     }
 }
 
-/// A text without what follows it in the memory it was handed over in, which may be larger.
+/// The memory handed over may be larger than the text.
 fn until_nul(mut bytes: Vec<u8>) -> Vec<u8> {
     if let Some(end) = bytes.iter().position(|byte| *byte == 0) {
         bytes.truncate(end);
@@ -287,14 +268,13 @@ fn until_nul(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-/// An RTF without what follows it. It ends as its last group closes: pictures in it may hold zeros.
+/// Ends as its last group closes: pictures in it may hold zeros.
 fn until_closed(mut rtf: Vec<u8>) -> Vec<u8> {
     let end = rtf.iter().rposition(|byte| *byte == b'}');
     rtf.truncate(end.map_or(0, |end| end + 1));
     rtf
 }
 
-/// The text of `CF_UNICODETEXT`, its lines ended as a clip's are.
 fn read_text(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes
         .as_chunks::<2>()
@@ -306,8 +286,7 @@ fn read_text(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&units).replace("\r\n", "\n")
 }
 
-/// Whether the app that wrote the open clipboard keeps it out of the clipboard's history, as a
-/// browser's private window does.
+/// As a browser's private window does.
 unsafe fn kept_out_of_history() -> bool {
     unsafe {
         let history = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
@@ -317,7 +296,6 @@ unsafe fn kept_out_of_history() -> bool {
     }
 }
 
-/// What the open clipboard holds in `format`.
 unsafe fn clipboard_bytes(format: u32) -> Option<Vec<u8>> {
     unsafe {
         let global = HGLOBAL(GetClipboardData(format).ok()?.0);
@@ -332,7 +310,6 @@ unsafe fn clipboard_bytes(format: u32) -> Option<Vec<u8>> {
     }
 }
 
-/// The web page named in the header of the clipboard's HTML, before its markup.
 fn source_url(html: &[u8]) -> Option<String> {
     let header = html.split(|byte| *byte == b'<').next()?;
     let url = String::from_utf8_lossy(header)
@@ -343,8 +320,6 @@ fn source_url(html: &[u8]) -> Option<String> {
     (url.starts_with("https://") || url.starts_with("http://")).then_some(url)
 }
 
-/// The name of the app that wrote the clipboard, or of the app in front when the writer left
-/// no window behind.
 pub fn clipboard_source() -> Option<crate::SourceApp> {
     unsafe { GetClipboardOwner() }
         .ok()

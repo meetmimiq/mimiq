@@ -175,7 +175,6 @@ impl Tray {
     pub fn set_items(&self, _items: Vec<crate::TrayItem>) {}
 }
 
-/// Every one hears nothing, and runs.
 pub fn run_alone() -> Option<futures::channel::mpsc::UnboundedReceiver<crate::Call>> {
     Some(futures::channel::mpsc::unbounded().1)
 }

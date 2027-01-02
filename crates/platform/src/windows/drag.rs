@@ -30,8 +30,6 @@ use super::clipboard::{drop_files, global, preferred_drop_effect, text_formats};
 use super::overlay::{float, set_ex_style};
 use crate::DragOut;
 
-/// A window of the app that follows the cursor over the other apps during [`drag_out`]. It never
-/// takes the focus, nor the drop: Windows looks through it.
 #[derive(Clone, Copy)]
 pub struct DragPreview {
     hwnd: HWND,
@@ -39,12 +37,10 @@ pub struct DragPreview {
 }
 
 impl DragPreview {
-    /// `window` is transparent and not shown yet. What it draws is `size`, its top left corner
-    /// under the cursor.
     pub fn attach(window: &Window, size: Size<Pixels>) -> Self {
         let hwnd = float(window);
         set_ex_style(hwnd, WS_EX_TRANSPARENT.0, true);
-        // Windows would have it grow into place, behind the cursor.
+        // Else Windows grows it into place, behind the cursor.
         let still = BOOL::from(true);
         let _ = unsafe {
             DwmSetWindowAttribute(
@@ -79,15 +75,13 @@ impl DragPreview {
         self.draw();
     }
 
-    /// Call it once the window has nothing left to draw: it keeps its last frame for the next
-    /// drag. As [`drag_out`], call it while handling no message.
+    /// Call it once the window is blank, while handling no message.
     pub fn hide(self) {
         self.draw();
         self.place([0, 0], [0, 0], SWP_NOMOVE | SWP_NOSIZE | SWP_HIDEWINDOW);
     }
 
-    /// At once: Windows only paints a window it looks through once no other has anything left to
-    /// paint.
+    /// Windows paints a click-through window only once the others have nothing left to paint.
     fn draw(self) {
         unsafe { SendMessageW(self.hwnd, WM_PAINT, None, None) };
     }
@@ -115,7 +109,6 @@ impl DragPreview {
     }
 }
 
-/// Where a drag comes from: asked at each move of the mouse whether it goes on.
 #[implement(IDropSource)]
 struct Source {
     preview: Option<DragPreview>,
@@ -134,7 +127,6 @@ impl IDropSource_Impl for Source_Impl {
     }
 }
 
-/// As Explorer's drags: dropped on release, given up on Escape or with the other button.
 fn goes_on(escape: bool, held: MODIFIERKEYS_FLAGS) -> HRESULT {
     if escape || held.contains(MK_RBUTTON) {
         DRAGDROP_S_CANCEL
@@ -145,11 +137,7 @@ fn goes_on(escape: bool, held: MODIFIERKEYS_FLAGS) -> HRESULT {
     }
 }
 
-/// Drags `what` under the mouse, `preview` following it, until it is dropped or the drag is given
-/// up: whether an app took it. Only a copy is offered, so files are never moved.
-///
-/// Windows runs the drag in a loop of its own until then, which keeps handling the app's
-/// messages: call it while handling none, nor drawing.
+/// Runs a message loop of its own: call it while handling no message, nor drawing.
 pub fn drag_out(what: &DragOut, preview: Option<DragPreview>) -> bool {
     let Ok(data) =
         (unsafe { SHCreateDataObject::<_, IDataObject>(None, None, None::<&IDataObject>) })
@@ -184,7 +172,7 @@ pub fn drag_out(what: &DragOut, preview: Option<DragPreview>) -> bool {
     ended == DRAGDROP_S_DROP && taken != DROPEFFECT_NONE
 }
 
-/// Adds `bytes` in `format` to `data`, which owns them once they are in.
+/// `data` owns them once they are in.
 fn give(data: &IDataObject, format: u16, bytes: &[u8]) -> bool {
     let Some(memory) = global(bytes) else {
         return false;

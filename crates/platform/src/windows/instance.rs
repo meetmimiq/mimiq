@@ -14,11 +14,8 @@ use windows::core::{PCWSTR, w};
 
 use crate::Call;
 
-/// The events the Mimiq that runs listens to. Of the user's session only: each user signed in has
-/// their own Mimiq.
 #[derive(Clone, Copy)]
 struct Events {
-    /// There for as long as it runs.
     open: PCWSTR,
     quit: PCWSTR,
 }
@@ -31,14 +28,10 @@ const EVENTS: Events = Events {
 const QUITS_WITHIN: Duration = Duration::from_secs(10);
 const CHECK_EVERY: Duration = Duration::from_millis(15);
 
-/// Makes this Mimiq the only one, for as long as it runs: it then hears each time the app is
-/// launched again, or asked to quit. If one runs already, tells it to open and returns `None`.
 pub fn run_alone() -> Option<UnboundedReceiver<Call>> {
     run_alone_as(EVENTS)
 }
 
-/// Asks the Mimiq that runs to quit, if there is one, and waits for it. Returns whether none is
-/// left.
 pub fn quit_running() -> bool {
     quit_running_as(EVENTS, QUITS_WITHIN)
 }
@@ -47,7 +40,7 @@ fn run_alone_as(events: Events) -> Option<UnboundedReceiver<Call>> {
     let (calls, receiver) = unbounded();
     let open = match unsafe { CreateEventW(None, false, false, events.open) } {
         Ok(event) => event,
-        // The one that runs was started as administrator: it can't be told.
+        // Started as administrator, it can't be told.
         Err(error) if error.code() == ERROR_ACCESS_DENIED.to_hresult() => return None,
         Err(error) => {
             eprintln!("mimiq: another launch would not be noticed ({error})");
@@ -56,7 +49,7 @@ fn run_alone_as(events: Events) -> Option<UnboundedReceiver<Call>> {
     };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         unsafe {
-            // The user launched this one, so only it may let the other come to the front.
+            // Only the app the user just launched may let the other come to the front.
             let _ = AllowSetForegroundWindow(ASFW_ANY);
             let _ = SetEvent(open);
             let _ = CloseHandle(open);
@@ -68,7 +61,7 @@ fn run_alone_as(events: Events) -> Option<UnboundedReceiver<Call>> {
         Ok(quit) => listened.push((quit.0 as isize, Call::Quit)),
         Err(error) => eprintln!("mimiq: an update could not close the app ({error})"),
     }
-    // Never closed: the events are there for as long as the app runs.
+    // Never closed: the events must last as long as the app.
     std::thread::spawn(move || {
         let handles: Vec<HANDLE> = listened
             .iter()
@@ -143,7 +136,6 @@ mod tests {
         };
         assert!(quit_running_as(events, Duration::ZERO));
         let mut calls = run_alone_as(events).expect("the first one runs");
-        // This one hears it, and never quits.
         assert!(!quit_running_as(events, Duration::from_millis(50)));
         assert_eq!(block_on(calls.next()), Some(Call::Quit));
     }

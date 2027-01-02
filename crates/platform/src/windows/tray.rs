@@ -21,30 +21,27 @@ use crate::{TrayEvent, TrayItem};
 
 const CALLBACK: u32 = WM_APP + 1;
 const ICON_ID: u32 = 1;
-// NIN_SELECT | NINF_KEY: the icon chosen with the keyboard.
+// NIN_SELECT | NINF_KEY.
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
 struct State {
     events: UnboundedSender<TrayEvent>,
     items: Vec<TrayItem>,
     icon: NOTIFYICONDATAW,
-    /// Sent to every top-level window when Explorer restarts: the icon must be added again.
+    /// Sent when Explorer restarts: the icon must be added again.
     taskbar_created: u32,
 }
 
-// The tray window lives on the main thread, like the GPUI windows that share its message loop.
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
-/// The app's icon in the notification area, with a menu on right click.
 pub struct Tray {
     hwnd: HWND,
     icon: HICON,
 }
 
 impl Tray {
-    /// Adds the icon, at the size the system asks for.
     pub fn new(
         tooltip: &str,
         items: Vec<TrayItem>,
@@ -85,7 +82,6 @@ impl Tray {
         Some((Self { hwnd, icon }, receiver))
     }
 
-    /// What the menu shows from the next time it opens.
     pub fn set_items(&self, items: Vec<TrayItem>) {
         STATE.with_borrow_mut(|state| {
             if let Some(state) = state {
@@ -114,8 +110,7 @@ fn add(data: &NOTIFYICONDATAW) -> bool {
     }
 }
 
-/// A hidden top-level window for the icon's messages: a message-only window would miss
-/// Explorer's broadcast when it restarts.
+/// A message-only window would miss Explorer's broadcast when it restarts.
 fn window() -> Option<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None).ok()?;
@@ -186,7 +181,6 @@ fn send(event: TrayEvent) {
     });
 }
 
-/// Shows the menu at the given point and returns the index of the item chosen.
 fn menu(hwnd: HWND, x: i32, y: i32) -> Option<usize> {
     let items = STATE.with_borrow(|state| state.as_ref().map(|state| state.items.clone()))?;
     unsafe {

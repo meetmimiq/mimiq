@@ -15,14 +15,13 @@ use super::keyboard::{KeyboardHook, down, own_window_in_front};
 use crate::shortcut::{Answer, Keys};
 use crate::{Shortcut, ShortcutEvent};
 
-/// Assigned to no key, it does nothing where it is sent.
+/// Assigned to no key.
 const NO_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 
 static KEYS: Mutex<Keys> = Mutex::new(Keys::new());
 static EVENTS: OnceLock<UnboundedSender<ShortcutEvent>> = OnceLock::new();
 
-/// The shortcut pressed in any app, held back from it. A hook, as Windows keeps Win+V and most
-/// shortcuts with Win for itself: `RegisterHotKey` can't have them. One for the app's lifetime.
+/// A hook: Windows keeps Win+V for itself, and `RegisterHotKey` can't have it.
 pub struct ShortcutKeys {
     _hook: KeyboardHook,
 }
@@ -39,7 +38,6 @@ impl ShortcutKeys {
         keys().shortcut = shortcut;
     }
 
-    /// Whether the next shortcut pressed in the app's own window is recorded.
     pub fn record(&self, recording: bool) {
         keys().recording = recording;
     }
@@ -93,8 +91,8 @@ fn with_modifiers(key: u16) -> Shortcut {
     }
 }
 
-/// Without a key between their press and their release, Win opens the Start menu and Alt goes to
-/// the window's menu. Windows also only lets an app come to the front if it sent the last input.
+/// Without a key in between, releasing Win opens the Start menu, and Alt the window's menu. Windows
+/// also only lets an app come to the front if it sent the last input.
 fn send_no_key() {
     let inputs = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|flags| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -109,13 +107,12 @@ fn send_no_key() {
     unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
 }
 
-/// What is written on a key, on the keyboard in use.
 pub fn key_name(key: u16) -> String {
     if key == VK_SPACE.0 {
         return "Space".into();
     }
     let scan = unsafe { MapVirtualKeyW(u32::from(key), MAPVK_VK_TO_VSC_EX) };
-    // The arrows and their neighbors share their codes with the numeric keypad, but for a prefix.
+    // The arrows and their neighbors share their codes with the keypad, but for a prefix.
     let extended = scan & 0xFF00 != 0;
     let place = ((scan & 0xFF) << 16) | (u32::from(extended) << 24);
     let mut name = [0; 32];

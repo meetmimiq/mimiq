@@ -1,5 +1,4 @@
-//! Icons from Gravity UI (MIT, assets/icons/gravity-ui/LICENSE), and ours, drawn as they are, for
-//! what it has none for. Embedded in the binary.
+//! Gravity UI's icons are under the MIT license: assets/icons/gravity-ui/LICENSE.
 
 use std::borrow::Cow;
 
@@ -89,13 +88,11 @@ impl IconName {
     }
 }
 
-/// An icon in `color`, sized by the caller. An SVG does not inherit the text color: without
-/// one of its own, it draws nothing.
+/// An SVG does not inherit the text color: without one of its own, it draws nothing.
 pub fn icon(name: IconName, color: Hsla) -> Svg {
     svg().path(name.path()).text_color(color)
 }
 
-/// The app's embedded assets, for `Application::with_assets`.
 pub struct Assets;
 
 impl AssetSource for Assets {

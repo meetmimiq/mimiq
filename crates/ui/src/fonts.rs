@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 
-/// Outfit, under the SIL Open Font License (assets/fonts/outfit/OFL.txt), in the weights the
-/// views use.
+/// SIL Open Font License: assets/fonts/outfit/OFL.txt.
 pub const OUTFIT: [&[u8]; 4] = [
     include_bytes!("../../../assets/fonts/outfit/Outfit-Regular.ttf"),
     include_bytes!("../../../assets/fonts/outfit/Outfit-Medium.ttf"),
@@ -9,7 +8,7 @@ pub const OUTFIT: [&[u8]; 4] = [
     include_bytes!("../../../assets/fonts/outfit/Outfit-ExtraBold.ttf"),
 ];
 
-/// Geist Mono, for code, under the SIL Open Font License (assets/fonts/geist-mono/OFL.txt).
+/// SIL Open Font License: assets/fonts/geist-mono/OFL.txt.
 const GEIST_MONO: &[u8] = include_bytes!("../../../assets/fonts/geist-mono/GeistMono-Regular.ttf");
 
 pub(crate) fn load(cx: &gpui::App) {

@@ -1,6 +1,3 @@
-//! Design system: theme, metrics, the motion primitives every view shares, the text input and
-//! the settings' controls.
-
 mod checkers;
 mod controls;
 mod fonts;

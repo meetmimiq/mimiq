@@ -1,7 +1,5 @@
 use gpui::{Bounds, Corners, Hsla, IntoElement, Styled, canvas, fill, point, px, size};
 
-/// A checkerboard of `color` squares about `cell` wide, filling its parent, whose corners are
-/// rounded by `radius`: what shows through a see-through color.
 pub fn checkers(cell: f32, radius: f32, color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| (),

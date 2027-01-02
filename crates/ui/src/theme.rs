@@ -3,10 +3,8 @@ use gpui::{App, Global, Hsla, Pixels, Size, hsla, px, rgb, size};
 #[derive(Clone, Copy, Debug)]
 pub struct Colors {
     pub body: Hsla,
-    /// The body's 1 px border runs a 135° gradient between these two.
     pub body_border_from: Hsla,
     pub body_border_to: Hsla,
-    /// Lights up the compact body towards its edge.
     pub body_halo: Hsla,
     pub eye: Hsla,
     pub text: Hsla,
@@ -16,45 +14,35 @@ pub struct Colors {
     pub row_selected: Hsla,
     pub tile: Hsla,
     pub tile_border: Hsla,
-    /// The light squares behind a see-through color.
     pub checker: Hsla,
     pub search: Hsla,
     pub search_border: Hsla,
     pub text_selection: Hsla,
-    /// Behind the words searched, in the clips found.
     pub found: Hsla,
     pub divider: Hsla,
     pub pill: Hsla,
     pub pill_text: Hsla,
-    /// A clip's place in the paste order, on its tile.
     pub badge: Hsla,
     pub badge_text: Hsla,
     pub chip: Hsla,
     pub chip_hover: Hsla,
     pub chip_active: Hsla,
-    /// A tab a clip is dragged over.
     pub chip_drop: Hsla,
-    /// The dashed outline of the tabs a dragged clip can go to.
     pub chip_outline: Hsla,
     pub bubble: Hsla,
     pub bubble_border: Hsla,
-    /// The right click's menu: the bubble's color, opaque.
     pub menu: Hsla,
     pub scrollbar: Hsla,
-    /// A button of the year in review or of the settings, and the main one.
     pub control: Hsla,
     pub control_hover: Hsla,
     pub control_on: Hsla,
     pub control_on_text: Hsla,
-    /// An option left, and what is past the volume.
     pub control_text: Hsla,
     pub control_track: Hsla,
     pub switch_on: Hsla,
-    /// The option chosen, and the volume.
     pub knob: Hsla,
     pub danger: Hsla,
     pub danger_background: Hsla,
-    /// The title bar's buttons, hovered: the close one turns red, as in Windows.
     pub caption_hover: Hsla,
     pub close_hover: Hsla,
     pub close_hover_text: Hsla,
@@ -62,23 +50,16 @@ pub struct Colors {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Metrics {
-    /// Side of the compact companion.
     pub companion: Pixels,
     pub panel: Size<Pixels>,
     pub panel_radius: Pixels,
     pub panel_header: Pixels,
-    /// Room around the panel in the companion's window, for springs that overshoot.
     pub overshoot: Pixels,
-    /// Next to a side of the screen, within this, the companion goes out by it: the room its
-    /// window keeps on the right.
     pub side_reach: Pixels,
-    /// From the companion's window to the right edge of the work area.
     pub right_gap: Pixels,
-    /// From the companion's window to the taskbar.
     pub taskbar_gap: Pixels,
     pub row_radius: Pixels,
     pub settings_window: Size<Pixels>,
-    /// How tall the settings' controls are.
     pub control: Pixels,
     pub card_radius: Pixels,
     pub title_bar: Pixels,
@@ -87,7 +68,6 @@ pub struct Metrics {
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {
     pub font_family: &'static str,
-    /// Code's, monospaced.
     pub code_font_family: &'static str,
     pub colors: Colors,
     pub metrics: Metrics,

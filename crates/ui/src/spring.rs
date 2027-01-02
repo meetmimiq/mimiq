@@ -1,8 +1,5 @@
 use gpui::SpringConfig;
 
-/// A damped spring driven frame by frame, for motion painted in a `canvas`, where
-/// `with_spring` can't reach. Retargeting or kicking it mid-flight keeps its value and velocity,
-/// so any action can interrupt another without a jump.
 #[derive(Clone, Copy, Debug)]
 pub struct Spring {
     value: f32,
@@ -13,11 +10,10 @@ pub struct Spring {
 
 impl Spring {
     const SUBSTEP: f32 = 1. / 240.;
-    // A frame longer than this (a hitch, a breakpoint) is cut, so the spring doesn't leap.
+    // A long frame (a hitch, a breakpoint) must not make the spring leap.
     const MAX_FRAME: f32 = 0.1;
     const REST: f32 = 1e-4;
-    // Far from zero, an f32 is too coarse for the last steps to add up: the spring would stop
-    // short of its target, never at rest.
+    // Far from zero, an f32 is too coarse for the last steps: the spring would never rest.
     const REST_PER_UNIT: f32 = 2e-5;
 
     pub fn new(value: f32, config: SpringConfig) -> Self {
@@ -46,14 +42,12 @@ impl Spring {
         self.config = config;
     }
 
-    /// Sets the value at once, at rest.
     pub fn jump(&mut self, value: f32) {
         self.value = value;
         self.target = value;
         self.velocity = 0.;
     }
 
-    /// Stops the value at `max`, still bound for its target.
     pub fn limit(&mut self, max: f32) {
         if self.value > max {
             self.value = max;
@@ -70,7 +64,6 @@ impl Spring {
         self.velocity.abs() < rest && (self.value - self.target).abs() < rest
     }
 
-    /// Advances by `dt` seconds, with semi-implicit Euler substeps. Returns whether it still moves.
     pub fn step(&mut self, dt: f32) -> bool {
         if self.is_at_rest() {
             self.value = self.target;

@@ -1,4 +1,4 @@
-//! A one-line text field: caret, selection, mouse, clipboard and IME, after GPUI's input example.
+//! After GPUI's input example.
 
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -43,7 +43,6 @@ actions!(
 
 const CONTEXT: &str = "TextInput";
 const CARET_WIDTH: f32 = 1.;
-/// How long the caret stays lit, then dark.
 const BLINK: Duration = Duration::from_millis(530);
 
 pub(crate) fn bind_keys(cx: &mut App) {
@@ -84,17 +83,13 @@ pub struct TextInput {
     focus: FocusHandle,
     text: SharedString,
     placeholder: SharedString,
-    /// In bytes. The caret is at its end, or at its start when reversed.
     selected: Range<usize>,
     reversed: bool,
-    /// The text an IME is still composing.
     marked: Option<Range<usize>>,
     layout: Option<ShapedLine>,
     bounds: Option<Bounds<Pixels>>,
-    /// How far the text is shifted left to keep the caret in view.
     scroll: Pixels,
     selecting: bool,
-    /// The caret stays lit after each change, then blinks.
     moved_at: Instant,
 }
 
@@ -139,7 +134,6 @@ impl TextInput {
         }
     }
 
-    /// Replaces the whole text, with the caret at its end.
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         if text == self.text.as_ref() {
             return;
@@ -293,7 +287,6 @@ impl TextInput {
         self.select_to(self.text.len(), window, cx);
     }
 
-    /// Deletes the selection, or else from the caret to `to`.
     fn delete_to(&mut self, to: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected.is_empty() {
             self.select_to(to, window, cx);
@@ -304,7 +297,6 @@ impl TextInput {
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
         let to = self.previous_boundary(self.caret());
         if self.selected.is_empty() && to == self.caret() {
-            // Nothing to delete: the key goes on to the view holding the field.
             cx.propagate();
             return;
         }
@@ -342,7 +334,6 @@ impl TextInput {
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         if self.selected.is_empty() {
-            // Nothing to copy here: the keys go on to the view holding the field.
             cx.propagate();
             return;
         }
@@ -423,7 +414,6 @@ impl TextInput {
         self.offset_to_utf16(range.start)..self.offset_to_utf16(range.end)
     }
 
-    /// The range an IME edit applies to: the one given, else the composition, else the selection.
     fn edit_range(&self, range_utf16: Option<&Range<usize>>) -> Range<usize> {
         range_utf16
             .map(|range| self.range_from_utf16(range))
@@ -431,7 +421,7 @@ impl TextInput {
             .unwrap_or_else(|| self.selected.clone())
     }
 
-    /// Keys like Enter or Escape also come as characters: they never go in the text.
+    /// Enter and Escape also come as characters.
     fn printable(text: &str) -> String {
         text.chars().filter(|c| !c.is_control()).collect()
     }
@@ -707,7 +697,6 @@ impl Element for TextElement {
             .text_system()
             .shape_line(shown, font_size, &runs, None);
 
-        // Shift the text just enough to keep the caret in view.
         let caret_x = if input.text.is_empty() {
             px(0.)
         } else {
@@ -785,7 +774,6 @@ impl Element for TextElement {
             }
         });
         if focus.is_focused(window) {
-            // The caret blinks.
             window.request_animation_frame();
         }
         let scroll = prepainted.scroll;

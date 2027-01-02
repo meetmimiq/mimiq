@@ -1,5 +1,3 @@
-//! The settings' controls, pills: a choice among a few and a button. And the installer's switch.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -11,7 +9,6 @@ use gpui::{
 
 use crate::{ActiveTheme, motion};
 
-/// From the pill to what slides in it.
 const INSET: f32 = 5.;
 const PADDING: f32 = 16.;
 const TEXT: f32 = 15.;
@@ -20,7 +17,6 @@ const SWITCH_INSET: f32 = 2.;
 const SWITCH_GAP: f32 = 9.;
 const SWITCH_TEXT: f32 = 14.;
 
-/// One choice among a few, side by side: `on_select` gets the chosen value.
 pub fn segmented<T: Copy + PartialEq + 'static>(
     id: impl Into<SharedString>,
     options: &[(T, SharedString)],
@@ -31,7 +27,6 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
 ) -> Stateful<Div> {
     let colors = cx.theme().colors;
     let id = id.into();
-    // Where the segments were last drawn, for the pill sliding behind the chosen one.
     let drawn = window
         .use_keyed_state(id.clone(), cx, |_, _| {
             Rc::new(RefCell::new(Vec::<Bounds<Pixels>>::new()))
@@ -51,7 +46,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
             })
             .unzip()
     };
-    // Nothing measured on the first frame: the chosen segment is filled in by itself.
+    // Nothing is measured on the first frame.
     let measured = widths.len() == options.len();
     let chosen = options.iter().position(|(value, _)| *value == selected);
     let pill = measured && chosen.is_some();
@@ -99,7 +94,6 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                     })
                     .children(options.into_iter().enumerate().map(|(i, (value, label))| {
                         let is_chosen = chosen == Some(i);
-                        // How much of the pill is behind this segment.
                         let covered = if pill {
                             (1. - (phase - i as f32).abs()).clamp(0., 1.)
                         } else {
@@ -131,7 +125,6 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
         ))
 }
 
-/// The value at a fractional index, carried on past both ends.
 fn along(values: &[f32], phase: f32) -> f32 {
     match values {
         [] => 0.,
@@ -168,7 +161,6 @@ pub fn button(
         .child(label.into())
 }
 
-/// Something on or off, with what it is on its right. `on_toggle` gets the new value.
 pub fn switch(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,

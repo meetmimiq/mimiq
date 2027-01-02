@@ -11,14 +11,15 @@ use state::{Kind, Wrapped};
 use ui::Spring;
 
 use super::eye_shapes::EyeShape;
+use super::filter::kind_label;
 use super::mimic::{Paint, is_light};
 use super::motion::{self, spring};
 use super::panel::BORDER;
 use super::pet::HEARTBEATS;
 use super::rig::Rig;
 use super::wrapped::{
-    MONTHS, at_night, between_label, grouped, hex_label, hour_label, intro, kind_label,
-    per_day_label, times_label,
+    MONTHS, at_night, between_label, grouped, hex_label, hour_label, intro, per_day_label,
+    times_label,
 };
 use super::{lerp, noise};
 

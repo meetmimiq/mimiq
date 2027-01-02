@@ -8,8 +8,9 @@ use gpui::{Hsla, Rgba};
 use state::Wrapped;
 
 use super::eye_shapes::EyeShape;
+use super::filter::kind_label;
 use super::rig::{CORNER, DESIGN, EYE_RADIUS, EYE_X, EYE_Y};
-use super::wrapped::{MONTHS, accent, grouped, hex_label, kind_label, opaque, per_day_label};
+use super::wrapped::{MONTHS, accent, grouped, hex_label, opaque, per_day_label};
 use super::wrapped_scene::{app_groups, twelve_hours};
 
 const WIDTH: f32 = 1080.;

@@ -14,9 +14,10 @@ use gpui::{
 use jiff::Zoned;
 use jiff::civil::Date;
 use sound::{Sound, play};
-use state::{Clip, Clips, Kind, Wrapped};
+use state::{Clip, Clips, Wrapped};
 use ui::{ActiveTheme, IconName, Spring, icon};
 
+use super::filter::kind_label;
 use super::mimic::is_light;
 use super::rig::Rig;
 use super::wrapped_scene::{
@@ -1431,17 +1432,6 @@ pub fn times_label(uses: usize) -> String {
     }
 }
 
-pub fn kind_label(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Text => "Text",
-        Kind::Link => "Links",
-        Kind::Color => "Colors",
-        Kind::Code => "Code",
-        Kind::Image => "Images",
-        Kind::Files => "Files",
-    }
-}
-
 /// `3 pm`.
 pub fn hour_label(hour: usize) -> String {
     let (hour, half) = twelve_hours(hour);
@@ -1488,7 +1478,7 @@ pub fn grouped(number: usize) -> String {
 #[cfg(test)]
 mod tests {
     use gpui::black;
-    use state::WrappedApp;
+    use state::{Kind, WrappedApp};
 
     use super::super::rig::Geometry;
     use super::*;
